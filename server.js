@@ -2036,10 +2036,11 @@ function ratingEligibility(fromId, toId) {
   const rater = db.users[fromId];
   // Weight scales with the rater's own trust: careful raters count more, fresh accounts barely count
   const raterFactor = rater ? Math.round((0.5 + trustView(rater).stars / 10) * 100) / 100 : 0.5;
-  if (orderTx || docTx) return { eligible: true, weight: Math.round(3 * raterFactor * 100) / 100, basis: "transaction" };
+  // Transaction-based ratings are the pillar of the whole app: they outweigh everything else
+  if (orderTx || docTx) return { eligible: true, weight: Math.round(5 * raterFactor * 100) / 100, basis: "transaction" };
   // Conversation basis is strict: ID-verified rater + at least 50 exchanged messages
   const msgs = db.messages.filter(m => (m.from === fromId && m.to === toId) || (m.from === toId && m.to === fromId)).length;
-  if (rater?.verif?.id === "approved" && msgs >= 50) return { eligible: true, weight: Math.round(1 * raterFactor * 100) / 100, basis: "conversation" };
+  if (rater?.verif?.id === "approved" && msgs >= 50) return { eligible: true, weight: Math.round(0.5 * raterFactor * 100) / 100, basis: "conversation" };
   return { eligible: false, weight: 0, basis: "none" };
 }
 app.post("/api/ratings", auth, rateLimit(60000, 10), (req, res) => {
@@ -2096,11 +2097,11 @@ function computeTrust(u) {
   if (v.phone) score += 100;
   if (v.id === "approved") score += 200;
   const doneTx = db.ledger.filter(e => e.user === u.id && e.status === "done" && (e.type.startsWith("transfer") || e.type === "topup_request" || e.type === "withdraw_request")).length;
-  score += Math.min(doneTx * 10, 150);
+  score += Math.min(doneTx * 12, 180);
   const rejected = db.ledger.filter(e => e.user === u.id && e.status === "rejected").length;
   score -= rejected * 20;
   const s = ratingSummary(u.id);
-  score += (s.average / 5) * 300 * Math.min(s.count / 10, 1); // full weight needs 10+ ratings
+  score += (s.average / 5) * 300 * Math.min(s.count / 10, 1); // user ratings — transaction-based ones carry the weight (see ratingSummary)
   const mine = db.messages.filter(m => m.from === u.id);
   const days = new Set(mine.map(m => new Date(m.at).toDateString())).size;
   score += Math.min(days * 5, 50);
@@ -2122,29 +2123,31 @@ function computeTrust(u) {
   if (u.business?.status === "approved") score += u.business.type === "shop" ? 120 : 40;
   // The rating depends on ALL services and interactions:
   const deliveredAsSeller = (db.orders || []).filter(o => o.seller === u.id && o.status === "delivered").length;
-  score += Math.min(deliveredAsSeller * 8, 100); // commercial sales completed
+  score += Math.min(deliveredAsSeller * 15, 220); // completed sales — the core pillar
   const boughtOk = (db.orders || []).filter(o => o.buyer === u.id && o.status === "delivered").length;
-  score += Math.min(boughtOk * 3, 30); // reliable buyer
+  score += Math.min(boughtOk * 6, 80); // completed purchases — reliable buyer
+  const documentedTx = (db.transactions || []).filter(t => t.seller === u.id || t.buyer === u.id).length;
+  score += Math.min(documentedTx * 5, 100); // documented buy/sell records
   const myPosts = db.moments.filter(m => m.from === u.id);
   const commercialLikes = myPosts.filter(m => m.category === "commercial").reduce((n, m) => n + (m.likes?.length || 0) - (m.dislikes?.length || 0), 0);
-  score += Math.max(-30, Math.min(commercialLikes, 30)); // net commercial engagement
+  score += Math.min(commercialLikes, 0); // likes/shares never raise the rating — only transactions do
   const funLikes = myPosts.filter(m => m.category !== "commercial").reduce((n, m) => n + (m.likes?.length || 0) - (m.dislikes?.length || 0), 0);
-  score += Math.max(-30, Math.min(funLikes, 30)); // net entertainment/news engagement
+  score += Math.min(funLikes, 0);
   // Referral popularity: verified invitees raise your rating (signup alone earns nothing)
   score += popularityOf(u);
-  score += Math.min(myPosts.length, 20); // publishing activity
+  // publishing activity does not raise the rating
   const adViewers = new Set(myPosts.flatMap(m => m.adViewers || [])).size;
-  score += Math.min(adViewers, 25); // unique ad viewers reached
+  // ad reach attracts followers toward transactions; it adds no rating points itself
   const adClicks = myPosts.reduce((n, m) => n + (m.adClicks || 0), 0);
-  score += Math.min(adClicks, 25); // ad interest (order clicks)
+  
   // Reels engagement feeds the rating too (all services count)
   const myReels = (db.reels || []).filter(r => r.from === u.id);
-  score += Math.max(-20, Math.min(myReels.reduce((n, r) => n + r.likes.length - r.dislikes.length, 0), 30));
-  score += Math.min(myReels.reduce((n, r) => n + (r.viewers?.length || 0), 0), 20);
+  score += Math.min(myReels.reduce((n, r) => n + r.likes.length - r.dislikes.length, 0), 0); // reel likes never raise the rating
+  
   const groupMsgs = (db.groupMessages || []).filter(m => m.from === u.id).length;
-  score += Math.min(groupMsgs, 15); // group participation
-  if ((db.groups || []).some(g => g.members.includes(u.id))) score += 10;
-  score += Math.min((u.contacts?.length || 0), 10); // network breadth
+  
+  
+  
   // Confirmed reports hurt; accurate reporting helps a little; false reporting hurts
   const strikes = (db.reports || []).filter(r => r.status === "confirmed" && r.reportedUser === u.id).length;
   score -= Math.min(strikes * 80, 320);
