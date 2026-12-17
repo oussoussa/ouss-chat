@@ -359,7 +359,16 @@ app.post("/api/orders", auth, rateLimit(60000, 10), (req, res) => {
   }
   if (!post) return res.status(404).json({ error: "post_not_found" });
   if (post.from === req.user.id) return res.status(400).json({ error: "own_post" });
-  const amount = post.catalogPrice ? post.catalogPrice : Number(req.body?.amount);
+  // Buying is by code: a post order prices from the seller's inventory via the post's product code
+  if (!post.catalogPrice) {
+    if (!post.productCode) return res.status(400).json({ error: "product_code_required", note: "هذا المنشور بلا رمز سلعة — الشراء يكون بالرمز" });
+    const sellerUser = Object.values(db.users).find(u => u.id === post.from);
+    const prod = sellerUser && db.inventory?.[sellerUser.username]?.[post.productCode];
+    if (!prod) return res.status(404).json({ error: "product_not_found" });
+    if (prod.stock <= 0) return res.status(400).json({ error: "out_of_stock" });
+    post = { ...post, catalogPrice: prod.price };
+  }
+  const amount = post.catalogPrice;
   if (!amount || amount < 100) return res.status(400).json({ error: "invalid_amount" });
   const lat = Number(req.body?.lat), lng = Number(req.body?.lng);
   if (!Number.isFinite(lat) || !Number.isFinite(lng) || lat < 18 || lat > 37.5 || lng < -9 || lng > 12) return res.status(400).json({ error: "delivery_point_required" });
@@ -371,16 +380,22 @@ app.post("/api/orders", auth, rateLimit(60000, 10), (req, res) => {
   const deliveryFee = Math.round((distanceKm != null ? 200 + distanceKm * 15 : 300) * demandMultiplier);
   const etaMinutes = distanceKm != null ? Math.round(30 + distanceKm * 2) : 120;
   const total = amount + deliveryFee;
+  // Cash on delivery is allowed only with the consent of buyer + seller + courier
+  const paymentMethod = req.body?.paymentMethod === "cash" ? "cash" : "wallet";
   const w = walletOf(req.user);
-  if (w.balance < total) return res.status(400).json({ error: "insufficient_balance", total, deliveryFee });
-  w.balance -= total; // escrow hold (product + delivery) until both parties confirm
+  if (paymentMethod === "wallet") {
+    if (w.balance < total) return res.status(400).json({ error: "insufficient_balance", total, deliveryFee });
+    w.balance -= total; // escrow hold (product + delivery) until both parties confirm
+  }
   const order = { id: crypto.randomBytes(6).toString("hex"), postId: post.id, productCode: post.productCode || null, buyer: req.user.id, seller: post.from, amount,
-    deliveryFee, demandMultiplier, total, distanceKm, etaMinutes,
+    deliveryFee, demandMultiplier, total, distanceKm, etaMinutes, paymentMethod,
+    // Cash is an option at the parties' own responsibility: the app disclaims liability for cash settlements
+    cashConsents: paymentMethod === "cash" ? { buyer: true, seller: false, courier: false, disclaimer: "الدفع النقدي خيار بين الأطراف على مسؤوليتهم الكاملة — التطبيق يخلي مسؤوليته عن أي نزاع نقدي، ولا يضمن الاسترداد كما في دفع المحفظة المحمي", buyerDisclaimerAt: Date.now() } : null,
     productLocation: post.location, deliveryLocation,
     status: "pending_seller", sellerConfirmed: false, buyerConfirmed: false, at: Date.now(),
-    timeline: [{ status: "pending_seller", at: Date.now(), note: "أُنشئ الطلب — بانتظار تأكيد البائع" }] };
+    timeline: [{ status: "pending_seller", at: Date.now(), note: paymentMethod === "cash" ? "أُنشئ طلب نقدي — بانتظار موافقة البائع على الدفع نقدًا" : "أُنشئ الطلب — بانتظار تأكيد البائع" }] };
   db.orders.push(order);
-  addLedger(req.user, "escrow_hold", -total, "طلب " + order.id);
+  if (paymentMethod === "wallet") addLedger(req.user, "escrow_hold", -total, "طلب " + order.id);
   save(); res.json({ ok: true, order, balance: w.balance });
 });
 app.get("/api/orders", auth, (req, res) => {
@@ -439,6 +454,8 @@ app.post("/api/orders/:id/courier-accept", auth, (req, res) => {
   const o = db.orders.find(x => x.id === req.params.id && x.status === "shipped" && !x.courier);
   if (!o) return res.status(400).json({ error: "not_available" });
   if (o.seller === req.user.id || o.buyer === req.user.id) return res.status(400).json({ error: "own_order" });
+  if (o.paymentMethod === "cash" && req.body?.cashConsent !== true) return res.status(400).json({ error: "cash_consent_required", note: "هذا الطلب نقدي — قبولك يعني موافقتك على الدفع نقدًا" });
+  if (o.paymentMethod === "cash") { o.cashConsents.courier = true; o.cashConsents.courierDisclaimerAt = Date.now(); pushTimeline(o, "cash_courier_ok", "وافق عامل التوصيل على الدفع نقدًا على مسؤوليته 💵"); }
   o.courier = req.user.id; pushTimeline(o, "courier_assigned", "قبل عامل توصيل موثّق جلب الطلب 🛵"); save();
   res.json({ ok: true, order: o });
 });
@@ -491,6 +508,23 @@ app.post("/api/orders/:id/delivery-photo", express.json({ limit: "3mb" }), auth,
 app.post("/api/orders/:id/confirm-seller", auth, (req, res) => {
   const o = db.orders.find(x => x.id === req.params.id && x.seller === req.user.id);
   if (!o || o.status !== "pending_seller") return res.status(400).json({ error: "invalid_state" });
+  if (o.paymentMethod === "cash") {
+    if (req.body?.cashConsent === true) {
+      o.cashConsents.seller = true; o.cashConsents.sellerDisclaimerAt = Date.now();
+      pushTimeline(o, "cash_seller_ok", "وافق البائع على الدفع نقدًا على مسؤوليته 💵");
+    } else {
+      // Seller declines cash → fall back to wallet escrow if the buyer can cover it, else cancel
+      const buyer = db.users[o.buyer];
+      const bw = buyer ? walletOf(buyer) : null;
+      if (!bw || bw.balance < o.total) {
+        o.status = "cancelled"; pushTimeline(o, "cancelled", "رفض البائع الدفع نقدًا ورصيد المشتري لا يكفي للمحفظة — أُلغي الطلب"); save();
+        return res.json({ ok: true, order: o, note: "أُلغي الطلب: لا موافقة على النقد ولا رصيد كافٍ" });
+      }
+      bw.balance -= o.total; o.paymentMethod = "wallet"; o.cashConsents = null;
+      addLedger(buyer, "escrow_hold", -o.total, "طلب " + o.id);
+      pushTimeline(o, "wallet_fallback", "رفض البائع النقد — تحوّل الطلب إلى دفع المحفظة المحمي");
+    }
+  }
   o.sellerConfirmed = true; o.status = "shipped"; pushTimeline(o, "shipped", "أكّد البائع البيع — جارٍ التجهيز"); save();
   res.json({ ok: true, order: o });
 });
@@ -511,15 +545,30 @@ app.post("/api/orders/:id/confirm-buyer", auth, (req, res) => {
     if (scanned !== o.productCode) return res.status(400).json({ error: "code_mismatch", note: "امسح رمز السلعة من المنتج لإتمام المهمة" });
     o.buyerScannedAt = Date.now();
   }
+  // Cash completes only when buyer + seller (+ courier when assigned) all consented
+  if (o.paymentMethod === "cash") {
+    const c = o.cashConsents || {};
+    if (!c.buyer || !c.seller || (o.courier && !c.courier)) return res.status(400).json({ error: "cash_consents_incomplete", note: "الدفع نقدًا يتطلب موافقة البائع والمشتري وعامل التوصيل" });
+  }
   o.buyerConfirmed = true; o.status = "delivered"; pushTimeline(o, "delivered", o.productCode ? "مسح المشتري رمز السلعة — اكتملت المهمة ✅" : "أكّد المشتري الاستلام ✅");
-  walletOf(db.users[o.seller]).balance += o.amount; // product amount to seller
-  addLedger(db.users[o.seller], "sale_received", o.amount, "طلب " + o.id);
-  if (o.courier && db.users[o.courier]) {
-    walletOf(db.users[o.courier]).balance += (o.deliveryFee || 0); // delivery fee to the verified courier
-    addLedger(db.users[o.courier], "delivery_fee", o.deliveryFee || 0, "توصيل طلب " + o.id);
-    db.users[o.courier].courier.deliveries = (db.users[o.courier].courier.deliveries || 0) + 1;
+  if (o.paymentMethod === "cash") {
+    // Cash settles in person: no wallet movement, documented in the ledger as cash
+    addLedger(db.users[o.seller], "cash_sale", o.amount, "بيع نقدي — طلب " + o.id);
+    if (o.courier && db.users[o.courier]) {
+      addLedger(db.users[o.courier], "cash_delivery", o.deliveryFee || 0, "رسوم توصيل نقدية — طلب " + o.id);
+      db.users[o.courier].courier.deliveries = (db.users[o.courier].courier.deliveries || 0) + 1;
+    }
+    pushTimeline(o, "cash_settled", "دُفع نقدًا بموافقة الأطراف الثلاثة 💵");
   } else {
-    walletOf(db.users[o.seller]).balance += (o.deliveryFee || 0);
+    walletOf(db.users[o.seller]).balance += o.amount; // product amount to seller
+    addLedger(db.users[o.seller], "sale_received", o.amount, "طلب " + o.id);
+    if (o.courier && db.users[o.courier]) {
+      walletOf(db.users[o.courier]).balance += (o.deliveryFee || 0); // delivery fee to the verified courier
+      addLedger(db.users[o.courier], "delivery_fee", o.deliveryFee || 0, "توصيل طلب " + o.id);
+      db.users[o.courier].courier.deliveries = (db.users[o.courier].courier.deliveries || 0) + 1;
+    } else {
+      walletOf(db.users[o.seller]).balance += (o.deliveryFee || 0);
+    }
   }
   // Storekeeper: auto-record the sale in the seller's inventory by product code
   const post = db.moments.find(m => m.id === o.postId);
@@ -531,7 +580,7 @@ app.post("/api/orders/:id/confirm-buyer", auth, (req, res) => {
   }
   // Document the completed transaction permanently
   const prodInfo = code && seller ? invOf(seller)[code] : null;
-  recordTransaction("order_sale", o.buyer, o.seller, { orderId: o.id, productCode: code || null, productName: prodInfo?.name || post?.text?.slice(0, 60) || "منتج", qty: 1, amount: o.amount, currency: "DZD", deliveryLocation: o.deliveryLocation });
+  recordTransaction("order_sale", o.buyer, o.seller, { orderId: o.id, productCode: code || null, productName: prodInfo?.name || post?.text?.slice(0, 60) || "منتج", qty: 1, amount: o.amount, currency: "DZD", paymentMethod: o.paymentMethod || "wallet", deliveryLocation: o.deliveryLocation });
   save(); res.json({ ok: true, order: o });
 });
 app.post("/api/orders/:id/cancel", auth, (req, res) => {
@@ -812,6 +861,9 @@ app.post("/api/moments", express.json({ limit: "3mb" }), auth, (req, res) => {
   if (category === "commercial") {
     // Strict commercial rules: verified seller identity + product photo + clear map point in Algeria
     if (req.user.verif?.id !== "approved") return res.status(403).json({ error: "seller_id_required", note: "النشر التجاري يتطلب توثيق الهوية" });
+    // Buying and selling are by product code: every commercial post must carry a code from the seller's inventory
+    if (!m.productCode) return res.status(400).json({ error: "product_code_required", note: "الشراء والبيع يكونان بالرمز — أضف رمز السلعة من مخزونك" });
+    if (!db.inventory?.[req.user.username]?.[m.productCode]) return res.status(400).json({ error: "code_not_in_inventory", note: "الرمز غير موجود في مخزونك — أدخل السلعة أولًا عند أمين المخزن" });
     const img = String(req.body?.image || "").match(/^data:image\/(jpeg|png|webp);base64,([A-Za-z0-9+/=]+)$/);
     if (!img) return res.status(400).json({ error: "product_photo_required", note: "أرفق صورة السلعة" });
     const buf = Buffer.from(img[2], "base64");
