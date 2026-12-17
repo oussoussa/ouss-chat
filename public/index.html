@@ -5,6 +5,8 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>OussChat™ — مراسلة</title>
 <link rel="icon" href="/logo-icon.svg">
+<link rel="manifest" href="/manifest.webmanifest">
+<meta name="theme-color" content="#0284c7">
 <script src="/socket.io/socket.io.js"></script>
 <style>
 :root{--green:#0284c7;--bg:#e0f2fe;--card:#f0f9ff;--text:#0c2d48;--muted:#5b7a94;--border:#bae6fd}
@@ -52,10 +54,11 @@ body.blurred main{filter:blur(18px)}
   <section id="authView" class="card">
     <div style="text-align:center"><img src="/logo-full.svg" alt="ouss" style="width:230px"></div>
     <h3 id="authTitle">تسجيل الدخول</h3>
-    <input id="username" placeholder="اسم المستخدم (إنجليزي)">
+    <input id="username" placeholder="اسم المستخدم أو البريد الإلكتروني أو رقم الهاتف">
     <input id="name" placeholder="الاسم الظاهر (للتسجيل الجديد)" style="display:none">
     <input id="password" type="password" placeholder="كلمة المرور">
     <button id="authBtn" onclick="doAuth()">دخول</button>
+    <button class="ghost" onclick="codeLogin()">📩 الدخول برمز يُرسل إلى البريد أو الهاتف</button>
     <button class="ghost" onclick="biometricLogin()">👆 الدخول بالبصمة / الوجه</button>
     <p class="muted" style="text-align:center"><a href="#" onclick="toggleAuth(event)" id="toggleLink">حساب جديد؟ سجّل</a></p>
     <hr><p class="muted" style="text-align:center">أو تابع عبر</p>
@@ -222,6 +225,8 @@ body.blurred main{filter:blur(18px)}
       <label style="display:block;margin:6px 0"><input type="checkbox" id="pvDiscover" style="width:auto"> الظهور في البحث</label>
       <label style="display:block;margin:6px 0"><input type="checkbox" id="pvReceipts" style="width:auto"> إيصالات القراءة</label>
       <label style="display:block;margin:6px 0"><input type="checkbox" id="pvLocation" style="width:auto"> مشاركة الموقع لترتيب العروض القريبة</label>
+      <label class="muted">المكالمات الواردة (الحسابات التجارية يحددها الطلب النشط)</label>
+      <select id="pvCalls" style="width:100%;padding:10px;border:1px solid var(--border);border-radius:10px"><option value="contacts">جهات اتصالي بموافقتي</option><option value="nobody">إيقاف المكالمات</option></select>
       <button onclick="savePrivacy()">حفظ الخصوصية</button>
     </div>
     <div class="card"><h3>🛡️ الأمان</h3>
@@ -231,6 +236,9 @@ body.blurred main{filter:blur(18px)}
       <p class="muted">فعّل التحقق بخطوتين (2FA) لحماية قصوى — أي دخول من جهاز جديد يُنبَّه إليه فورًا</p>
       <button class="ghost" onclick="setupTotp()">تفعيل المصادقة الثنائية (2FA)</button>
       <button onclick="registerBiometric()">👆 تفعيل البصمة / المقاييس الحيوية</button>
+      <button onclick="enable2fa('email')">📧 مصادقة ثنائية بالبريد</button>
+      <button onclick="enable2fa('phone')">📱 مصادقة ثنائية بالهاتف</button>
+      <button class="ghost" onclick="disable2fa()">تعطيل المصادقة الثنائية</button>
       <button class="ghost" onclick="changePassword()">تغيير كلمة المرور</button>
       <div id="secStatus" class="muted"></div>
     </div>
@@ -238,6 +246,7 @@ body.blurred main{filter:blur(18px)}
     <div class="card"><h3>🛵 عامل توصيل</h3>
       <p class="muted">يشترط حساب موثّق ووسيلة توصيل موثقة (نوع + لوحة + صورة). كل عملية توثَّق بصورتين: عند البائع وعند المشتري. السعر حسب المسافة والطلب.</p>
       <input id="vehType" placeholder="نوع الوسيلة (دراجة نارية/سيارة...)"><input id="vehPlate" placeholder="رقم اللوحة"><input id="vehPhoto" type="file" accept="image/*">
+      <input id="vehCapKg" type="number" placeholder="مساحة التخزين: الحمولة القصوى (كغ)"><input id="vehCapL" type="number" placeholder="مساحة التخزين: الحجم (لتر)">
       <button onclick="courierApply()">طلب اعتماد وسيلة التوصيل</button>
       <button class="ghost" onclick="loadJobs()">📋 مهام توصيل متاحة</button>
       <div id="jobList"></div>
@@ -246,7 +255,20 @@ body.blurred main{filter:blur(18px)}
   </section>
 
   <section id="chatView">
-    <div class="card" style="display:flex;justify-content:space-between;align-items:center"><div><b id="peerName"></b> <span id="peerStatus" class="muted"></span><div id="peerRating" class="muted"></div><div id="rateStars"></div></div><button style="width:auto" onclick="closeChat()">رجوع</button></div>
+    <div class="card" style="display:flex;justify-content:space-between;align-items:center"><div><b id="peerName"></b> <span id="peerStatus" class="muted"></span><div id="peerRating" class="muted"></div><div id="rateStars"></div></div><div style="display:flex;gap:6px"><button style="width:auto" onclick="startCall('audio')">📞</button><button style="width:auto" onclick="startCall('video')">🎥</button><button style="width:auto" onclick="closeChat()">رجوع</button></div></div>
+    <div id="callPanel" class="card" style="display:none;text-align:center">
+      <b id="callTitle">مكالمة</b>
+      <div style="display:flex;gap:8px;justify-content:center;margin:8px 0">
+        <video id="remoteVideo" autoplay playsinline style="width:48%;max-height:220px;background:#0f172a;border-radius:12px"></video>
+        <video id="localVideo" autoplay playsinline muted style="width:48%;max-height:220px;background:#1e293b;border-radius:12px"></video>
+      </div>
+      <div style="display:flex;gap:6px;justify-content:center">
+        <button id="callAcceptBtn" style="width:auto;display:none" onclick="acceptCall()">✅ قبول</button>
+        <button id="callRejectBtn" style="width:auto;display:none" onclick="rejectCall()">❌ رفض</button>
+        <button id="callMuteBtn" style="width:auto;display:none" onclick="toggleMute()">🔇 كتم</button>
+        <button id="callEndBtn" style="width:auto;display:none;background:#dc2626" onclick="endCall(true)">📴 إنهاء</button>
+      </div>
+    </div>
     <div id="msgs"></div>
     <div id="replyBar" class="muted" style="display:none"></div>
     <div style="display:flex;gap:4px;flex-wrap:wrap;margin:6px 0" id="emojiBar"></div>
@@ -267,12 +289,28 @@ body.blurred main{filter:blur(18px)}
 </nav>
 <div id="toast"></div>
 <script>
+if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js").catch(()=>{});
+window.addEventListener("offline", () => toast("⚠️ لا اتصال بالشبكة — الرسائل ستُرسل عند عودة الاتصال"));
+window.addEventListener("online", () => toast("عاد الاتصال ✅"));
 let token = localStorage.getItem("oc_token") || "", me = null, socket = null, peer = null, registering = false;
 function toast(m){ const t=document.getElementById("toast"); t.textContent=m; t.style.display="block"; setTimeout(()=>t.style.display="none",2600); }
 function esc(s){ return String(s||"").replace(/[&<>"']/g, c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c])); }
 async function api(path, opts={}){ const r = await fetch(path, { ...opts, headers:{ "Content-Type":"application/json", ...(token?{Authorization:"Bearer "+token}:{}) } }); return r.json().catch(()=>({})); }
 function toggleAuth(e){ e.preventDefault(); registering=!registering; document.getElementById("authTitle").textContent = registering?"إنشاء حساب":"تسجيل الدخول"; document.getElementById("authBtn").textContent = registering?"إنشاء":"دخول"; document.getElementById("name").style.display = registering?"block":"none"; document.getElementById("toggleLink").textContent = registering?"لديك حساب؟ ادخل":"حساب جديد؟ سجّل"; }
 function deviceId(){ let d = localStorage.getItem("oc_device"); if (!d) { d = Math.random().toString(36).slice(2) + Date.now().toString(36); localStorage.setItem("oc_device", d); } return d; }
+async function codeLogin(){
+  const identifier = document.getElementById("username").value.trim();
+  if (!identifier) return toast("اكتب اسم المستخدم أو البريد أو رقم الهاتف أولًا");
+  const channel = identifier.includes("@") ? "email" : (confirm("إرسال رمز الدخول إلى رقم هاتفك الموثّق؟ (إلغاء = البريد)") ? "phone" : "email");
+  const r = await api("/api/login/code/request", { method:"POST", body: JSON.stringify({ identifier, channel }) });
+  if (r.error) return toast(r.note || "تعذّر إرسال الرمز");
+  const code = prompt(`أُرسل رمز الدخول إلى ${r.destination || "وسيلتك الموثقة"} — أدخله:`);
+  if (!code) return;
+  const r2 = await api("/api/login/code", { method:"POST", body: JSON.stringify({ identifier, code, deviceId: deviceId() }) });
+  if (!r2.token) return toast("رمز خاطئ أو منتهٍ");
+  token=<redacted>
+  if (r2.securityNotice) setTimeout(()=>toast("⚠️ " + r2.securityNotice), 600);
+}
 async function doAuth(){
   const body = { username: document.getElementById("username").value.trim(), password: document.getElementById("password").value, name: document.getElementById("name").value.trim(), deviceId: deviceId() };
   const refParam = new URLSearchParams(location.search).get("ref");
@@ -281,6 +319,11 @@ async function doAuth(){
   if (r.error === "totp_required") {
     const code = prompt("أدخل رمز المصادقة الثنائية:");
     if (code) r = await api("/api/login", { method:"POST", body: JSON.stringify({ ...body, totp: code }) });
+  }
+  if (r.twoFactorRequired) {
+    const code = prompt(`أُرسل رمز المصادقة الثنائية إلى ${r.destination} — أدخله:`);
+    if (code) r = await api("/api/login/2fa", { method:"POST", body: JSON.stringify({ username: body.username, code, deviceId: deviceId() }) });
+    else return toast("الدخول يتطلب رمز المصادقة الثنائية");
   }
   if (r.error === "banned") {
     toast(r.ban === "permanent" ? "حسابك محظور نهائيًا بسبب بلاغات مؤكدة" : "حسابك موقوف مؤقتًا بسبب بلاغات مؤكدة");
@@ -315,6 +358,17 @@ async function enter(){
   socket.on("groupMessage", m => { if (currentGroup === m.group) { const d = document.createElement("div"); d.className = "bubble " + (m.from===me.id?"me":""); d.innerHTML = `<b>@${esc(m.from)}</b> ${esc(m.text)}`; document.getElementById("groupMsgs").appendChild(d); } });
   socket.on("blocked", b => toast(b.note || "محظور"));
   socket.on("session_revoked", b => { toast("⚠️ " + (b.note || "سُجّل الدخول من جهاز آخر")); setTimeout(logout, 1500); });
+  socket.on("call:incoming", c => { callPeer = c.from; callKind = c.kind; showCallPanel(`📞 مكالمة ${c.kind==="video"?"مرئية":"صوتية"} واردة من ${c.fromName||"@"+c.from}${c.basis==="order"?" (بخصوص طلب نشط)":""}`, true); });
+  socket.on("call:ringing", () => showCallPanel("📞 جارٍ الاتصال... بانتظار موافقة الطرف الآخر", false));
+  socket.on("call:denied", d => { toast(d.note || "المكالمة غير متاحة"); hideCallPanel(); });
+  socket.on("call:rejected", () => { toast("رُفضت المكالمة"); endCall(false); });
+  socket.on("call:accepted", async () => { await setupPeer(true); });
+  socket.on("call:signal", async ({from, data}) => {
+    if (!pc) await setupPeer(false);
+    if (data.sdp) { await pc.setRemoteDescription(data.sdp); if (data.sdp.type === "offer") { const ans = await pc.createAnswer(); await pc.setLocalDescription(ans); socket.emit("call:signal", { to: callPeer, data: { sdp: pc.localDescription } }); } }
+    if (data.ice) { try { await pc.addIceCandidate(data.ice); } catch {} }
+  });
+  socket.on("call:ended", () => { toast("انتهت المكالمة"); endCall(false); });
   socket.on("read", () => { document.querySelectorAll(".ticks").forEach(t=>t.textContent="✓✓"); });
   socket.on("edited", m => { const el = document.getElementById("msg-"+m.id); if (el) el.querySelector(".mtext").textContent = m.text + " (معدّلة)"; });
   socket.on("deleted", ({id}) => { const el = document.getElementById("msg-"+id); if (el) el.remove(); });
@@ -366,6 +420,41 @@ async function searchUsers(){
   document.getElementById("searchRes").innerHTML = (r.users||[]).map(u=>`<div class="row"><div class="avatar">${u.avatar}</div><div style="flex:1"><b>${esc(u.name)}</b><div class="muted">@${esc(u.username)}</div></div><button style="width:auto" onclick="addContact('${u.username}')">إضافة</button></div>`).join("") || '<p class="muted">لا نتائج</p>';
 }
 async function addContact(username){ await api("/api/contacts/add",{method:"POST",body:JSON.stringify({username})}); toast("أُضيف"); loadContacts(); }
+// --- Calls: consent-based for regular accounts; for commercial accounts the active order decides ---
+let pc = null, localStream = null, callPeer = null, callKind = "audio";
+function showCallPanel(title, incoming){
+  document.getElementById("callPanel").style.display = "block";
+  document.getElementById("callTitle").textContent = title;
+  document.getElementById("callAcceptBtn").style.display = incoming ? "" : "none";
+  document.getElementById("callRejectBtn").style.display = incoming ? "" : "none";
+  document.getElementById("callMuteBtn").style.display = incoming ? "none" : "";
+  document.getElementById("callEndBtn").style.display = incoming ? "none" : "";
+}
+function hideCallPanel(){ document.getElementById("callPanel").style.display = "none"; }
+async function startCall(kind){
+  if (!peer) return;
+  callPeer = peer; callKind = kind;
+  socket.emit("call:invite", { to: peer, kind });
+}
+async function setupPeer(isCaller){
+  localStream = await navigator.mediaDevices.getUserMedia({ audio: true, video: callKind === "video" });
+  document.getElementById("localVideo").srcObject = localStream;
+  pc = new RTCPeerConnection({ iceServers: [{ urls: "stun:stun.l.google.com:19302" }] });
+  localStream.getTracks().forEach(t => pc.addTrack(t, localStream));
+  pc.ontrack = e => { document.getElementById("remoteVideo").srcObject = e.streams[0]; };
+  pc.onicecandidate = e => { if (e.candidate) socket.emit("call:signal", { to: callPeer, data: { ice: e.candidate } }); };
+  showCallPanel("📞 مكالمة جارية", false);
+  if (isCaller) { const offer = await pc.createOffer(); await pc.setLocalDescription(offer); socket.emit("call:signal", { to: callPeer, data: { sdp: pc.localDescription } }); }
+}
+async function acceptCall(){ socket.emit("call:accept", { to: callPeer }); await setupPeer(false); }
+function rejectCall(){ socket.emit("call:reject", { to: callPeer }); hideCallPanel(); callPeer = null; }
+function toggleMute(){ if (localStream) localStream.getAudioTracks().forEach(t => t.enabled = !t.enabled); }
+function endCall(notify){
+  if (notify && callPeer) socket.emit("call:end", { to: callPeer });
+  if (pc) { pc.close(); pc = null; }
+  if (localStream) { localStream.getTracks().forEach(t => t.stop()); localStream = null; }
+  callPeer = null; hideCallPanel();
+}
 async function openChat(id, name){
   peer = id; document.getElementById("peerName").textContent = name;
   ["chatsView","contactsView","momentsView","meView"].forEach(v=>document.getElementById(v).style.display="none");
@@ -563,14 +652,14 @@ async function loadOrders(){
     const bbox = `${Math.min(pl.lng,dl.lng)-0.05}%2C${Math.min(pl.lat,dl.lat)-0.05}%2C${Math.max(pl.lng,dl.lng)+0.05}%2C${Math.max(pl.lat,dl.lat)+0.05}`;
     const eta = o.etaMinutes ? (o.etaMinutes>=60 ? Math.round(o.etaMinutes/60*10)/10+" ساعة" : o.etaMinutes+" دقيقة") : "";
     const timeline = (o.timeline||[]).map(t=>`<div>• ${esc(t.note)} <span class="muted">${new Date(t.at).toLocaleString("ar")}</span></div>`).join("");
-    return `<div class="moment"><b>طلب ${o.id}</b> · ${o.amount} دج + توصيل ${o.deliveryFee||0} دج = <b>${o.total||o.amount} دج</b> · ${ORDER_STATUS[o.status]||o.status}
+    return `<div class="moment"><b>طلب ${o.id}</b>${o.queue?` · ⏳ الأولوية رقم ${o.queue} (الأقدم أولًا)`:""} · ${o.amount} دج + توصيل ${o.deliveryFee||0} دج = <b>${o.total||o.amount} دج</b> · ${ORDER_STATUS[o.status]||o.status}
     <div class="muted">📦 مكان السلعة: ${esc(pl.label||"")} ← 🚚 نقطة التوصيل: ${esc(dl.label||"")}${o.distanceKm!=null?` · المسافة ${o.distanceKm} كم · الوصول المتوقع ~${eta}`:""}</div>
     <iframe src="https://www.openstreetmap.org/export/embed.html?bbox=${bbox}&layer=mapnik&marker=${pl.lat}%2C${pl.lng}" style="width:100%;height:200px;border:0;border-radius:10px"></iframe>
     <div class="muted">تأكيد البائع: ${o.sellerConfirmed?"✅":"⏳"} · تأكيد المشتري: ${o.buyerConfirmed?"✅":"⏳"}</div>
     ${o.paymentMethod==="cash"?`<div class="muted">💵 دفع نقدي — الموافقات: المشتري ${o.cashConsents?.buyer?"✅":"⏳"} · البائع ${o.cashConsents?.seller?"✅":"⏳"} · عامل التوصيل ${o.cashConsents?.courier?"✅":"⏳"}<br>⚠️ على مسؤولية الأطراف — التطبيق يخلي مسؤوليته عن النزاعات النقدية</div>`:`<div class="muted">🔒 دفع محفظة محمي (حجز حتى الإتمام)</div>`}
     <div class="muted">${timeline}</div>
     ${o.status==="pending_seller"&&o.seller===me.id?`<button onclick="orderAction('${o.id}','confirm-seller')">✅ تأكيد البيع والشحن</button>`:""}
-    ${o.courier?`<div class="muted">🛵 عامل التوصيل: @${esc(o.courier)}${o.courierLocation?` · موقعه الحي: <a href="https://www.openstreetmap.org/?mlat=${o.courierLocation.lat}&mlon=${o.courierLocation.lng}#map=15/${o.courierLocation.lat}/${o.courierLocation.lng}" target="_blank">📍 على الخريطة</a>`:""}</div>`:""}
+    ${o.courier?`<div class="muted">🛵 عامل التوصيل: @${esc(o.courier)}${o.courierCapacity?` · ${esc(o.courierCapacity.vehicleType||"")} · مساحة التخزين: ${o.courierCapacity.capacityKg} كغ / ${o.courierCapacity.capacityLiters} لتر`:""}${o.courierLocation?` · موقعه الحي: <a href="https://www.openstreetmap.org/?mlat=${o.courierLocation.lat}&mlon=${o.courierLocation.lng}#map=15/${o.courierLocation.lat}/${o.courierLocation.lng}" target="_blank">📍 على الخريطة</a>`:""}</div>`:""}
     ${o.pickupPhoto?`<div class="muted">📸 توثيق الاستلام عند البائع:</div><img src="/api/media/${o.pickupPhoto}?t=${token}" style="max-width:160px;border-radius:10px">`:""}
     ${o.deliveryPhoto?`<div class="muted">📸 توثيق التسليم عند المشتري:</div><img src="/api/media/${o.deliveryPhoto}?t=${token}" style="max-width:160px;border-radius:10px">`:""}
     ${o.status==="shipped"&&o.seller===me.id&&!o.courier?`<button onclick="orderAction('${o.id}','out-for-delivery')">🚚 خرج للتوصيل</button>`:""}
@@ -591,7 +680,7 @@ function copyRef(){ const el = document.getElementById("refLink"); el.select(); 
 async function courierApply(){
   const f = document.getElementById("vehPhoto").files[0];
   const photo = f ? await new Promise(res => { const r = new FileReader(); r.onload = () => res(r.result); r.readAsDataURL(f); }) : "";
-  const r = await api("/api/courier/apply",{method:"POST",body:JSON.stringify({vehicleType:document.getElementById("vehType").value,plate:document.getElementById("vehPlate").value,vehiclePhoto:photo})});
+  const r = await api("/api/courier/apply",{method:"POST",body:JSON.stringify({vehicleType:document.getElementById("vehType").value,plate:document.getElementById("vehPlate").value,vehiclePhoto:photo,capacityKg:Number(document.getElementById("vehCapKg").value),capacityLiters:Number(document.getElementById("vehCapL").value)})});
   toast(r.ok ? "أُرسل طلب الاعتماد — بانتظار المراجعة" : r.note || "تعذّر الإرسال");
 }
 async function loadJobs(){
@@ -678,6 +767,20 @@ async function biometricLogin(){
     if (r.token) { token = r.token; localStorage.setItem("oc_token", token); me = r.user; enterApp(); toast("مرحبًا بعودتك 👆"); }
     else toast("تعذّر الدخول بالبصمة");
   } catch { toast("أُلغيت عملية البصمة أو لا يدعمها الجهاز"); }
+}
+async function enable2fa(channel){
+  const r = await api("/api/security/2fa/enable",{method:"POST",body:JSON.stringify({channel})});
+  if (!r.ok) return toast(r.note || "تعذّر البدء — وثّق " + (channel==="email"?"بريدك":"هاتفك") + " أولًا");
+  const code = prompt(`أُرسل رمز التفعيل إلى ${r.destination} — أدخله:`);
+  if (!code) return;
+  const c = await api("/api/security/2fa/confirm",{method:"POST",body:JSON.stringify({code})});
+  toast(c.ok ? "المصادقة الثنائية مفعّلة ✅" : "رمز غير صحيح");
+}
+async function disable2fa(){
+  const password = prompt("كلمة المرور لتعطيل المصادقة الثنائية:");
+  if (!password) return;
+  const r = await api("/api/security/2fa/disable",{method:"POST",body:JSON.stringify({password})});
+  toast(r.ok ? "عُطّلت المصادقة الثنائية" : "كلمة مرور خاطئة");
 }
 async function setupTotp(){
   const r = await api("/api/security/totp/setup",{method:"POST"});
@@ -947,9 +1050,10 @@ async function loadPrivacy(){
   document.getElementById("pvDiscover").checked = p.discoverable !== false;
   document.getElementById("pvReceipts").checked = p.readReceipts !== false;
   document.getElementById("pvLocation").checked = p.locationShare !== false;
+  document.getElementById("pvCalls").value = p.allowCalls || "contacts";
 }
 async function savePrivacy(){
-  const body = { avatar: document.getElementById("pvAvatar").value, online: document.getElementById("pvOnline").value, messagesFrom: document.getElementById("pvMsgs").value, discoverable: document.getElementById("pvDiscover").checked, readReceipts: document.getElementById("pvReceipts").checked, locationShare: document.getElementById("pvLocation").checked };
+  const body = { avatar: document.getElementById("pvAvatar").value, online: document.getElementById("pvOnline").value, messagesFrom: document.getElementById("pvMsgs").value, discoverable: document.getElementById("pvDiscover").checked, readReceipts: document.getElementById("pvReceipts").checked, locationShare: document.getElementById("pvLocation").checked, allowCalls: document.getElementById("pvCalls").value };
   const r = await api("/api/privacy",{method:"POST",body:JSON.stringify(body)});
   toast(r.ok ? "حُفظت الخصوصية 🔒" : "تعذّر الحفظ");
 }
