@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>OussChat™ — مراسلة</title>
-<link rel="icon" href="/logo.webp">
+<link rel="icon" href="/logo.svg">
 <script src="/socket.io/socket.io.js"></script>
 <style>
 :root{--green:#07c160;--bg:#ededed;--card:#fff;--text:#191919;--muted:#888;--border:#e5e5e5}
@@ -45,10 +45,10 @@ body.blurred main{filter:blur(18px)}
 </head>
 <body>
 <div id="watermark"></div>
-<header style="background:#101312;color:#e8c873"><img src="/logo.webp" alt="OussChat" style="height:44px;vertical-align:middle;border-radius:10px"> OussChat™ — 🇩🇿 للجزائر فقط</header>
+<header><img src="/logo-full.svg" alt="ouss" style="height:40px;vertical-align:middle"> <span class="muted">🇩🇿 للجزائر فقط</span></header>
 <main>
   <section id="authView" class="card">
-    <div style="text-align:center"><img src="/logo.webp" alt="OussChat" style="width:180px;border-radius:16px"></div>
+    <div style="text-align:center"><img src="/logo-full.svg" alt="ouss" style="width:230px"></div>
     <h3 id="authTitle">تسجيل الدخول</h3>
     <input id="username" placeholder="اسم المستخدم (إنجليزي)">
     <input id="name" placeholder="الاسم الظاهر (للتسجيل الجديد)" style="display:none">
@@ -385,7 +385,7 @@ function setCat(cat, btn){
 async function loadMoments(){
   const r = await api("/api/moments" + (currentCat ? "?category=" + currentCat : ""));
   (r.moments||[]).filter(m=>m.category==="commercial").forEach(m=>api("/api/ads/track",{method:"POST",body:JSON.stringify({postId:m.id})}));
-  document.getElementById("momentList").innerHTML = (r.moments||[]).map(m=>`<div class="moment">${m.status==="pending"?'<div style="color:#d97706;font-weight:bold">⏳ بانتظار موافقة المشرفين — لا يظهر للآخرين بعد</div>':""}${m.featured?'<div style="color:#f59e0b;font-weight:bold">⭐ مميّز — تقييم عالٍ</div>':""}<b>${esc(m.user.name)}${m.user.verified?" ✅":""}${m.user.official?" 🏅":""}</b> <span class="muted">★ ${m.authorStars||""} · ${CAT_LABEL[m.category||"entertainment"]} · ${new Date(m.at).toLocaleString("ar")}</span><p>${esc(m.text)}</p>${m.image?`<img src="/api/media/${m.image}?t=${token}" style="max-width:100%;border-radius:10px">`:""}${m.location?`<div class="muted">📍 ${esc(m.location.label||"")}${m.distanceKm!=null?` · على بعد ${m.distanceKm} كم`:""} <a href="https://www.openstreetmap.org/?mlat=${m.location.lat}&mlon=${m.location.lng}#map=15/${m.location.lat}/${m.location.lng}" target="_blank">عرض على الخريطة</a></div><iframe src="https://www.openstreetmap.org/export/embed.html?bbox=${m.location.lng-0.01}%2C${m.location.lat-0.01}%2C${m.location.lng+0.01}%2C${m.location.lat+0.01}&layer=mapnik&marker=${m.location.lat}%2C${m.location.lng}" style="width:100%;height:180px;border:0;border-radius:10px"></iframe>`:""}${m.sellerVerified?`<div class="muted">✅ بائع موثّق الهوية</div><button onclick="orderPost('${m.id}')">🛒 اطلب الآن (دفع محمي)</button>`:""}<span class="like" onclick="likeMoment('${m.id}')">❤️ ${m.likes.length}</span> <span class="like" onclick="sharePost('${m.id}')">🔗 مشاركة</span> <span class="like" onclick="reportPost('${m.id}')">🚩 إبلاغ</span></div>`).join("") || '<p class="muted">لا منشورات في هذا القسم بعد</p>';
+  document.getElementById("momentList").innerHTML = (r.moments||[]).map(m=>`<div class="moment">${m.status==="pending"?'<div style="color:#d97706;font-weight:bold">⏳ بانتظار موافقة المشرفين — لا يظهر للآخرين بعد</div>':""}${m.featured?'<div style="color:#f59e0b;font-weight:bold">⭐ مميّز — تقييم عالٍ</div>':""}<b>${esc(m.user.name)}${m.user.verified?" ✅":""}${m.user.official?" 🏅":""}</b> <span class="muted">★ ${m.authorStars||""} · ${CAT_LABEL[m.category||"entertainment"]} · ${new Date(m.at).toLocaleString("ar")}</span><p>${esc(m.text)}</p>${m.image?`<img src="/api/media/${m.image}?t=${token}" style="max-width:100%;border-radius:10px">`:""}${m.location?`<div class="muted">📍 ${esc(m.location.label||"")}${m.distanceKm!=null?` · على بعد ${m.distanceKm} كم`:""} <a href="https://www.openstreetmap.org/?mlat=${m.location.lat}&mlon=${m.location.lng}#map=15/${m.location.lat}/${m.location.lng}" target="_blank">عرض على الخريطة</a></div><iframe src="https://www.openstreetmap.org/export/embed.html?bbox=${m.location.lng-0.01}%2C${m.location.lat-0.01}%2C${m.location.lng+0.01}%2C${m.location.lat+0.01}&layer=mapnik&marker=${m.location.lat}%2C${m.location.lng}" style="width:100%;height:180px;border:0;border-radius:10px"></iframe>`:""}${m.sellerVerified?`<div class="muted">✅ بائع موثّق الهوية</div><button onclick="orderPost('${m.id}')">🛒 اطلب الآن (دفع محمي)</button>`:""}<span class="like" onclick="likeMoment('${m.id}')">👍 ${m.likes.length}</span> <span class="like" style="opacity:.55" onclick="dislikeMoment('${m.id}')">👎 ${(m.dislikes||[]).length}</span> <span class="like" onclick="sharePost('${m.id}')">🔗 مشاركة</span> <span class="like" onclick="reportPost('${m.id}')">🚩 إبلاغ</span></div>`).join("") || '<p class="muted">لا منشورات في هذا القسم بعد</p>';
 }
 let myLoc = null;
 function useMyLocation(){
@@ -410,6 +410,7 @@ async function postMoment(){
   else toast(r.note || "تعذّر النشر");
 }
 async function likeMoment(id){ await api("/api/moments/"+id+"/like",{method:"POST"}); loadMoments(); }
+async function dislikeMoment(id){ await api("/api/moments/"+id+"/dislike",{method:"POST"}); loadMoments(); }
 async function vStart(kind){
   const val = document.getElementById(kind==="email"?"vEmail":"vPhone").value.trim();
   const r = await api(`/api/verify/${kind}/start`, {method:"POST", body: JSON.stringify(kind==="email"?{email:val}:{phone:val})});
