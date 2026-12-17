@@ -1482,6 +1482,19 @@ app.post("/api/messages/:id/view-once", auth, (req, res) => {
 // --- Commercial (business) accounts ---
 app.get("/api/activities", (req, res) => res.json({ activities: ACTIVITIES }));
 app.get("/api/push/key", (req, res) => res.json({ publicKey: vapidKeys.publicKey }));
+// Media upload for video clips (and larger media): returns a file reference to attach to a message
+app.post("/api/media/upload", auth, express.json({ limit: "15mb" }), (req, res) => {
+  const m = String(req.body?.dataUrl || "").match(/^data:(video\/(mp4|webm|quicktime)|image\/(jpeg|png|webp)|audio\/(webm|ogg|mp4));base64,([A-Za-z0-9+/=]+)$/);
+  if (!m) return res.status(400).json({ error: "unsupported_media" });
+  const buf = Buffer.from(m[5], "base64");
+  const isVideo = m[1].startsWith("video/");
+  if (buf.length > (isVideo ? 10 : 2) * 1024 * 1024) return res.status(413).json({ error: "too_large", note: isVideo ? "مقطع الفيديو أكبر من 10MB" : "الملف أكبر من 2MB" });
+  const dir = path.join(DATA_DIR, "media"); fs.mkdirSync(dir, { recursive: true });
+  const ext = m[1].split("/")[1].replace("jpeg", "jpg").replace("quicktime", "mov");
+  const file = "up-" + crypto.randomBytes(8).toString("hex") + "." + ext;
+  fs.writeFileSync(path.join(dir, file), buf);
+  res.json({ ok: true, file, kind: isVideo ? "video" : m[1].startsWith("audio/") ? "voice" : "image" });
+});
 app.post("/api/push/subscribe", auth, (req, res) => {
   const sub = req.body?.subscription;
   if (!sub?.endpoint) return res.status(400).json({ error: "invalid_subscription" });
@@ -1742,7 +1755,7 @@ io.on("connection", (socket) => {
   });
   socket.on("call:end", ({ to }) => io.to("u:" + String(to || "")).emit("call:ended", { from: socket.user.id }));
   socket.on("disconnect", () => { online.delete(socket.user.id); socket.user.lastSeenAt = Date.now(); save(); io.emit("presence", { user: socket.user.id, online: false }); });
-  socket.on("send", ({ to, text, kind, media, replyTo, viewOnce }) => {
+  socket.on("send", ({ to, text, kind, media, mediaFile: preUploaded, replyTo, viewOnce }) => {
     const now = Date.now();
     socket.msgTimes = (socket.msgTimes || []).filter(t => now - t < 10000);
     if (socket.msgTimes.length >= 30) return; // anti-flood
@@ -1764,10 +1777,12 @@ io.on("connection", (socket) => {
       if (!reqRec) { db.msgRequests.push({ id: crypto.randomBytes(6).toString("hex"), from: socket.user.id, to: target.id, status: "pending", at: Date.now() }); save(); io.to("u:" + target.id).emit("msgRequest", { from: socket.user.id, fromName: socket.user.name }); }
     }
     if (text && offenseCheck(socket.user, text)) { socket.emit("blocked", { error: "offensive_language", note: "الألفاظ المسيئة محظورة في OussChat" }); return; }
-    const k = ["text", "image", "voice"].includes(kind) ? kind : "text";
+    const k = ["text", "image", "voice", "video"].includes(kind) ? kind : "text";
     const clean = String(text || "").slice(0, 2000);
     let mediaFile = null;
-    if (k !== "text") {
+    if (k !== "text" && preUploaded && /^up-[a-f0-9]+\.[a-z0-9]+$/.test(String(preUploaded)) && fs.existsSync(path.join(DATA_DIR, "media", String(preUploaded)))) {
+      mediaFile = String(preUploaded); // pre-uploaded via /api/media/upload (video clips up to 10MB)
+    } else if (k !== "text") {
       const m = String(media || "").match(/^data:(image\/(jpeg|png|webp)|audio\/(webm|ogg|mp4));base64,([A-Za-z0-9+/=]+)$/);
       if (!m) return;
       const buf = Buffer.from(m[4], "base64");
@@ -1781,7 +1796,7 @@ io.on("connection", (socket) => {
     db.messages.push(msg); save();
     io.to("u:" + target.id).emit("message", msg);
     socket.emit("message", msg);
-    pushTo(target.id, socket.user.name, k === "text" ? clean : k === "image" ? "📷 صورة" : "🎤 رسالة صوتية");
+    pushTo(target.id, socket.user.name, k === "text" ? clean : k === "image" ? "📷 صورة" : k === "video" ? "🎬 مقطع فيديو" : "🎤 رسالة صوتية");
   });
   socket.on("read", ({ peer }) => {
     let changed = false;
