@@ -1378,7 +1378,14 @@ app.post("/api/admin/reports/decide", adminOnly, (req, res) => {
     // Accumulated confirmed reports trigger bans: 3 strikes → 7-day suspension, 5 → permanent ban
     const strikes = db.reports.filter(x => x.status === "confirmed" && x.reportedUser === r.reportedUser).length;
     const u = db.users[r.reportedUser];
-    if (u && strikes >= 5) { u.banned = true; punishment = "permanent_ban"; audit("ban_permanent", u.id); }
+    if (u && strikes >= 5) {
+      u.banned = true; punishment = "permanent_ban"; audit("ban_permanent", u.id);
+      // Conclusive evidence (5 admin-confirmed reports): publish the banned account on the public wall
+      const reasons = [...new Set((db.reports || []).filter(r => r.status === "confirmed" && r.reportedUser === u.id).map(r => String(r.reason || "").slice(0, 60)))].slice(0, 3);
+      db.bannedWall = db.bannedWall || [];
+      if (!db.bannedWall.some(w => w.username === u.username)) db.bannedWall.push({ username: u.username, name: u.name, at: Date.now(), strikes, reasons });
+      audit("banned_wall_publish", u.id);
+    }
     else if (u && strikes >= 3) { u.bannedUntil = Date.now() + 7 * 86400000; punishment = "suspended_7d"; audit("ban_7d", u.id); }
   }
   audit("report_" + r.status, r.reportedUser); save();
@@ -1402,14 +1409,14 @@ app.post("/api/admin/appeals/decide", adminOnly, (req, res) => {
   if (!a) return res.status(404).json({ error: "not_found" });
   a.status = req.body?.approve ? "approved" : "rejected";
   a.conditions = String(req.body?.conditions || "").slice(0, 300); // unban conditions recorded by admin
-  if (a.status === "approved") { const u = db.users[a.username]; if (u) { u.banned = false; u.bannedUntil = 0; } }
+  if (a.status === "approved") { const u = db.users[a.username]; if (u) { u.banned = false; u.bannedUntil = 0; } db.bannedWall = (db.bannedWall || []).filter(w => w.username !== a.username); }
   audit("appeal_" + a.status, a.username); save();
   res.json({ ok: true, status: a.status });
 });
 app.post("/api/admin/unban", adminOnly, (req, res) => {
   const u = db.users[String(req.body?.username || "")];
   if (!u) return res.status(404).json({ error: "not_found" });
-  u.banned = false; u.bannedUntil = 0; audit("unban", u.id); save();
+  u.banned = false; u.bannedUntil = 0; db.bannedWall = (db.bannedWall || []).filter(w => w.username !== u.username); audit("unban", u.id); save();
   res.json({ ok: true });
 });
 
@@ -1437,6 +1444,14 @@ app.post("/api/messages/:id/view-once", auth, (req, res) => {
 
 // --- Commercial (business) accounts ---
 app.get("/api/activities", (req, res) => res.json({ activities: ACTIVITIES }));
+// Public wall of banned accounts: only accounts banned on conclusive, admin-confirmed evidence.
+// Factual entries only (username, date, confirmed-violation count, general reasons) — no personal data.
+app.get("/api/banned-wall", (req, res) => res.json({ banned: [...(db.bannedWall || [])].sort((a, b) => b.at - a.at).slice(0, 100) }));
+app.get("/banned", (req, res) => {
+  const rows = [...(db.bannedWall || [])].sort((a, b) => b.at - a.at).map(w => `<div class="card"><b>@${String(w.username).replace(/[<>&"]/g, "")}</b> — ${String(w.name || "").replace(/[<>&"]/g, "")}<br><span class="muted">حُظر نهائيًا في ${new Date(w.at).toLocaleDateString("ar-DZ")} بعد ${w.strikes} بلاغات مؤكدة بالأدلة${w.reasons?.length ? " · الأسباب: " + w.reasons.map(r => String(r).replace(/[<>&"]/g, "")).join("، ") : ""}</span></div>`).join("") || '<div class="card">لا حسابات محظورة بعد — بيئة نظيفة ✅</div>';
+  res.type("html").send(`<!DOCTYPE html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>الحسابات المحظورة — OussChat</title><style>body{font-family:system-ui;background:#e0f2fe;color:#0c4a6e;padding:20px;line-height:1.9}h1{color:#b91c1c}.card{background:#f0f9ff;border-radius:14px;padding:14px;margin:10px 0}.muted{color:#64748b;font-size:14px}</style></head><body>
+<h1>🚫 الحسابات المحظورة</h1><p>تُنشر هنا الحسابات المحظورة نهائيًا بعد إمساك دليل دامغ عليها (بلاغات مؤكدة من المسؤولين)، حمايةً لبقية المستخدمين. من قُبل طعنه يُحذف من القائمة.</p>${rows}<p><a href="/">عودة إلى التطبيق</a></p></body></html>`);
+});
 // Admin: list + download encrypted database backups (for migration to private storage later)
 app.get("/api/admin/backups", adminOnly, (req, res) => {
   const dir = path.join(DATA_DIR, "backups");
