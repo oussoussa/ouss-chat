@@ -208,7 +208,8 @@ body.blurred main{filter:blur(18px)}
     </div>
     <div class="card"><h3>المنشورات</h3>
       <div style="display:flex;gap:6px;margin-bottom:10px">
-        <button class="catTab" data-cat="" onclick="setCat('',this)">الكل</button>
+        <button class="catTab" data-cat="foryou" onclick="setCat('foryou',this)">✨ لأجلك</button>
+        <button class="catTab ghost" data-cat="" onclick="setCat('',this)">الكل</button>
         <button class="catTab ghost" data-cat="commercial" onclick="setCat('commercial',this)">🛍️ تجاري</button>
         <button class="catTab ghost" data-cat="entertainment" onclick="setCat('entertainment',this)">🎭 ترفيهي</button>
         <button class="catTab ghost" data-cat="news" onclick="setCat('news',this)">📰 أحداث جارية</button>
@@ -933,7 +934,7 @@ async function toggleVoice(){
     recorder.start(); btn.textContent = "⏹️";
   } catch { toast("تعذّر فتح الميكروفون"); }
 }
-let currentCat = "";
+let currentCat = "foryou";
 const CAT_LABEL = { commercial: "🛍️ تجاري", entertainment: "🎭 ترفيهي", news: "📰 أحداث جارية" };
 function setCat(cat, btn){
   currentCat = cat;
@@ -948,10 +949,39 @@ async function searchProducts(){
   if (!prodCatsLoaded && r.categories) { const sel = document.getElementById("prodCat"); r.categories.forEach(c => { const o = document.createElement("option"); o.value = c; o.textContent = c; sel.appendChild(o); }); prodCatsLoaded = true; }
   document.getElementById("prodResults").innerHTML = (r.products||[]).map(p => `<div class="moment">${p.image?`<img src="/api/media/${p.image}?t=${token}" style="max-width:100%;border-radius:10px">`:""}<div style="font-weight:bold;font-size:17px">🏷️ ${esc(p.name)}</div><div class="muted">${esc(p.category||"")} · 🏪 ${esc(p.sellerName)} · ثقة ${p.sellerPercent}%${p.trustedShop?" 🏆":""}${p.distanceKm!=null?` · ${p.distanceKm} كم`:""}</div><div style="font-weight:bold">💰 ${p.price} دج · متوفر ${p.stock}</div><button onclick="orderCatalog('${p.seller}','${p.code}')">🛒 اطلب الآن (دفع محمي)</button></div>`).join("") || '<p class="muted">لا نتائج — جرّب كلمة أو فئة أخرى</p>';
 }
+let feedPage = 0;
+async function loadFeed(reset){
+  const r = await api("/api/feed?page=" + feedPage);
+  const trends = (r.trends||[]).length ? `<div style="display:flex;gap:6px;overflow-x:auto;padding:4px 0 8px">${r.trends.map(t=>`<span style="background:#fef3c7;color:#92400e;border-radius:999px;padding:4px 12px;font-size:12px;font-weight:700;white-space:nowrap">🔥 ${esc(t.tag)}</span>`).join("")}</div>` : "";
+  const header = `<div style="background:linear-gradient(135deg,#0d9488,#06b6d4);color:#f0fdfa;border-radius:16px;padding:12px 14px;margin-bottom:10px"><b>✨ لأجلك — OussFeed Pro</b><div style="font-size:12px;opacity:.92">خوارزمية متعددة المراحل: RP أولًا، ثم اهتماماتك وتعاملك وسرعة الانتشار والقرب والرواج — والمتابعة لا ترفع الظهور أبدًا. اضغط ⋯ على أي منشور لتدريبها</div></div>${trends}<div id="suggestRail"></div>`;
+  const cards = (r.feed||[]).map(momentCard).join("");
+  const more = r.hasMore ? `<button class="ghost" onclick="feedPage++;loadFeed(false)">عرض المزيد ⬇️</button>` : "";
+  if (reset) document.getElementById("momentList").innerHTML = header + (cards || '<p class="muted">لا منشورات بعد — انشر أول منشور وستتعلم الخوارزمية ذوقك</p>') + more;
+  else { const btn = document.querySelector("#momentList > button.ghost:last-child"); if (btn) btn.remove(); document.getElementById("momentList").insertAdjacentHTML("beforeend", cards + more); }
+  if (reset) loadSuggestions();
+}
+async function loadSuggestions(){
+  const r = await api("/api/feed/suggestions");
+  const rail = document.getElementById("suggestRail"); if (!rail || !(r.suggestions||[]).length) return;
+  rail.innerHTML = `<div style="font-weight:700;margin:6px 0">👥 حسابات قد تعرفها</div><div style="display:flex;gap:10px;overflow-x:auto;padding-bottom:10px">${r.suggestions.map(s=>`<div style="flex:none;width:110px;text-align:center;background:#f8fafd;border:1px solid var(--border);border-radius:16px;padding:10px 6px"><div style="width:52px;height:52px;border-radius:50%;margin:auto;background:linear-gradient(135deg,#2dd4bf,#0284c7);color:#fff;display:flex;align-items:center;justify-content:center;font-size:22px;overflow:hidden">${s.user.avatarPhoto?`<img src="${s.user.avatarPhoto}" style="width:100%;height:100%;object-fit:cover">`:esc((s.user.name||"🙂")[0])}</div><div style="font-size:12px;font-weight:700;margin-top:5px">${esc(s.user.name)}${s.user.verified?" "+BADGE:""}</div><div class="muted" style="font-size:11px">RP ${s.rp}%${s.mutual?` · ${s.mutual} مشترك`:""}</div><button style="width:auto;padding:5px 14px;margin-top:5px" onclick="addContact('${s.user.id}')">إضافة</button></div>`).join("")}</div>`;
+}
+async function feedMenu(postId, authorId, category){
+  const choice = prompt("خيارات الخوارزمية:\n1 = غير مهتم بهذا المنشور\n2 = كتم هذا الحساب\n3 = كتم هذا النوع من المنشورات\nاكتب الرقم:");
+  if (!choice) return;
+  const map = { "1": { action: "not_interested", postId }, "2": { action: "mute_author", authorId }, "3": { action: "mute_category", category } };
+  const body = map[choice.trim()]; if (!body) return;
+  await api("/api/feed/feedback", { method: "POST", body: JSON.stringify(body) });
+  toast("تم — الخوارزمية تعلمت من اختيارك ✨");
+  feedPage = 0; loadFeed(true);
+}
+function momentCard(m){
+  return `<div class="moment" id="post-${m.id}">${m.status==="pending"?'<div style="color:#d97706;font-weight:bold">⏳ بانتظار موافقة المشرفين — لا يظهر للآخرين بعد</div>':""}${m.featured?'<div style="color:#f59e0b;font-weight:bold">🏆 مميّز — RP عالٍ</div>':""}${(m.reasons&&m.reasons.length)?`<div style="display:flex;gap:5px;flex-wrap:wrap;margin-bottom:6px">${m.reasons.map(r=>`<span style="background:#ccfbf1;color:#0f766e;border-radius:999px;padding:2px 10px;font-size:11px;font-weight:700">✨ ${esc(r)}</span>`).join("")}</div>`:""}<span style="float:left;cursor:pointer;font-size:18px" onclick="feedMenu('${m.id}','${m.from}','${m.category||"entertainment"}')" title="خيارات الخوارزمية">⋯</span><b>${esc(m.user.name)}${m.user.verified?" "+BADGE:""}${m.user.official?" 🏅":""}</b> <span class="muted">RP ${m.authorPercent||""}% · ${CAT_LABEL[m.category||"entertainment"]} · ${new Date(m.at).toLocaleString("ar")}</span><p>${esc(m.text)}</p>${m.productName?`<div style="font-weight:bold;font-size:17px">🏷️ ${esc(m.productName)}</div>`:""}${(m.image||m.productImage)?`<img src="/api/media/${m.image||m.productImage}?t=${token}" style="max-width:100%;border-radius:10px">`:""}${m.location?`<div class="muted">📍 ${esc(m.location.label||"")}${m.distanceKm!=null?` · على بعد ${m.distanceKm} كم`:""} <a href="https://www.openstreetmap.org/?mlat=${m.location.lat}&mlon=${m.location.lng}#map=15/${m.location.lat}/${m.location.lng}" target="_blank">عرض على الخريطة</a></div><iframe src="https://www.openstreetmap.org/export/embed.html?bbox=${m.location.lng-0.01}%2C${m.location.lat-0.01}%2C${m.location.lng+0.01}%2C${m.location.lat+0.01}&layer=mapnik&marker=${m.location.lat}%2C${m.location.lng}" style="width:100%;height:180px;border:0;border-radius:10px"></iframe>`:""}${m.currentPrice!=null?`<div style="font-weight:bold">💰 ${m.currentPrice} دج ${m.stock>0?`· متوفر ${m.stock}`:"· نفد المخزون"}</div>`:""}${m.sellerVerified?`<div class="muted">${BADGE} بائع موثّق الهوية</div><button onclick="orderPost('${m.id}')">🛒 اطلب الآن (دفع محمي)</button>`:""}<span class="like" onclick="likeMoment('${m.id}')">👍 ${m.likes.length}</span> <span class="like" style="opacity:.55" onclick="dislikeMoment('${m.id}')">👎 ${(m.dislikes||[]).length}</span> <span class="like" onclick="sharePost('${m.id}')">🔗 مشاركة</span> <span class="like" onclick="reportPost('${m.id}')">🚩 إبلاغ</span></div>`;
+}
 async function loadMoments(){
+  if (currentCat === "foryou") { feedPage = 0; await loadFeed(true); return; }
   const r = await api("/api/moments" + (currentCat ? "?category=" + currentCat : ""));
   (r.moments||[]).filter(m=>m.category==="commercial").forEach(m=>api("/api/ads/track",{method:"POST",body:JSON.stringify({postId:m.id})}));
-  document.getElementById("momentList").innerHTML = (r.moments||[]).map(m=>`<div class="moment">${m.status==="pending"?'<div style="color:#d97706;font-weight:bold">⏳ بانتظار موافقة المشرفين — لا يظهر للآخرين بعد</div>':""}${m.featured?'<div style="color:#f59e0b;font-weight:bold">🏆 مميّز — ثقة عالية</div>':""}<b>${esc(m.user.name)}${m.user.verified?" "+BADGE:""}${m.user.official?" 🏅":""}</b> <span class="muted">ثقة ${m.authorPercent||""}% · ${CAT_LABEL[m.category||"entertainment"]} · ${new Date(m.at).toLocaleString("ar")}</span><p>${esc(m.text)}</p>${m.productName?`<div style="font-weight:bold;font-size:17px">🏷️ ${esc(m.productName)}</div>`:""}${(m.image||m.productImage)?`<img src="/api/media/${m.image||m.productImage}?t=${token}" style="max-width:100%;border-radius:10px">`:""}${m.location?`<div class="muted">📍 ${esc(m.location.label||"")}${m.distanceKm!=null?` · على بعد ${m.distanceKm} كم`:""} <a href="https://www.openstreetmap.org/?mlat=${m.location.lat}&mlon=${m.location.lng}#map=15/${m.location.lat}/${m.location.lng}" target="_blank">عرض على الخريطة</a></div><iframe src="https://www.openstreetmap.org/export/embed.html?bbox=${m.location.lng-0.01}%2C${m.location.lat-0.01}%2C${m.location.lng+0.01}%2C${m.location.lat+0.01}&layer=mapnik&marker=${m.location.lat}%2C${m.location.lng}" style="width:100%;height:180px;border:0;border-radius:10px"></iframe>`:""}${m.currentPrice!=null?`<div style="font-weight:bold">💰 ${m.currentPrice} دج ${m.stock>0?`· متوفر ${m.stock}`:"· نفد المخزون"}</div>`:""}${m.sellerVerified?`<div class="muted">${BADGE} بائع موثّق الهوية</div><button onclick="orderPost('${m.id}')">🛒 اطلب الآن (دفع محمي)</button>`:""}<span class="like" onclick="likeMoment('${m.id}')">👍 ${m.likes.length}</span> <span class="like" style="opacity:.55" onclick="dislikeMoment('${m.id}')">👎 ${(m.dislikes||[]).length}</span> <span class="like" onclick="sharePost('${m.id}')">🔗 مشاركة</span> <span class="like" onclick="reportPost('${m.id}')">🚩 إبلاغ</span></div>`).join("") || '<p class="muted">لا منشورات في هذا القسم بعد</p>';
+  document.getElementById("momentList").innerHTML = (r.moments||[]).map(momentCard).join("") || '<p class="muted">لا منشورات في هذا القسم بعد</p>';
 }
 let myLoc = null;
 function useMyLocation(){
