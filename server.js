@@ -825,6 +825,7 @@ app.post("/api/auth/google", rateLimit(60000, 20), algeriaOnly, async (req, res)
     if (!r.ok || !j.sub) return res.status(401).json({ error: "invalid_google_token" });
     if (process.env.GOOGLE_CLIENT_ID && j.aud !== process.env.GOOGLE_CLIENT_ID) return res.status(401).json({ error: "invalid_google_token" });
     const u = socialUser("google", j.sub, j.email, j.name);
+    applyOwner(u); save();
     res.json({ token: tokenFor(u), user: publicUser(u) });
   } catch { res.status(502).json({ error: "google_unreachable" }); }
 });
