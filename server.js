@@ -505,7 +505,13 @@ app.post("/api/orders/:id/confirm-buyer", auth, (req, res) => {
   const o = db.orders.find(x => x.id === req.params.id && x.buyer === req.user.id);
   if (!o || !["shipped", "out_for_delivery", "awaiting_buyer"].includes(o.status)) return res.status(400).json({ error: "invalid_state" });
   if (o.courier && !o.deliveryPhoto) return res.status(400).json({ error: "delivery_photo_required", note: "بانتظار توثيق العامل للتسليم بالصورة" });
-  o.buyerConfirmed = true; o.status = "delivered"; pushTimeline(o, "delivered", "أكّد المشتري الاستلام ✅");
+  // The buyer scans the product code from the goods — that scan completes the mission
+  if (o.productCode) {
+    const scanned = String(req.body?.scannedCode || "").trim();
+    if (scanned !== o.productCode) return res.status(400).json({ error: "code_mismatch", note: "امسح رمز السلعة من المنتج لإتمام المهمة" });
+    o.buyerScannedAt = Date.now();
+  }
+  o.buyerConfirmed = true; o.status = "delivered"; pushTimeline(o, "delivered", o.productCode ? "مسح المشتري رمز السلعة — اكتملت المهمة ✅" : "أكّد المشتري الاستلام ✅");
   walletOf(db.users[o.seller]).balance += o.amount; // product amount to seller
   addLedger(db.users[o.seller], "sale_received", o.amount, "طلب " + o.id);
   if (o.courier && db.users[o.courier]) {
