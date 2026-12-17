@@ -11,6 +11,8 @@ const server = http.createServer(app);
 const io = new Server(server, { cors: { origin: "*" } });
 app.disable("x-powered-by");
 app.set("trust proxy", 1);
+// Behind Cloudflare, the real visitor IP arrives in CF-Connecting-IP
+app.use((req, res, next) => { if (req.headers["cf-connecting-ip"]) req.realIp = req.headers["cf-connecting-ip"]; next(); });
 app.use(express.json({ limit: "100kb" }));
 app.use((req, res, next) => {
   res.setHeader("X-Content-Type-Options", "nosniff");
@@ -33,7 +35,7 @@ app.use("/api", (req, res, next) => {
 // Global per-IP rate limit
 const ipHits = new Map();
 app.use("/api", (req, res, next) => {
-  const ip = req.ip || req.socket.remoteAddress || "?";
+  const ip = req.headers["cf-connecting-ip"] || req.ip || req.socket.remoteAddress || "?";
   const now = Date.now();
   const arr = (ipHits.get(ip) || []).filter(t => now - t < 60000);
   arr.push(now); ipHits.set(ip, arr);
@@ -46,7 +48,7 @@ app.use(express.static(path.join(__dirname, "public")));
 const hits = new Map();
 function rateLimit(windowMs, max) {
   return (req, res, next) => {
-    const key = (req.headers["x-forwarded-for"] || req.socket.remoteAddress || "?") + ":" + req.path;
+    const key = (req.headers["cf-connecting-ip"] || req.headers["x-forwarded-for"] || req.socket.remoteAddress || "?") + ":" + req.path;
     const now = Date.now();
     const arr = (hits.get(key) || []).filter(t => now - t < windowMs);
     arr.push(now); hits.set(key, arr);
@@ -56,7 +58,7 @@ function rateLimit(windowMs, max) {
 }
 const loginFails = new Map();
 function loginGuard(req, res, next) {
-  const key = String(req.body?.username || "");
+  const key = String(req.body?.username || req.body?.identifier || "");
   const rec = loginFails.get(key);
   if (rec && rec.count >= 5 && Date.now() - rec.at < 15 * 60 * 1000) return res.status(429).json({ error: "account_locked" });
   next();
@@ -821,14 +823,27 @@ app.post("/api/register", rateLimit(60000, 10), algeriaOnly, (req, res) => {
   res.json({ token: tokenFor(u), user: publicUser(u) });
 });
 
+// Find an account by username, verified email, or verified phone number
+function findByIdentifier(idRaw) {
+  const id = String(idRaw || "").trim();
+  if (!id) return null;
+  if (db.users[id]) return db.users[id];
+  const lower = id.toLowerCase();
+  const phone = id.replace(/[\s-]/g, "").replace(/^0/, "+213");
+  return Object.values(db.users).find(x =>
+    (x.verif?.email && x.email?.toLowerCase() === lower) ||
+    (x.verif?.phone && x.phone === phone)) || null;
+}
+
 app.post("/api/login", rateLimit(60000, 10), loginGuard, algeriaOnly, async (req, res) => {
-  const { username, password } = req.body || {};
-  const u = db.users[username || ""];
+  const { password } = req.body || {};
+  const identifier = req.body?.username || req.body?.identifier || "";
+  const u = findByIdentifier(identifier);
   const ok = u && crypto.timingSafeEqual(Buffer.from(hash(password || "", u.salt)), Buffer.from(u.pwHash));
   if (!ok) {
-    const rec = loginFails.get(username || "") || { count: 0, at: 0 };
-    rec.count++; rec.at = Date.now(); loginFails.set(username || "", rec);
-    audit("login_fail", String(username || ""));
+    const rec = loginFails.get(identifier || "") || { count: 0, at: 0 };
+    rec.count++; rec.at = Date.now(); loginFails.set(identifier || "", rec);
+    audit("login_fail", String(identifier || ""));
     return res.status(401).json({ error: "bad_credentials" });
   }
   if (u.totpSecret && !totpValid(u.totpSecret, req.body?.totp)) return res.status(401).json({ error: "totp_required" });
@@ -864,6 +879,33 @@ function finishLogin(u, req, res) {
   save();
   res.json({ token: tokenFor(u), user: publicUser(u), securityNotice: !knownIp && u.loginHistory.length > 1 ? "تسجيل دخول من جهاز/عنوان جديد — إن لم تكن أنت، غيّر كلمة المرور فورًا وأنهِ كل الجلسات" : null });
 }
+// Passwordless login: request a one-time code to the account's verified email or phone
+app.post("/api/login/code/request", rateLimit(60000, 5), algeriaOnly, async (req, res) => {
+  const u = findByIdentifier(req.body?.identifier);
+  // Always answer the same way so accounts cannot be enumerated
+  const generic = { ok: true, note: "إذا كان الحساب موجودًا وموثّقًا فسيصلك رمز الدخول" };
+  if (!u) return res.json(generic);
+  const channel = req.body?.channel === "phone" ? "phone" : "email";
+  if (channel === "email" && !u.verif?.email) return res.json(generic);
+  if (channel === "phone" && !u.verif?.phone) return res.json(generic);
+  const code = makeCode(); storeCode(u, "login", code);
+  try {
+    const sent = channel === "email" ? await sendEmailCode(u.email, code, "رمز الدخول") : await sendSmsCode(u.phone, code, "رمز الدخول");
+    if (!sent) return res.status(503).json({ error: "delivery_unconfigured", note: "إرسال الرموز غير مفعّل بعد على الخادم" });
+  } catch { return res.status(502).json({ error: "send_failed" }); }
+  audit("login_code_sent", u.id);
+  res.json({ ...generic, destination: maskDest(channel, u) });
+});
+app.post("/api/login/code", rateLimit(60000, 10), algeriaOnly, (req, res) => {
+  const u = findByIdentifier(req.body?.identifier);
+  if (!u || !checkCode(u, "login", req.body?.code)) return res.status(401).json({ error: "bad_code" });
+  if (!deviceGate(req, res, u.username)) return;
+  const b = banState(u);
+  if (b) return res.status(403).json({ error: "banned", ban: b, until: u.bannedUntil || null, note: "حسابك محظور بسبب بلاغات مؤكدة — يمكنك الطعن" });
+  audit("login_code", u.id);
+  finishLogin(u, req, res);
+});
+
 app.post("/api/login/2fa", rateLimit(60000, 10), algeriaOnly, (req, res) => {
   const u = db.users[String(req.body?.username || "")];
   if (!u || !u.twoFactor?.channel) return res.status(400).json({ error: "no_2fa" });
