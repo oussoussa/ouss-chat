@@ -162,14 +162,39 @@ function privacyOf(u) {
   return { avatar: "contacts", online: "contacts", discoverable: true, messagesFrom: "contacts", readReceipts: true, locationShare: true, allowCalls: "contacts",
     showTrust: true, showTyping: true, lastSeen: "contacts", ghostMode: false, postsAudience: "contacts", showBusiness: true, ...(u.privacy || {}) };
 }
-// Every account has its own unique ID (id-ouss-XXXXXXXX) plus its QR code
+// Every account has its own unique ID (ouss-XXXXXXXXXX) plus its QR code
 function newAccountId() {
   let id;
-  do { id = "id-ouss-" + crypto.randomBytes(4).toString("hex").toUpperCase(); }
-  while (Object.values(db.users).some(x => x.accountId === id));
+  // The numeric range ouss-0000000001..ouss-0000010001 is reserved: 0000000001 is the owner's,
+  // the next 10,000 are premium IDs kept for later sale — random IDs never fall into it
+  do { id = "ouss-" + crypto.randomBytes(5).toString("hex").toUpperCase(); }
+  while (Object.values(db.users).some(x => x.accountId === id) || /^ouss-0\d{9}$/.test(id));
   return id;
 }
-function ensureAccountId(u) { if (!u.accountId) u.accountId = newAccountId(); return u.accountId; }
+function premiumIdValid(id) {
+  const m = /^ouss-(\d{10})$/.exec(String(id || ""));
+  if (!m) return false;
+  const n = Number(m[1]);
+  return n >= 2 && n <= 10001;
+}
+app.get("/api/admin/premium-ids", adminOnly, (req, res) => {
+  const assigned = Object.values(db.users).filter(u => premiumIdValid(u.accountId)).map(u => ({ username: u.username, accountId: u.accountId }));
+  res.json({ reserved: 10000, assigned: assigned.length, remaining: 10000 - assigned.length, list: assigned.slice(0, 100) });
+});
+app.post("/api/admin/premium-id", adminOnly, (req, res) => {
+  const u = db.users[String(req.body?.username || "")];
+  const id = String(req.body?.accountId || "").trim();
+  if (!u) return res.status(404).json({ error: "not_found" });
+  if (!premiumIdValid(id)) return res.status(400).json({ error: "not_premium_range", note: "المعرّفات المميزة المحفوظة: ouss-0000000002 إلى ouss-0000010001" });
+  if (Object.values(db.users).some(x => x.accountId === id)) return res.status(409).json({ error: "id_taken" });
+  u.accountId = id; audit("premium_id_assigned", u.id + " " + id); save();
+  res.json({ ok: true, username: u.username, accountId: id });
+});
+function ensureAccountId(u) {
+  if (process.env.OWNER_USERNAME && u.username === process.env.OWNER_USERNAME) { u.accountId = "ouss-0000000001"; return u.accountId; }
+  if (!u.accountId) u.accountId = newAccountId();
+  return u.accountId;
+}
 
 function publicUser(u, viewer) {
   const v = u.verif || {};
