@@ -23,7 +23,12 @@ nav button{flex:1;background:none;color:var(--muted);border-radius:0;padding:10p
 nav button.active{color:var(--green)}
 #chatView{display:none;flex-direction:column;height:calc(100vh - 160px)}
 #msgs{flex:1;overflow-y:auto;padding:8px}
-.bubble{max-width:75%;padding:9px 12px;border-radius:10px;margin:6px 0;clear:both;font-size:15px}
+.bubble{max-width:75%;padding:9px 12px;border-radius:10px;margin:6px 0;clear:both;font-size:15px;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
+#msgs img,#groupMsgs img{user-select:none;-webkit-user-drag:none;pointer-events:none}
+body.blurred main{filter:blur(18px)}
+#watermark{position:fixed;inset:0;pointer-events:none;z-index:999;opacity:.08;display:none;overflow:hidden}
+#watermark span{position:absolute;transform:rotate(-25deg);font-size:15px;white-space:nowrap}
+@media print{ body{display:none!important} }
 .me{background:#95ec69;float:left}
 .them{background:#fff;float:right}
 .sendbar{display:flex;gap:8px}
@@ -38,6 +43,7 @@ nav button.active{color:var(--green)}
 </style>
 </head>
 <body>
+<div id="watermark"></div>
 <header>💬 OussChat — 🇩🇿 للجزائر فقط</header>
 <main>
   <section id="authView" class="card">
@@ -54,6 +60,19 @@ nav button.active{color:var(--green)}
 
   <section id="chatsView" style="display:none">
     <div class="card"><h3>المحادثات</h3><div id="chatList"></div></div>
+    <div class="card"><h3>👥 المجموعات</h3>
+      <p class="muted">مجموعة واحدة فقط لكل حساب</p>
+      <input id="groupName" placeholder="اسم المجموعة">
+      <button onclick="createGroup()">إنشاء مجموعتي</button>
+      <div id="groupList"></div>
+    </div>
+    <div class="card" id="groupChatCard" style="display:none">
+      <h3 id="groupTitle"></h3>
+      <div id="groupMsgs" style="max-height:300px;overflow:auto"></div>
+      <div style="display:flex;gap:6px"><input id="groupInput" placeholder="رسالة للمجموعة..." style="flex:1"><button style="width:auto" onclick="sendGroupMsg()">إرسال</button></div>
+      <button class="ghost" onclick="addToGroup()">➕ إضافة عضو من جهاتي</button>
+      <button class="ghost" onclick="leaveGroup()">مغادرة / حذف</button>
+    </div>
   </section>
 
   <section id="contactsView" style="display:none">
@@ -124,6 +143,18 @@ nav button.active{color:var(--green)}
       <input id="wCcp" placeholder="رقم CCP"><input id="wWAmount" type="number" placeholder="المبلغ (دج)"><input id="wPin2" type="password" inputmode="numeric" placeholder="رمز المحفظة"><button class="ghost" onclick="wWithdraw()">طلب سحب</button>
       <h4>آخر العمليات</h4><div id="wLedger"></div>
     </div>
+    <div class="card"><h3>🔗 المنصات المرتبطة</h3>
+      <div id="linkStatus" class="muted"></div>
+      <div id="linkGoogleBtn" style="display:flex;justify-content:center;margin:8px 0"></div>
+      <button style="background:#1877f2" onclick="linkFacebook()">ربط فيسبوك</button>
+      <button class="ghost" onclick="unlinkPlatform('google')">فك ربط Google</button>
+      <button class="ghost" onclick="unlinkPlatform('facebook')">فك ربط فيسبوك</button>
+    </div>
+    <div class="card"><h3>🛡️ الأمان</h3>
+      <button class="ghost" onclick="setupTotp()">تفعيل المصادقة الثنائية (2FA)</button>
+      <button class="ghost" onclick="changePassword()">تغيير كلمة المرور</button>
+      <div id="secStatus" class="muted"></div>
+    </div>
     <div class="card"><h3>🚚 طلباتي والتوصيل</h3><button class="ghost" onclick="loadOrders()">عرض الطلبات</button><div id="orderList"></div></div>
     <button class="ghost" onclick="logout()">تسجيل الخروج</button>
   </section>
@@ -157,7 +188,11 @@ async function api(path, opts={}){ const r = await fetch(path, { ...opts, header
 function toggleAuth(e){ e.preventDefault(); registering=!registering; document.getElementById("authTitle").textContent = registering?"إنشاء حساب":"تسجيل الدخول"; document.getElementById("authBtn").textContent = registering?"إنشاء":"دخول"; document.getElementById("name").style.display = registering?"block":"none"; document.getElementById("toggleLink").textContent = registering?"لديك حساب؟ ادخل":"حساب جديد؟ سجّل"; }
 async function doAuth(){
   const body = { username: document.getElementById("username").value.trim(), password: document.getElementById("password").value, name: document.getElementById("name").value.trim() };
-  const r = await api(registering?"/api/register":"/api/login", { method:"POST", body: JSON.stringify(body) });
+  let r = await api(registering?"/api/register":"/api/login", { method:"POST", body: JSON.stringify(body) });
+  if (r.error === "totp_required") {
+    const code = prompt("أدخل رمز المصادقة الثنائية:");
+    if (code) r = await api("/api/login", { method:"POST", body: JSON.stringify({ ...body, totp: code }) });
+  }
   if (!r.token) return toast(r.error==="algeria_only"?"هذا التطبيق متاح في الجزائر فقط 🇩🇿":r.error==="username_taken"?"اسم المستخدم مستعمل":r.error==="bad_credentials"?"بيانات خاطئة":"تحقق من البيانات");
   token = r.token; localStorage.setItem("oc_token", token); me = r.user; enter();
 }
@@ -169,10 +204,12 @@ async function enter(){
   document.getElementById("meCard").innerHTML = `<div class="row"><div class="avatar">${me.avatar}</div><div><b>${esc(me.name)}${me.verified?" ✅":""}</b><div class="muted">@${me.username}</div></div></div>`;
   const v = me.verif || {};
   document.getElementById("verifStatus").textContent = `البريد: ${v.email?"موثّق ✅":"غير موثّق"} · الهاتف: ${v.phone?"موثّق ✅":"غير موثّق"} · الهوية: ${v.id==="approved"?"موثّقة ✅":v.id==="pending"?"قيد المراجعة ⏳":v.id==="rejected"?"مرفوضة ❌":"غير موثّقة"}`;
+  renderLinkStatus(); refreshWatermark();
   const addParam = new URLSearchParams(location.search).get("add");
   if (addParam && addParam !== me.username) { await addContact(addParam); toast("أُضيف " + addParam + " ✅"); history.replaceState({}, "", "/"); }
   socket = io({ auth: { token } });
   socket.on("message", m => { if (peer && (m.from===peer || m.to===peer)) { addBubble(m); if (m.from===peer) socket.emit("read",{peer}); } loadChats(); });
+  socket.on("groupMessage", m => { if (currentGroup === m.group) { const d = document.createElement("div"); d.className = "bubble " + (m.from===me.id?"me":""); d.innerHTML = `<b>@${esc(m.from)}</b> ${esc(m.text)}`; document.getElementById("groupMsgs").appendChild(d); } });
   socket.on("read", () => { document.querySelectorAll(".ticks").forEach(t=>t.textContent="✓✓"); });
   socket.on("edited", m => { const el = document.getElementById("msg-"+m.id); if (el) el.querySelector(".mtext").textContent = m.text + " (معدّلة)"; });
   socket.on("deleted", ({id}) => { const el = document.getElementById("msg-"+id); if (el) el.remove(); });
@@ -186,7 +223,7 @@ function showView(id, btn){
   ["chatsView","contactsView","momentsView","meView"].forEach(v=>document.getElementById(v).style.display = v===id?"block":"none");
   document.getElementById("chatView").style.display="none"; peer=null;
   document.querySelectorAll("nav button").forEach(b=>b.classList.toggle("active", b.dataset.v===id));
-  if (id==="chatsView") loadChats(); if (id==="contactsView") loadContacts(); if (id==="momentsView") loadMoments();
+  if (id==="chatsView") { loadChats(); loadGroups(); } if (id==="contactsView") loadContacts(); if (id==="momentsView") loadMoments();
 }
 async function loadChats(){
   const r = await api("/api/chats");
@@ -287,7 +324,7 @@ function setCat(cat, btn){
 }
 async function loadMoments(){
   const r = await api("/api/moments" + (currentCat ? "?category=" + currentCat : ""));
-  document.getElementById("momentList").innerHTML = (r.moments||[]).map(m=>`<div class="moment"><b>${esc(m.user.name)}${m.user.verified?" ✅":""}</b> <span class="muted">${CAT_LABEL[m.category||"entertainment"]} · ${new Date(m.at).toLocaleString("ar")}</span><p>${esc(m.text)}</p>${m.image?`<img src="/api/media/${m.image}" style="max-width:100%;border-radius:10px">`:""}${m.location?`<div class="muted">📍 ${esc(m.location.label||"")} <a href="https://www.openstreetmap.org/?mlat=${m.location.lat}&mlon=${m.location.lng}#map=15/${m.location.lat}/${m.location.lng}" target="_blank">عرض على الخريطة</a></div><iframe src="https://www.openstreetmap.org/export/embed.html?bbox=${m.location.lng-0.01}%2C${m.location.lat-0.01}%2C${m.location.lng+0.01}%2C${m.location.lat+0.01}&layer=mapnik&marker=${m.location.lat}%2C${m.location.lng}" style="width:100%;height:180px;border:0;border-radius:10px"></iframe>`:""}${m.sellerVerified?`<div class="muted">✅ بائع موثّق الهوية</div><button onclick="orderPost('${m.id}')">🛒 اطلب الآن (دفع محمي)</button>`:""}<span class="like" onclick="likeMoment('${m.id}')">❤️ ${m.likes.length}</span></div>`).join("") || '<p class="muted">لا منشورات في هذا القسم بعد</p>';
+  document.getElementById("momentList").innerHTML = (r.moments||[]).map(m=>`<div class="moment">${m.featured?'<div style="color:#f59e0b;font-weight:bold">⭐ مميّز — تقييم عالٍ</div>':""}<b>${esc(m.user.name)}${m.user.verified?" ✅":""}</b> <span class="muted">★ ${m.authorStars||""} · ${CAT_LABEL[m.category||"entertainment"]} · ${new Date(m.at).toLocaleString("ar")}</span><p>${esc(m.text)}</p>${m.image?`<img src="/api/media/${m.image}" style="max-width:100%;border-radius:10px">`:""}${m.location?`<div class="muted">📍 ${esc(m.location.label||"")} <a href="https://www.openstreetmap.org/?mlat=${m.location.lat}&mlon=${m.location.lng}#map=15/${m.location.lat}/${m.location.lng}" target="_blank">عرض على الخريطة</a></div><iframe src="https://www.openstreetmap.org/export/embed.html?bbox=${m.location.lng-0.01}%2C${m.location.lat-0.01}%2C${m.location.lng+0.01}%2C${m.location.lat+0.01}&layer=mapnik&marker=${m.location.lat}%2C${m.location.lng}" style="width:100%;height:180px;border:0;border-radius:10px"></iframe>`:""}${m.sellerVerified?`<div class="muted">✅ بائع موثّق الهوية</div><button onclick="orderPost('${m.id}')">🛒 اطلب الآن (دفع محمي)</button>`:""}<span class="like" onclick="likeMoment('${m.id}')">❤️ ${m.likes.length}</span> <span class="like" onclick="sharePost('${m.id}')">🔗 مشاركة</span></div>`).join("") || '<p class="muted">لا منشورات في هذا القسم بعد</p>';
 }
 let myLoc = null;
 function useMyLocation(){
@@ -371,9 +408,14 @@ async function initSocial(){
   if (cfg.googleClientId) {
     const s = document.createElement("script"); s.src = "https://accounts.google.com/gsi/client"; s.async = true;
     s.onload = () => { google.accounts.id.initialize({ client_id: cfg.googleClientId, callback: async (resp) => {
+      if (token) { // linking mode
+        const r = await api("/api/link/google",{method:"POST",body:JSON.stringify({idToken: resp.credential})});
+        if (r.ok) { me = r.user; renderLinkStatus(); toast("رُبط Google ✅"); } else toast(r.error==="already_linked"?"هذا الحساب مرتبط بمستخدم آخر":"تعذّر الربط");
+        return;
+      }
       const r = await api("/api/auth/google",{method:"POST",body:JSON.stringify({idToken: resp.credential})});
       if (r.token) { token = r.token; localStorage.setItem("oc_token", token); me = r.user; enter(); } else toast("فشل دخول Google");
-    }}); google.accounts.id.renderButton(document.getElementById("googleBtn"), { theme: "outline", size: "large", text: "continue_with" }); };
+    }}); google.accounts.id.renderButton(document.getElementById("googleBtn"), { theme: "outline", size: "large", text: "continue_with" }); google.accounts.id.renderButton(document.getElementById("linkGoogleBtn"), { theme: "outline", size: "large", text: "continue_with" }); };
     document.head.appendChild(s);
   } else document.getElementById("googleBtn").innerHTML = '<span class="muted">دخول Google يُفعَّل قريبًا</span>';
   if (cfg.fbAppId) {
@@ -422,6 +464,97 @@ async function orderAction(id, action){
   const r = await api(`/api/orders/${id}/${action}`,{method:"POST"});
   toast(r.ok ? "تم ✅" : "تعذّر التنفيذ"); loadOrders();
 }
+async function setupTotp(){
+  const r = await api("/api/security/totp/setup",{method:"POST"});
+  if (!r.secret) return toast("تعذّر البدء");
+  const code = prompt("أضف هذا السر في تطبيق المصادقة ثم أدخل الرمز:\n" + r.secret);
+  if (!code) return;
+  const c = await api("/api/security/totp/confirm",{method:"POST",body:JSON.stringify({code})});
+  document.getElementById("secStatus").textContent = c.ok ? "✅ المصادقة الثنائية مفعّلة" : "رمز غير صحيح";
+}
+async function changePassword(){
+  const current = prompt("كلمة المرور الحالية:"); if (!current) return;
+  const next = prompt("كلمة المرور الجديدة (8+ أحرف):"); if (!next) return;
+  const r = await api("/api/security/password",{method:"POST",body:JSON.stringify({current,next})});
+  if (r.ok) { token = r.token; localStorage.setItem("oc_token", token); toast("غُيّرت كلمة المرور وأُلغيت الجلسات القديمة ✅"); }
+  else toast("تعذّر التغيير");
+}
+function renderLinkStatus(){
+  const l = me?.linked || {};
+  document.getElementById("linkStatus").textContent = `Google: ${l.google?"مرتبط ✅":"غير مرتبط"} · فيسبوك: ${l.facebook?"مرتبط ✅":"غير مرتبط"}`;
+}
+async function linkFacebook(){
+  if (!window.FB) return toast("ربط فيسبوك يُفعَّل قريبًا");
+  FB.login(async (resp) => {
+    if (!resp.authResponse) return;
+    const r = await api("/api/link/facebook",{method:"POST",body:JSON.stringify({accessToken: resp.authResponse.accessToken})});
+    if (r.ok) { me = r.user; renderLinkStatus(); toast("رُبط فيسبوك ✅"); } else toast(r.error==="already_linked"?"هذا الحساب مرتبط بمستخدم آخر":"تعذّر الربط");
+  }, { scope: "public_profile,email" });
+}
+async function unlinkPlatform(p){
+  const r = await api("/api/link/unlink",{method:"POST",body:JSON.stringify({provider:p})});
+  if (r.ok) { me = r.user; renderLinkStatus(); toast("فُك الربط"); }
+}
+async function sharePost(id){
+  const url = location.origin + "/?post=" + id;
+  const data = { title: "OussChat", text: "شاهد هذا المنشور على OussChat", url };
+  if (navigator.share) { try { await navigator.share(data); } catch {} return; }
+  const enc = encodeURIComponent(url), txt = encodeURIComponent(data.text);
+  window.open(`https://t.me/share/url?url=${enc}&text=${txt}`, "_blank");
+}
+let currentGroup = null;
+async function createGroup(){
+  const name = document.getElementById("groupName").value.trim(); if (!name) return;
+  const r = await api("/api/groups",{method:"POST",body:JSON.stringify({name})});
+  toast(r.ok ? "أُنشئت المجموعة 👥" : r.note || "تعذّر الإنشاء");
+  loadGroups();
+}
+async function loadGroups(){
+  const r = await api("/api/groups");
+  document.getElementById("groupList").innerHTML = (r.groups||[]).map(g=>`<div class="row" onclick="openGroup('${g.id}','${esc(g.name)}')"><div class="avatar">👥</div><div><b>${esc(g.name)}</b><div class="muted">${g.members.length} عضو · المالك: @${g.owner}</div></div></div>`).join("") || '<p class="muted">لا مجموعات بعد</p>';
+}
+async function openGroup(id, name){
+  currentGroup = id;
+  document.getElementById("groupChatCard").style.display = "block";
+  document.getElementById("groupTitle").textContent = "👥 " + name;
+  const r = await api(`/api/groups/${id}/messages`);
+  document.getElementById("groupMsgs").innerHTML = (r.messages||[]).map(m=>`<div class="bubble ${m.from===me.id?"me":""}"><b>@${esc(m.from)}</b> ${esc(m.text)}</div>`).join("");
+}
+function sendGroupMsg(){
+  const i = document.getElementById("groupInput"); if (!i.value.trim() || !currentGroup) return;
+  socket.emit("groupSend", { groupId: currentGroup, text: i.value }); i.value = "";
+}
+async function addToGroup(){
+  const u = prompt("اسم مستخدم العضو (من جهات اتصالك):"); if (!u) return;
+  const r = await api(`/api/groups/${currentGroup}/members`,{method:"POST",body:JSON.stringify({username:u})});
+  toast(r.ok ? "أُضيف العضو ✅" : "تعذّرت الإضافة"); loadGroups();
+}
+async function leaveGroup(){
+  const r = await api(`/api/groups/${currentGroup}/leave`,{method:"POST"});
+  if (r.ok) { toast("غادرت المجموعة"); document.getElementById("groupChatCard").style.display="none"; loadGroups(); return; }
+  if (r.error === "owner_cannot_leave" && confirm("أنت المالك — حذف المجموعة نهائيًا؟")) {
+    await api(`/api/groups/${currentGroup}`,{method:"DELETE"});
+    document.getElementById("groupChatCard").style.display="none"; loadGroups(); toast("حُذفت المجموعة");
+  }
+}
+// Chat capture protection: blur on focus loss, block copy/save/print, traceable watermark
+document.addEventListener("visibilitychange", () => document.body.classList.toggle("blurred", document.hidden));
+window.addEventListener("blur", () => document.body.classList.add("blurred"));
+window.addEventListener("focus", () => document.body.classList.remove("blurred"));
+document.addEventListener("contextmenu", e => { if (e.target.closest("#msgs,#groupMsgs,.bubble")) e.preventDefault(); });
+document.addEventListener("copy", e => { if (e.target.closest("#msgs,#groupMsgs")) e.preventDefault(); });
+document.addEventListener("keydown", e => {
+  if ((e.ctrlKey || e.metaKey) && ["p", "s"].includes(e.key.toLowerCase())) { e.preventDefault(); toast("المحادثات محمية 🛡️"); }
+  if (e.key === "PrintScreen") { document.body.classList.add("blurred"); setTimeout(() => document.body.classList.remove("blurred"), 1200); }
+});
+function refreshWatermark(){
+  const wm = document.getElementById("watermark");
+  if (!me) { wm.style.display = "none"; return; }
+  wm.style.display = "block";
+  const label = `@${me.username} · ${new Date().toLocaleString("ar")}`;
+  wm.innerHTML = Array.from({length: 12}, (_, i) => `<span style="top:${(i % 4) * 26 + 4}%;left:${Math.floor(i / 4) * 36}%">${label}</span>`).join("");
+}
+setInterval(refreshWatermark, 60000);
 if (token) enter();
 </script>
 </body>
