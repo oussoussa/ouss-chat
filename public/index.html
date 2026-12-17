@@ -121,7 +121,9 @@ body.blurred main{filter:blur(18px)}
       <button class="ghost" onclick="document.getElementById('qrImgFile').click()">🖼️ مسح QR من صورة</button>
       <input id="qrImgFile" type="file" accept="image/*" style="display:none" onchange="scanQrImage(this)">
       <button class="ghost" onclick="shareMyQr()">↗️ مشاركة رمزي QR</button>
-      <video id="scanVideo" style="display:none;width:100%;border-radius:12px;margin-top:8px" playsinline></video></div>
+      <video id="scanVideo" style="display:none;width:100%;border-radius:12px;margin-top:8px" playsinline muted autoplay></video>
+      <div id="scanStatus" class="muted" style="display:none"></div>
+      <button id="scanCancel" class="ghost" style="display:none" onclick="stopScan()">إيقاف المسح</button></div>
       <input id="searchQ" placeholder="ابحث باسم المستخدم لإضافته"><button onclick="searchUsers()">بحث</button>
       <div id="searchRes"></div><hr><div id="contactList"></div>
     </div>
@@ -632,16 +634,23 @@ async function handleQrValue(val){
   if (mid) { const r = await api("/api/by-id/" + mid[1].toUpperCase()); if (r.user) { await addContact(r.user.username); toast("أُضيف الصديق ✅"); openChat(r.user.username, r.user.name); } else toast("رمز غير صالح"); }
   else if (m) { await addContact(m[1]); toast("أُضيف الصديق ✅"); } else toast("رمز غير صالح");
 }
+let scanStream = null, scanTimer = null;
+function stopScan(){ if (scanTimer) clearInterval(scanTimer); scanTimer = null; if (scanStream) scanStream.getTracks().forEach(t => t.stop()); scanStream = null; const v = document.getElementById("scanVideo"); v.style.display = "none"; document.getElementById("scanStatus").style.display = "none"; document.getElementById("scanCancel").style.display = "none"; }
 async function scanQr(){
   const video = document.getElementById("scanVideo");
+  const status = document.getElementById("scanStatus");
+  status.style.display = "block"; status.textContent = "جارٍ فتح الكاميرا… اسمح بالوصول إن طُلب 📷";
+  document.getElementById("scanCancel").style.display = "block";
+  if (!navigator.mediaDevices?.getUserMedia) { status.textContent = "الكاميرا غير متاحة في هذا المتصفح — استخدم «مسح QR من صورة» 🖼️"; return; }
   try {
     const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "environment" } });
+    scanStream = stream;
     video.srcObject = stream; video.style.display = "block"; await video.play();
-    toast("وجّه الكاميرا نحو رمز QR 📷");
+    status.textContent = "وجّه الكاميرا نحو رمز QR 📷";
     const canvas = document.createElement("canvas"); const ctx = canvas.getContext("2d", { willReadFrequently: true });
     const detector = ("BarcodeDetector" in window) ? new BarcodeDetector({ formats: ["qr_code"] }) : null;
     if (!detector && !window.jsQR) { await new Promise((res, rej) => { const s = document.createElement("script"); s.src = "https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.js"; s.onload = res; s.onerror = rej; document.head.appendChild(s); }).catch(()=>{}); }
-    const stop = () => { clearInterval(timer); stream.getTracks().forEach(t => t.stop()); video.style.display = "none"; };
+    const stop = () => stopScan();
     const timer = setInterval(async () => {
       try {
         let val = null;
@@ -650,8 +659,9 @@ async function scanQr(){
         if (val) { stop(); handleQrValue(val); }
       } catch {}
     }, 350);
+    scanTimer = timer;
     setTimeout(stop, 45000);
-  } catch { toast("تعذّر فتح الكاميرا — اسمح بالكاميرا أو امسح صورة"); document.getElementById("qrImgFile")?.click(); }
+  } catch (e) { stopScan(); status.style.display = "block"; status.textContent = "تعذّر فتح الكاميرا (" + (e?.name || "خطأ") + ") — اسمح بالكاميرا من إعدادات المتصفح، أو استخدم «مسح QR من صورة» 🖼️"; toast("تعذّر فتح الكاميرا"); }
 }
 async function scanQrImage(input){
   const f = input.files[0]; if (!f) return;
@@ -661,7 +671,7 @@ async function scanQrImage(input){
 }
 async function shareMyQr(){ const url = location.origin + "/?addid=" + (me.accountId || ""); if (navigator.share) { try { await navigator.share({ title: "OussChat", text: "أضفني على OussChat", url }); } catch {} } else { await navigator.clipboard?.writeText(url).catch(()=>{}); toast("نُسخ رابط الإضافة 🔗"); } }
 async function loadContacts(){
-  document.getElementById("myQr").src = "/api/qr/" + me.username + "?t=" + token;
+  const qrImg = document.getElementById("myQr"); qrImg.onerror = () => { qrImg.alt = "تعذّر تحميل الرمز — حدّث الصفحة"; }; qrImg.src = "/api/qr/" + me.username + "?t=" + token;
   const r = await api("/api/me");
   document.getElementById("contactList").innerHTML = (r.contacts||[]).map(c=>`<div class="row" onclick="openChat('${c.id}','${esc(c.name)}')"><div class="avatar">${c.avatar}</div><div><b>${esc(c.name)}</b><div class="muted">@${esc(c.username)}</div></div></div>`).join("") || '<p class="muted">لا جهات اتصال بعد</p>';
 }
