@@ -68,6 +68,7 @@ body.blurred main{filter:blur(18px)}
   </section>
 
   <section id="chatsView" style="display:none">
+    <div class="card" id="msgReqCard" style="display:none"><h3>📨 طلبات المراسلة</h3><p class="muted">رسالة واحدة فقط من المرسل حتى تقبل</p><div id="msgReqList"></div></div>
     <div class="card"><h3>المحادثات</h3><div id="chatList"></div></div>
     <div class="card"><h3>👥 المجموعات</h3>
       <p class="muted">مجموعة واحدة فقط لكل حساب</p>
@@ -187,6 +188,7 @@ body.blurred main{filter:blur(18px)}
       <p class="muted">المحلات: التوثيق برقم السجل التجاري مع مراجعة. الأعمال الحرة: لا تحتاج سجلًا — بطاقة الهوية تكفي وتُعتمد فورًا</p>
       <button class="ghost" onclick="bizLocate()">📍 موقع المحل (للمحلات)</button>
       <button onclick="upgradeBusiness()">ترقية لحساب تجاري</button>
+      <p class="muted">🏢 حسابات الشركات: طرق فتح خاصة بالشركات ستتوفر لاحقًا</p>
     </div>
     <div class="card"><h3>🔗 المنصات المرتبطة</h3>
       <div id="linkStatus" class="muted"></div>
@@ -415,7 +417,7 @@ async function enter(){
   api("/api/ratings/"+me.username).then(r => { if (r.trust) document.getElementById("myLevel").innerHTML = `<span style="background:#e0f2fe;border-radius:10px;padding:6px 12px;display:inline-block">🏅 المستوى ${r.trust.level} — ${esc(r.trust.levelName)} · الثقة ${r.trust.percent}%${r.trust.nextLevelAt?` · التالي عند ${r.trust.nextLevelAt}%`:""}</span>`; });
   renderLinkStatus(); refreshWatermark(); renderBizStatus();
   if (me.role === "moderator") { document.getElementById("modCard").style.display = "block"; loadPending(); }
-  loadPrivacy(); loadInventory(); loadTransactions(); loadBannedWall();
+  loadPrivacy(); loadInventory(); loadTransactions(); loadBannedWall(); loadMsgRequests();
   if ("Notification" in window && Notification.permission === "default" && !localStorage.getItem("oc_notif_asked")) {
     localStorage.setItem("oc_notif_asked", "1");
     if (confirm("تفعيل الإشعارات لتصلك الرسائل والمكالمات فورًا؟ 🔔")) enableNotifications();
@@ -431,6 +433,8 @@ async function enter(){
   });
   socket.on("groupMessage", m => { if (currentGroup === m.group) { const d = document.createElement("div"); d.className = "bubble " + (m.from===me.id?"me":""); d.innerHTML = `<b>@${esc(m.from)}</b> ${esc(m.text)}`; document.getElementById("groupMsgs").appendChild(d); } });
   socket.on("blocked", b => toast(b.note || "محظور"));
+  socket.on("msgRequest", r => { toast(`📨 طلب مراسلة من ${r.fromName||r.from}`); loadMsgRequests(); });
+  socket.on("msgRequestAccepted", r => { toast("✅ قُبل طلب المراسلة — يمكنك المتابعة"); loadChats(); });
   socket.on("session_revoked", b => { toast("⚠️ " + (b.note || "سُجّل الدخول من جهاز آخر")); setTimeout(logout, 1500); });
   socket.on("call:incoming", c => { callPeer = c.from; callKind = c.kind; showCallPanel(`📞 مكالمة ${c.kind==="video"?"مرئية":"صوتية"} واردة من ${c.fromName||"@"+c.from}${c.basis==="order"?" (بخصوص طلب نشط)":""}`, true); });
   socket.on("call:ringing", () => showCallPanel("📞 جارٍ الاتصال... بانتظار موافقة الطرف الآخر", false));
@@ -987,6 +991,17 @@ async function loadPending(){
 async function modDecide(id, approve){
   const r = await api("/api/mod/decide",{method:"POST",body:JSON.stringify({id,approve})});
   toast(r.ok ? (approve?"اعتُمد الإعلان ✅":"رُفض الإعلان") : "تعذّر التنفيذ"); loadPending();
+}
+async function loadMsgRequests(){
+  const r = await api("/api/msg-requests");
+  const list = r.requests || [];
+  document.getElementById("msgReqCard").style.display = list.length ? "block" : "none";
+  document.getElementById("msgReqList").innerHTML = list.map(q=>`<div class="row"><div style="flex:1"><b>${esc(q.user.name||q.from)}</b> <span class="muted">@${esc(q.from)}</span></div><button style="width:auto" onclick="decideRequest('${q.id}',true)">✅ قبول</button><button style="width:auto;background:#b91c1c" onclick="decideRequest('${q.id}',false)">رفض</button></div>`).join("");
+}
+async function decideRequest(id, accept){
+  const r = await api("/api/msg-requests/"+id+"/decide",{method:"POST",body:JSON.stringify({accept})});
+  toast(r.ok ? (accept?"قُبل الطلب — فُتحت المحادثة ✅":"رُفض الطلب") : "تعذّر");
+  loadMsgRequests(); loadChats();
 }
 async function loadBannedWall(){
   const r = await api("/api/banned-wall");
