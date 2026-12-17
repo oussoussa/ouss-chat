@@ -37,6 +37,7 @@ nav button.active{color:#fff;font-weight:800;background:linear-gradient(135deg,v
 .bubble{border-radius:22px!important;box-shadow:none;padding:9px 14px!important}
 .bubble.me{background:linear-gradient(135deg,#8b5cf6,#ec4899)!important;color:#fff!important;border-bottom-inline-end-radius:6px!important}
 .bubble.them{background:#eef2f7!important;color:#0f172a!important;border-bottom-inline-start-radius:6px!important}
+@keyframes turqWave{0%{background-position:0% 30%}50%{background-position:100% 70%}100%{background-position:0% 30%}}
 /* OussChat original premium chat window: deep-sea liquid glass (owner-approved 2026-12-17) */
 #chatView{position:relative;border-radius:24px;overflow:hidden;background:linear-gradient(160deg,#0c4a6e,#075985 45%,#155e75);padding:10px;box-shadow:0 20px 50px rgba(8,145,178,.30)}
 #chatView::before{content:"";position:absolute;width:280px;height:280px;border-radius:50%;background:radial-gradient(circle,rgba(45,212,191,.5),transparent 70%);top:-90px;inset-inline-start:-70px;pointer-events:none}
@@ -118,7 +119,22 @@ body.blurred main{filter:blur(18px)}
 
   <section id="chatsView" style="display:none">
     <div class="card" id="msgReqCard" style="display:none"><h3>📨 طلبات المراسلة</h3><p class="muted">رسالة واحدة فقط من المرسل حتى تقبل</p><div id="msgReqList"></div></div>
-    <div class="card"><h3>المحادثات</h3><input id="msgSearch" placeholder="🔎 بحث في الرسائل…" oninput="searchMessages()"><div id="msgSearchResults"></div><div id="chatList"></div></div>
+    <div class="card" id="igChats" style="background:linear-gradient(160deg,#0f766e,#0d9488 35%,#06b6d4 70%,#22d3ee)!important;background-size:220% 220%!important;animation:turqWave 9s ease-in-out infinite;border:none!important;border-radius:24px;padding:16px 14px;color:#f0fdfa;box-shadow:0 16px 40px rgba(13,148,136,.35)">
+      <div style="display:flex;align-items:center;justify-content:space-between">
+        <span style="font-size:22px;cursor:pointer" onclick="showView('contactsView',document.querySelector('[data-v=contactsView]'))">✏️</span>
+        <b id="igUsername" style="font-size:19px"></b>
+        <span style="font-size:20px">☰</span>
+      </div>
+      <input id="msgSearch" placeholder="🔍 ابحث في الرسائل…" oninput="searchMessages()" style="background:rgba(255,255,255,.22);border:1px solid rgba(255,255,255,.35);border-radius:14px;color:#f0fdfa;margin:14px 0 10px">
+      <div id="igStories" style="display:flex;gap:16px;overflow-x:auto;padding:6px 2px 12px"></div>
+      <div style="display:flex;gap:8px;margin-bottom:8px">
+        <button class="igChip" onclick="igFilter('primary',this)" style="background:rgba(255,255,255,.28);color:#f0fdfa;border-radius:999px;padding:7px 16px;width:auto">أساسي</button>
+        <button class="igChip" onclick="igFilter('requests',this)" style="background:transparent;border:1px solid rgba(255,255,255,.5);color:#f0fdfa;border-radius:999px;padding:7px 16px;width:auto">الطلبات</button>
+        <button class="igChip" onclick="igFilter('general',this)" style="background:transparent;border:1px solid rgba(255,255,255,.5);color:#f0fdfa;border-radius:999px;padding:7px 16px;width:auto">عام</button>
+      </div>
+      <div id="msgSearchResults"></div>
+      <div id="chatList"></div>
+    </div>
     <div class="card"><h3>👥 المجموعات</h3>
       <p class="muted">مجموعة واحدة فقط لكل حساب</p>
       <input id="groupName" placeholder="اسم المجموعة">
@@ -210,7 +226,7 @@ body.blurred main{filter:blur(18px)}
 
   <section id="reelsView" style="display:none">
     <div class="card"><h3>🎬 الريلز</h3>
-      <p class="muted">مقاطع قصيرة مرتبة بتقييم الثقة — النشر يتطلب توثيق البريد والهاتف</p>
+      <p class="muted">مقاطع قصيرة مرتبة بـ RP — النشر يتطلب توثيق البريد والهاتف</p>
       <input id="reelFile" type="file" accept="video/*" style="display:none" onchange="postReel(this)">
       <button onclick="document.getElementById('reelFile').click()">➕ انشر ريلز (حتى 50MB — جودة أصلية)</button>
     </div>
@@ -221,6 +237,7 @@ body.blurred main{filter:blur(18px)}
       <div style="width:96px;height:96px;margin:2px auto;border-radius:50%;padding:3px;background:conic-gradient(from 30deg,#2dd4bf,#38bdf8,#818cf8,#2dd4bf)"><div id="hubAvatar" style="width:100%;height:100%;border-radius:50%;background:linear-gradient(135deg,#2dd4bf,#0284c7);color:#fff;display:flex;align-items:center;justify-content:center;font-size:38px;font-weight:800;overflow:hidden;border:3px solid #fff">🙂</div></div>
       <div id="hubName" style="font-weight:800;font-size:20px;margin-top:8px"></div>
       <div id="hubChips" style="display:flex;gap:6px;justify-content:center;flex-wrap:wrap;margin-top:8px"></div>
+      <div class="muted" style="font-size:11px;margin-top:4px">RP = Reputation · السمعة</div>
       <div id="hubWallet" style="text-align:right;background:#f8fafd;border:1px solid var(--border);border-radius:18px;padding:12px 14px;margin-top:14px;cursor:pointer" onclick="hubGo('walletCard')">
         <div style="display:flex;justify-content:space-between;align-items:center"><b>محفظتي</b><span style="color:#0369a1;font-size:12px;font-weight:700">عرض الكل ‹</span></div>
         <div id="hubBalance" style="font-size:24px;font-weight:800;margin:3px 0">— <span style="font-size:13px;color:#64748b">دج</span></div>
@@ -601,7 +618,7 @@ function openAccountHub(){ const b=document.querySelector('button[data-v="meView
 function hubGo(id){ if(id==="walletCard") showWallet(true); const el=document.getElementById(id); if(el) el.scrollIntoView({behavior:"smooth",block:"start"}); }
 function renderHub(){ if(!me) return; const btn=document.getElementById("myAvatarBtn"); btn.style.display="block"; btn.innerHTML = me.avatarPhoto?`<img src="${me.avatarPhoto}" style="width:100%;height:100%;object-fit:cover;border-radius:50%">`:esc((me.name||"🙂")[0]); document.getElementById("hubAvatar").innerHTML = me.avatarPhoto?`<img src="${me.avatarPhoto}" style="width:100%;height:100%;object-fit:cover">`:esc((me.name||"🙂")[0]); document.getElementById("hubName").innerHTML = esc(me.name||"")+(me.official?" 🏅":""); document.getElementById("hubMeta").textContent = "@"+me.username+" · 🆔 "+(me.accountId||"")+(me.email?" · 📧 "+me.email:"");
  const v = me.verif||{}; const full = v.id==="approved"; const half = v.email && v.phone;
- document.getElementById("hubChips").innerHTML = `<span style="background:${full?"#e0f2fe":"#f1f5f9"};color:${full?"#0369a1":"#64748b"};border-radius:999px;padding:3px 12px;font-size:12px;font-weight:700">${full?"موثّق بالكامل 🛡️":half?"نصف موثّق":"غير موثّق"}</span>` + (me.trust?`<span style="background:#ccfbf1;color:#0f766e;border-radius:999px;padding:3px 12px;font-size:12px;font-weight:700">الثقة ${me.trust.percent}%</span><span style="background:#fef3c7;color:#b45309;border-radius:999px;padding:3px 12px;font-size:12px;font-weight:700">المستوى ${me.trust.level} ${esc(me.trust.levelName||"")}</span>`:"");
+ document.getElementById("hubChips").innerHTML = `<span style="background:${full?"#e0f2fe":"#f1f5f9"};color:${full?"#0369a1":"#64748b"};border-radius:999px;padding:3px 12px;font-size:12px;font-weight:700">${full?"موثّق بالكامل 🛡️":half?"نصف موثّق":"غير موثّق"}</span>` + (me.trust?`<span style="background:#ccfbf1;color:#0f766e;border-radius:999px;padding:3px 12px;font-size:12px;font-weight:700">RP ${me.trust.percent}%</span><span style="background:#fef3c7;color:#b45309;border-radius:999px;padding:3px 12px;font-size:12px;font-weight:700">المستوى ${me.trust.level} ${esc(me.trust.levelName||"")}</span>`:"");
  api("/api/wallet").then(w=>{ if(w && w.balance!=null){ document.getElementById("hubBalance").innerHTML = Number(w.balance).toLocaleString("ar-DZ") + ' <span style="font-size:13px;color:#64748b">دج</span>'; document.getElementById("hubWalletBar").style.width = Math.min(100, Math.max(4, w.balance/200)) + "%"; } }).catch(()=>{}); document.getElementById("barAvatar").innerHTML = me.avatarPhoto?`<img src="${me.avatarPhoto}" style="width:100%;height:100%;object-fit:cover;border-radius:50%">`:esc((me.name||"🙂")[0]); document.getElementById("barName").innerHTML = esc(me.name||"")+(me.official?" 🏅":""); document.getElementById("barMeta").textContent = "🆔 "+(me.accountId||"")+" · اضغط لفتح حسابك"; }
 async function enter(){
   const r = await api("/api/me"); if (!r.user) return logout();
@@ -611,7 +628,7 @@ async function enter(){
   document.getElementById("meCard").innerHTML = `<div class="row"><div class="avatar">${me.avatar}</div><div><b>${esc(me.name)}${me.verified?" "+BADGE:""}${me.official?' <span style="color:#0284c7">🏅 رسمي</span>':""}</b><div class="muted">@${me.username} · 🆔 ${me.accountId||""}</div></div></div><div class="muted" style="text-align:center">OussChat™ علامة محمية — الحسابات الرسمية تحمل شارة 🏅 فقط</div>`;
   const v = me.verif || {};
   document.getElementById("verifStatus").textContent = `التوثيق: ${me.verifLevel==="full"?"كامل ✅":me.verifLevel==="half"?"نصف موثق ◐":"غير موثق"} · البريد: ${v.email?"موثّق ✅":"غير موثّق"} · الهاتف: ${v.phone?"موثّق ✅":"غير موثّق"} · الهوية: ${v.id==="approved"?"موثّقة ✅":v.id==="pending"?"قيد المراجعة ⏳":v.id==="rejected"?"مرفوضة ❌":"غير موثّقة"}`;
-  api("/api/ratings/"+me.username).then(r => { if (r.trust) document.getElementById("myLevel").innerHTML = `<span style="background:#e0f2fe;border-radius:10px;padding:6px 12px;display:inline-block">🏅 المستوى ${r.trust.level} — ${esc(r.trust.levelName)} · الثقة ${r.trust.percent}%${r.trust.nextLevelAt?` · التالي عند ${r.trust.nextLevelAt}%`:""}</span>`; });
+  api("/api/ratings/"+me.username).then(r => { if (r.trust) document.getElementById("myLevel").innerHTML = `<span style="background:#e0f2fe;border-radius:10px;padding:6px 12px;display:inline-block">🏅 المستوى ${r.trust.level} — ${esc(r.trust.levelName)} · RP ${r.trust.percent}%${r.trust.nextLevelAt?` · التالي عند ${r.trust.nextLevelAt}%`:""}</span>`; });
   renderLinkStatus(); refreshWatermark(); renderBizStatus(); renderHub();
   if (LANG !== "ar") setTimeout(applyLang, 300);
   document.getElementById("dobBox").innerHTML = me.dob ? `<p class="muted">تاريخ الميلاد مسجّل 🎂</p>` : `<label class="muted">تاريخ ميلادك (لازم للتجارة والشراء — دون 18 حساب عادي فقط)</label><input id="dobMe" type="date" style="width:100%"><button class="ghost" onclick="saveDob()">حفظ تاريخ الميلاد</button>`;
@@ -665,9 +682,27 @@ function showView(id, btn){ const m = document.querySelector('main'); if (m) { m
   document.querySelectorAll("nav button").forEach(b=>b.classList.toggle("active", b.dataset.v===id));
   if (id==="chatsView") { loadChats(); loadGroups(); } if (id==="contactsView") loadContacts(); if (id==="momentsView") { loadMoments(); loadBusinesses(currentBizType); loadAds(); }
 }
+function relTime(at){ if(!at) return ""; const s = Math.floor((Date.now()-at)/1000); if (s<60) return "الآن"; if (s<3600) return "منذ " + Math.floor(s/60) + " د"; if (s<86400) return "منذ " + Math.floor(s/3600) + " س"; if (s<172800) return "أمس"; return "منذ " + Math.floor(s/86400) + " ي"; }
+function igFilter(which, btn){
+  document.querySelectorAll(".igChip").forEach(b=>{ b.style.background="transparent"; b.style.border="1px solid rgba(255,255,255,.5)"; });
+  btn.style.background="rgba(255,255,255,.28)"; btn.style.border="none";
+  document.getElementById("msgReqCard").style.display = which==="requests" ? "block" : "none";
+  document.getElementById("chatList").style.display = which==="requests" ? "none" : "block";
+  if (which==="general") toast("المحادثات العامة والمجموعات أسفل القائمة 👇");
+}
 async function loadChats(){
+  document.getElementById("igUsername").textContent = me?.username || "";
   const r = await api("/api/chats");
-  document.getElementById("chatList").innerHTML = (r.chats||[]).map(c=>`<div class="row" onclick="openChat('${c.user.id}','${esc(c.user.name)}')"><div class="avatar">${c.user.avatar||"🙂"}</div><div style="flex:1"><b>${c.pinned?"📌 ":""}${esc(c.user.name)}</b><div class="muted">${esc(c.last||"")}</div></div>${c.unread?`<span style="background:#fa5151;color:#fff;border-radius:999px;padding:2px 8px;font-size:12px">${c.unread}</span>`:""}<button class="ghost" style="width:auto;padding:6px 10px;min-height:36px" onclick="event.stopPropagation();pinChat('${c.user.id}')" title="تثبيت">📌</button></div>`).join("") || '<p class="muted">لا محادثات بعد — أضف جهات اتصال</p>';
+  const chats = r.chats||[];
+  document.getElementById("igStories").innerHTML =
+    `<div style="text-align:center;flex:none;cursor:pointer" onclick="openAccountHub()"><div style="position:relative;width:66px;height:66px"><div style="width:66px;height:66px;border-radius:50%;background:linear-gradient(135deg,#2dd4bf,#0284c7);display:flex;align-items:center;justify-content:center;font-size:26px;overflow:hidden">${me?.avatarPhoto?`<img src="${me.avatarPhoto}" style="width:100%;height:100%;object-fit:cover">`:esc((me?.name||"🙂")[0])}</div><span style="position:absolute;bottom:0;inset-inline-end:0;background:#0ea5e9;color:#fff;border-radius:50%;width:20px;height:20px;display:flex;align-items:center;justify-content:center;font-size:14px;border:2px solid #000">+</span></div><div style="font-size:11px;color:#a3a3a3;margin-top:4px">ملاحظتك</div></div>` +
+    chats.slice(0,10).map(c=>`<div style="text-align:center;flex:none;cursor:pointer" onclick="openChat('${c.user.id}','${esc(c.user.name)}')"><div style="width:66px;height:66px;border-radius:50%;padding:2.5px;background:${c.unread?"conic-gradient(from 30deg,#f59e0b,#ec4899,#8b5cf6,#f59e0b)":"#262626"}"><div style="width:100%;height:100%;border-radius:50%;background:#1f2937;display:flex;align-items:center;justify-content:center;font-size:24px;overflow:hidden;border:2px solid #000">${c.user.avatarPhoto?`<img src="${c.user.avatarPhoto}" style="width:100%;height:100%;object-fit:cover">`:esc((c.user.name||"🙂")[0])}</div></div><div style="font-size:11px;color:#d4d4d4;margin-top:4px;max-width:70px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(c.user.name)}</div></div>`).join("");
+  document.getElementById("chatList").innerHTML = chats.map(c=>`<div style="display:flex;align-items:center;gap:12px;padding:10px 2px;cursor:pointer" onclick="openChat('${c.user.id}','${esc(c.user.name)}')">
+    <div style="width:56px;height:56px;border-radius:50%;padding:2.5px;background:${c.unread?"conic-gradient(from 30deg,#f59e0b,#ec4899,#8b5cf6,#f59e0b)":"#262626"};flex:none"><div style="width:100%;height:100%;border-radius:50%;background:#1f2937;display:flex;align-items:center;justify-content:center;font-size:22px;overflow:hidden;border:2px solid #000">${c.user.avatarPhoto?`<img src="${c.user.avatarPhoto}" style="width:100%;height:100%;object-fit:cover">`:esc((c.user.name||"🙂")[0])}</div></div>
+    <div style="flex:1;min-width:0"><div style="font-weight:${c.unread?800:600};color:#f0fdfa">${c.pinned?"📌 ":""}${esc(c.user.name)}${c.user.verified?" "+BADGE:""}</div><div style="color:${c.unread?"#f0fdfa":"#ccfbf1"};font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(c.last||"")}${c.at?" · "+relTime(c.at):""}</div></div>
+    ${c.unread?`<span style="width:10px;height:10px;border-radius:50%;background:#fff;flex:none;box-shadow:0 0 8px rgba(255,255,255,.9)"></span>`:""}
+    <button style="width:auto;background:transparent;color:#ccfbf1;padding:6px;min-height:36px" onclick="event.stopPropagation();pinChat('${c.user.id}')" title="تثبيت">📌</button>
+  </div>`).join("") || '<p style="color:#ccfbf1">لا محادثات بعد — أضف جهات اتصال</p>';
 }
 async function pinChat(peer){ await api("/api/chats/pin",{method:"POST",body:JSON.stringify({peer})}); loadChats(); }
 async function searchMessages(){
@@ -989,7 +1024,7 @@ async function loadRating(username){
   api("/api/profile-like/"+username).then(r => renderProfileLike(username, r));
   const r = await api("/api/ratings/"+username);
   if (!r.summary) return;
-  document.getElementById("peerRating").innerHTML = r.trust.percent==null ? `الثقة والمستوى: خاص 🔒 · تقييمات المستخدمين: ${Math.round(r.summary.average*20)}% (${r.summary.count})` : `الثقة: ${r.trust.percent}% · <span style="background:#e0f2fe;border-radius:8px;padding:1px 8px">المستوى ${r.trust.level} — ${esc(r.trust.levelName)}</span>${r.trust.nextLevelAt?` · المستوى التالي عند ${r.trust.nextLevelAt}%`:""} · تقييمات المستخدمين: ${Math.round(r.summary.average*20)}% (${r.summary.count})`;
+  document.getElementById("peerRating").innerHTML = r.trust.percent==null ? `RP والمستوى: خاص 🔒 · تقييمات المستخدمين: ${Math.round(r.summary.average*20)}% (${r.summary.count})` : `RP: ${r.trust.percent}% · <span style="background:#e0f2fe;border-radius:8px;padding:1px 8px">المستوى ${r.trust.level} — ${esc(r.trust.levelName)}</span>${r.trust.nextLevelAt?` · المستوى التالي عند ${r.trust.nextLevelAt}%`:""} · تقييمات المستخدمين: ${Math.round(r.summary.average*20)}% (${r.summary.count})`;
   const mine = r.myRating || 0;
   document.getElementById("rateStars").innerHTML = r.eligibility?.eligible
     ? [20,40,60,80,100].map(p=>`<button style="width:auto;min-height:40px;padding:4px 10px;border-radius:10px;border:1px solid var(--border);background:${p<=mine*20?"#0284c7":"#f0f9ff"};color:${p<=mine*20?"#fff":"#0c4a6e"}" onclick="ratePeer(${p/20})">${p}%</button>`).join(" ") + ` <span class="muted">${r.eligibility.basis==="transaction"?"تقييم موثّق بمعاملة":"تقييم محادثة"}</span>`
@@ -1321,7 +1356,7 @@ async function commercialTab(which){
   if (which === "offers") { panel.innerHTML = ""; setCat("commercial", document.querySelector('.catTab[data-cat="commercial"]')); panel.scrollIntoView({behavior:"smooth"}); return; }
   if (which === "shops" || which === "freelance") {
     const r = await api("/api/business/directory?type=" + (which === "shops" ? "shop" : "freelance"));
-    panel.innerHTML = `<h3>${which === "shops" ? "🏬 المتاجر" : "🧑‍💻 الأعمال الحرة"}</h3>` + ((r.businesses||[]).map(b=>`<div class="row"><div class="avatar">${b.business.type==="freelance"?"🧑‍💻":"🏬"}</div><div style="flex:1"><b>${esc(b.business.name)} ${BADGE}${b.trustedShop?' <span style="color:#f59e0b">🏆 محل موثوق</span>':""}</b><div class="muted">${esc(b.business.activity)} · ${esc(b.business.wilaya)} · ثقة ${b.trust.percent}%${b.business.skills?.length?" · "+esc(b.business.skills.join("، ")):""}${b.business.rate?" · "+esc(b.business.rate):""}</div></div><button style="width:auto" onclick="openChat('${b.user.id}','${esc(b.user.name)}')">مراسلة</button><button style="width:auto" class="ghost" onclick="openCatalog('${b.user.id}')">🛍️ الكتالوج</button><button style="width:auto" class="ghost" onclick="openShop('${b.user.id}')">🏬 صفحة المحل</button></div>`).join("") || '<p class="muted">لا شيء مسجل بعد</p>');
+    panel.innerHTML = `<h3>${which === "shops" ? "🏬 المتاجر" : "🧑‍💻 الأعمال الحرة"}</h3>` + ((r.businesses||[]).map(b=>`<div class="row"><div class="avatar">${b.business.type==="freelance"?"🧑‍💻":"🏬"}</div><div style="flex:1"><b>${esc(b.business.name)} ${BADGE}${b.trustedShop?' <span style="color:#f59e0b">🏆 محل موثوق</span>':""}</b><div class="muted">${esc(b.business.activity)} · ${esc(b.business.wilaya)} · RP ${b.trust.percent}%${b.business.skills?.length?" · "+esc(b.business.skills.join("، ")):""}${b.business.rate?" · "+esc(b.business.rate):""}</div></div><button style="width:auto" onclick="openChat('${b.user.id}','${esc(b.user.name)}')">مراسلة</button><button style="width:auto" class="ghost" onclick="openCatalog('${b.user.id}')">🛍️ الكتالوج</button><button style="width:auto" class="ghost" onclick="openShop('${b.user.id}')">🏬 صفحة المحل</button></div>`).join("") || '<p class="muted">لا شيء مسجل بعد</p>');
     return;
   }
   if (which === "delivery") {
@@ -1336,7 +1371,7 @@ async function loadAds(){
   const r = await api("/api/ads");
   document.getElementById("adList").innerHTML = (r.ads||[]).map(a=>`<div style="scroll-snap-align:start;background:linear-gradient(135deg,#fff7ed,#ffedd5);border:1.5px solid #fdba74;border-radius:16px;padding:12px;margin:8px 0;cursor:pointer" onclick="openShop('${a.from}')">
     ${a.media?`<img src="/api/media/${a.media}?t=${token}" style="width:100%;border-radius:12px;max-height:240px;object-fit:cover">`:""}
-    <div style="font-weight:700;margin-top:6px">🏬 ${esc(a.shopName)} ${BADGE} <span class="muted">الثقة ${a.trust ?? "—"}%</span></div>
+    <div style="font-weight:700;margin-top:6px">🏬 ${esc(a.shopName)} ${BADGE} <span class="muted">RP ${a.trust ?? "—"}%</span></div>
     <div>${esc(a.text)}</div>
     <div style="color:#ea580c;font-weight:700;margin-top:4px">زيارة المتجر مباشرة ←</div></div>`).join("") || '<p class="muted">لا إعلانات بعد — المساحة للمتاجر الموثقة فقط</p>';
   if (me?.business?.type === "shop" && me.business.status === "approved") document.getElementById("adComposer").style.display = "block";
@@ -1352,7 +1387,7 @@ async function loadBusinesses(type){
   currentBizType = type;
   const q = document.getElementById("bizSearch")?.value || "";
   const r = await api(`/api/business/directory?type=${type}&q=${encodeURIComponent(q)}`);
-  document.getElementById("bizList").innerHTML = (r.businesses||[]).map(b=>`<div class="row"><div class="avatar">${b.business.type==="freelance"?"🧑‍💻":"🏬"}</div><div style="flex:1"><b>${esc(b.business.name)} ${BADGE}${b.trustedShop?' <span style="color:#f59e0b">🏆 محل موثوق</span>':""}</b><div class="muted">${esc(b.business.activity)} · ${esc(b.business.wilaya)} · ثقة ${b.trust.percent}% · المستوى ${b.trust.level} ${esc(b.trust.levelName)}${b.business.skills?.length?" · "+esc(b.business.skills.join("، ")):""}${b.business.rate?" · "+esc(b.business.rate):""}</div></div><button style="width:auto" onclick="openChat('${b.user.id}','${esc(b.user.name)}')">مراسلة</button><button style="width:auto" class="ghost" onclick="openCatalog('${b.user.id}')">🛍️ الكتالوج</button><button style="width:auto" class="ghost" onclick="openShop('${b.user.id}')">🏬 صفحة المحل</button></div>`).join("") || '<p class="muted">لا أعمال مسجلة بعد</p>';
+  document.getElementById("bizList").innerHTML = (r.businesses||[]).map(b=>`<div class="row"><div class="avatar">${b.business.type==="freelance"?"🧑‍💻":"🏬"}</div><div style="flex:1"><b>${esc(b.business.name)} ${BADGE}${b.trustedShop?' <span style="color:#f59e0b">🏆 محل موثوق</span>':""}</b><div class="muted">${esc(b.business.activity)} · ${esc(b.business.wilaya)} · RP ${b.trust.percent}% · المستوى ${b.trust.level} ${esc(b.trust.levelName)}${b.business.skills?.length?" · "+esc(b.business.skills.join("، ")):""}${b.business.rate?" · "+esc(b.business.rate):""}</div></div><button style="width:auto" onclick="openChat('${b.user.id}','${esc(b.user.name)}')">مراسلة</button><button style="width:auto" class="ghost" onclick="openCatalog('${b.user.id}')">🛍️ الكتالوج</button><button style="width:auto" class="ghost" onclick="openShop('${b.user.id}')">🏬 صفحة المحل</button></div>`).join("") || '<p class="muted">لا أعمال مسجلة بعد</p>';
 }
 async function viewOnceImg(id, btn){
   const r = await api(`/api/messages/${id}/view-once`,{method:"POST"});
@@ -1404,7 +1439,7 @@ async function loadReels(){
       <span style="color:#fff;font-size:12px">👁️ ${x.views}</span>
     </div>
     <div style="position:absolute;bottom:0;left:0;right:0;padding:14px;color:#fff;background:linear-gradient(transparent,rgba(0,0,0,.65))">
-      <b>@${esc(x.from)}${x.user.verified?" "+BADGE:""}</b> <span style="background:rgba(255,255,255,.25);border-radius:999px;padding:1px 8px;font-size:12px">الثقة ${x.authorPercent}%</span>
+      <b>@${esc(x.from)}${x.user.verified?" "+BADGE:""}</b> <span style="background:rgba(255,255,255,.25);border-radius:999px;padding:1px 8px;font-size:12px">RP ${x.authorPercent}%</span>
       ${x.caption?`<div style="margin-top:4px">${esc(x.caption)}</div>`:""}
       <div style="font-size:12px;opacity:.85;margin-top:2px">اضغط الفيديو للصوت 🔊</div>
     </div></div>`).join("") || '<p class="muted">لا ريلز بعد — كن أول من ينشر 🎬</p>'; observeReels();
@@ -1527,7 +1562,7 @@ async function openShop(username){
     <div class="muted">${esc(b.activity)} · ${esc(b.wilaya)}${b.since?` · منذ ${new Date(b.since).toLocaleDateString("ar")}`:""}</div>
     ${b.bio?`<p>${esc(b.bio)}</p>`:""}
     <div style="display:flex;gap:8px;justify-content:center;flex-wrap:wrap;margin:8px 0">
-      <span style="background:#e0f2fe;border-radius:10px;padding:8px 12px">الثقة: ${s.trustPercent}% ${esc(s.tier)}</span>
+      <span style="background:#e0f2fe;border-radius:10px;padding:8px 12px">RP: ${s.trustPercent}% ${esc(s.tier)}</span>
       <span style="background:#e0f2fe;border-radius:10px;padding:8px 12px">📦 ${s.delivered} طلب مسلّم</span>
       <span style="background:#e0f2fe;border-radius:10px;padding:8px 12px">🛍️ ${s.products} منتج</span>
       <span style="background:#e0f2fe;border-radius:10px;padding:8px 12px">💬 ${s.rating.count} تقييم (${s.rating.average||"—"})</span>
