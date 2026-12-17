@@ -27,10 +27,11 @@ button.ghost{background:#fff;color:var(--green);border:1.5px solid var(--green);
 .row:hover,.row:active{background:#f0f9ff}
 .avatar{width:48px;height:48px;border-radius:50%;background:linear-gradient(135deg,#bae6fd,#a5f3fc);display:flex;align-items:center;justify-content:center;font-size:24px;flex:none;box-shadow:0 2px 8px rgba(2,132,199,.18)}
 .muted{color:var(--muted);font-size:13px}
-nav{position:fixed;bottom:0;left:0;right:0;background:rgba(240,249,255,.96);border-top:1px solid var(--border);display:flex;box-shadow:0 -4px 18px rgba(2,132,199,.14);backdrop-filter:blur(10px);padding-bottom:env(safe-area-inset-bottom)}
-nav button{flex:1;background:none;color:var(--muted);border-radius:0;padding:10px 0 8px;font-size:12.5px;min-height:60px;box-shadow:none;display:flex;flex-direction:column;align-items:center;gap:2px}
-nav button.active{color:var(--green);font-weight:800}
-nav button.active::after{content:"";width:22px;height:3.5px;border-radius:3px;background:linear-gradient(90deg,var(--green2),#2dd4bf)}
+nav{position:sticky;top:66px;z-index:4;background:rgba(240,249,255,.92);display:flex;justify-content:space-around;padding:8px 10px;backdrop-filter:blur(10px)}
+nav button{width:52px;height:52px;min-height:52px;border-radius:50%;background:#fff;color:var(--muted);border:1.5px solid var(--border);font-size:22px;padding:0;display:flex;align-items:center;justify-content:center;box-shadow:0 2px 8px rgba(2,132,199,.12)}
+nav button.active{color:#fff;font-weight:800;background:linear-gradient(135deg,var(--green2),#2dd4bf);border-color:transparent;transform:scale(1.08)}
+#accountBar{position:fixed;bottom:0;left:0;right:0;z-index:5;background:rgba(255,255,255,.97);border-top:1.5px solid var(--border);display:flex;align-items:center;gap:12px;padding:10px 16px calc(10px + env(safe-area-inset-bottom));cursor:pointer;box-shadow:0 -4px 18px rgba(2,132,199,.14)}
+#barAvatar{width:52px;height:52px;border-radius:50%;background:linear-gradient(135deg,#2dd4bf,#0284c7);color:#fff;display:flex;align-items:center;justify-content:center;font-weight:800;font-size:22px;overflow:hidden;flex:none}
 .moment{background:#fff;border:1px solid #e0f2fe;border-radius:var(--radius);padding:14px;margin-bottom:12px;box-shadow:var(--shadow)}
 .moment img{border-radius:14px}
 .bubble{border-radius:18px!important;box-shadow:0 2px 8px rgba(2,132,199,.08);padding:10px 14px!important}
@@ -368,13 +369,19 @@ body.blurred main{filter:blur(18px)}
     </div>
   </section>
 </main>
+<!-- Layout per owner's sketch: 2-6 circular buttons across the top, 1 = account bar at the bottom -->
 <nav id="mainNav" style="display:none">
-  <button data-v="chatsView" class="active" onclick="showView('chatsView',this)">💬<br>محادثات</button>
-  <button data-v="contactsView" onclick="showView('contactsView',this)">👥<br>جهات اتصال</button>
-  <button data-v="momentsView" onclick="showView('momentsView',this)">🌐<br>اكتشف</button>
-  <button data-v="reelsView" onclick="showView('reelsView',this);loadReels()">🎬<br>ريلز</button>
-  <button data-v="meView" onclick="showView('meView',this)">🙂<br>أنا</button>
+  <button data-v="chatsView" class="active" onclick="showView('chatsView',this)" title="المحادثات">💬</button>
+  <button data-v="contactsView" onclick="showView('contactsView',this)" title="جهات الاتصال">👥</button>
+  <button data-v="momentsView" onclick="showView('momentsView',this)" title="التجارة والاكتشاف">🛍️</button>
+  <button data-v="reelsView" onclick="showView('reelsView',this);loadReels()" title="ريلز">🎬</button>
+  <button data-v="meView" onclick="showView('meView',this)" title="الإعدادات">⚙️</button>
 </nav>
+<div id="accountBar" onclick="openAccountHub()" style="display:none">
+  <div id="barAvatar">🙂</div>
+  <div style="flex:1;text-align:start"><div id="barName" style="font-weight:800"></div><div id="barMeta" class="muted" style="font-size:12px"></div></div>
+  <span style="font-size:20px">›</span>
+</div>
 <div id="toast"></div>
 <script>
 if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js").catch(()=>{});
@@ -513,12 +520,12 @@ async function openBubbleChat(id){
 }
 function openAccountHub(){ const b=document.querySelector('button[data-v="meView"]'); showView("meView", b); window.scrollTo({top:0,behavior:"smooth"}); }
 function hubGo(id){ if(id==="walletCard") showWallet(true); const el=document.getElementById(id); if(el) el.scrollIntoView({behavior:"smooth",block:"start"}); }
-function renderHub(){ if(!me) return; const btn=document.getElementById("myAvatarBtn"); btn.style.display="block"; btn.innerHTML = me.avatarPhoto?`<img src="${me.avatarPhoto}" style="width:100%;height:100%;object-fit:cover;border-radius:50%">`:esc((me.name||"🙂")[0]); document.getElementById("hubAvatar").innerHTML = me.avatarPhoto?`<img src="${me.avatarPhoto}" style="width:100%;height:100%;object-fit:cover">`:esc((me.name||"🙂")[0]); document.getElementById("hubName").innerHTML = esc(me.name||"")+(me.official?" 🏅":""); document.getElementById("hubMeta").textContent = "@"+me.username+" · 🆔 "+(me.accountId||"")+(me.email?" · 📧 "+me.email:""); }
+function renderHub(){ if(!me) return; const btn=document.getElementById("myAvatarBtn"); btn.style.display="block"; btn.innerHTML = me.avatarPhoto?`<img src="${me.avatarPhoto}" style="width:100%;height:100%;object-fit:cover;border-radius:50%">`:esc((me.name||"🙂")[0]); document.getElementById("hubAvatar").innerHTML = me.avatarPhoto?`<img src="${me.avatarPhoto}" style="width:100%;height:100%;object-fit:cover">`:esc((me.name||"🙂")[0]); document.getElementById("hubName").innerHTML = esc(me.name||"")+(me.official?" 🏅":""); document.getElementById("hubMeta").textContent = "@"+me.username+" · 🆔 "+(me.accountId||"")+(me.email?" · 📧 "+me.email:""); document.getElementById("barAvatar").innerHTML = me.avatarPhoto?`<img src="${me.avatarPhoto}" style="width:100%;height:100%;object-fit:cover;border-radius:50%">`:esc((me.name||"🙂")[0]); document.getElementById("barName").innerHTML = esc(me.name||"")+(me.official?" 🏅":""); document.getElementById("barMeta").textContent = "🆔 "+(me.accountId||"")+" · اضغط لفتح حسابك"; }
 async function enter(){
   const r = await api("/api/me"); if (!r.user) return logout();
   me = r.user;
   document.getElementById("authView").style.display="none";
-  document.getElementById("mainNav").style.display="flex";
+  document.getElementById("mainNav").style.display="flex"; document.getElementById("accountBar").style.display="flex";
   document.getElementById("meCard").innerHTML = `<div class="row"><div class="avatar">${me.avatar}</div><div><b>${esc(me.name)}${me.verified?" "+BADGE:""}${me.official?' <span style="color:#0284c7">🏅 رسمي</span>':""}</b><div class="muted">@${me.username} · 🆔 ${me.accountId||""}</div></div></div><div class="muted" style="text-align:center">OussChat™ علامة محمية — الحسابات الرسمية تحمل شارة 🏅 فقط</div>`;
   const v = me.verif || {};
   document.getElementById("verifStatus").textContent = `التوثيق: ${me.verifLevel==="full"?"كامل ✅":me.verifLevel==="half"?"نصف موثق ◐":"غير موثق"} · البريد: ${v.email?"موثّق ✅":"غير موثّق"} · الهاتف: ${v.phone?"موثّق ✅":"غير موثّق"} · الهوية: ${v.id==="approved"?"موثّقة ✅":v.id==="pending"?"قيد المراجعة ⏳":v.id==="rejected"?"مرفوضة ❌":"غير موثّقة"}`;
