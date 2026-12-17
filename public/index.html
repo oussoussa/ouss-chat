@@ -430,7 +430,7 @@ async function enter(){
   me = r.user;
   document.getElementById("authView").style.display="none";
   document.getElementById("mainNav").style.display="flex";
-  document.getElementById("meCard").innerHTML = `<div class="row"><div class="avatar">${me.avatar}</div><div><b>${esc(me.name)}${me.verified?" "+BADGE:""}${me.official?' <span style="color:#0284c7">🏅 رسمي</span>':""}</b><div class="muted">@${me.username}</div></div></div><div class="muted" style="text-align:center">OussChat™ علامة محمية — الحسابات الرسمية تحمل شارة 🏅 فقط</div>`;
+  document.getElementById("meCard").innerHTML = `<div class="row"><div class="avatar">${me.avatar}</div><div><b>${esc(me.name)}${me.verified?" "+BADGE:""}${me.official?' <span style="color:#0284c7">🏅 رسمي</span>':""}</b><div class="muted">@${me.username} · 🆔 ${me.accountId||""}</div></div></div><div class="muted" style="text-align:center">OussChat™ علامة محمية — الحسابات الرسمية تحمل شارة 🏅 فقط</div>`;
   const v = me.verif || {};
   document.getElementById("verifStatus").textContent = `التوثيق: ${me.verifLevel==="full"?"كامل ✅":me.verifLevel==="half"?"نصف موثق ◐":"غير موثق"} · البريد: ${v.email?"موثّق ✅":"غير موثّق"} · الهاتف: ${v.phone?"موثّق ✅":"غير موثّق"} · الهوية: ${v.id==="approved"?"موثّقة ✅":v.id==="pending"?"قيد المراجعة ⏳":v.id==="rejected"?"مرفوضة ❌":"غير موثّقة"}`;
   api("/api/ratings/"+me.username).then(r => { if (r.trust) document.getElementById("myLevel").innerHTML = `<span style="background:#e0f2fe;border-radius:10px;padding:6px 12px;display:inline-block">🏅 المستوى ${r.trust.level} — ${esc(r.trust.levelName)} · الثقة ${r.trust.percent}%${r.trust.nextLevelAt?` · التالي عند ${r.trust.nextLevelAt}%`:""}</span>`; });
@@ -445,6 +445,8 @@ async function enter(){
   navigator.geolocation?.getCurrentPosition(p => api("/api/location",{method:"POST",body:JSON.stringify({lat:p.coords.latitude,lng:p.coords.longitude})}), () => {});
   const addParam = new URLSearchParams(location.search).get("add");
   if (addParam && addParam !== me.username) { await addContact(addParam); toast("أُضيف " + addParam + " ✅"); history.replaceState({}, "", "/"); }
+  const addIdParam = new URLSearchParams(location.search).get("addid");
+  if (addIdParam) { const r = await api("/api/by-id/" + addIdParam); if (r.user) { await addContact(r.user.username); toast("أُضيف " + r.user.name + " ✅"); } history.replaceState({}, "", "/"); }
   socket = io({ auth: { token } });
   socket.on("message", m => {
     if (peer && (m.from===peer || m.to===peer)) { addBubble(m); if (m.from===peer) socket.emit("read",{peer}); }
@@ -500,7 +502,9 @@ async function scanQr(){
           clearInterval(timer); stream.getTracks().forEach(t => t.stop()); video.style.display = "none";
           const val = codes[0].rawValue || "";
           const m = val.match(/add=([a-zA-Z0-9_]{3,20})/);
-          if (m) { await addContact(m[1]); toast("أُضيف الصديق ✅"); } else toast("رمز غير صالح");
+          const mid = val.match(/addid=(OC-[A-F0-9]{8})/i);
+          if (mid) { const r = await api("/api/by-id/" + mid[1].toUpperCase()); if (r.user) { await addContact(r.user.username); toast("أُضيف الصديق ✅"); } else toast("رمز غير صالح"); }
+          else if (m) { await addContact(m[1]); toast("أُضيف الصديق ✅"); } else toast("رمز غير صالح");
         }
       } catch {}
     }, 400);
@@ -1052,7 +1056,7 @@ async function reportPost(id){
 }
 async function loadPending(){
   const r = await api("/api/mod/pending");
-  document.getElementById("pendingList").innerHTML = (r.pending||[]).map(m=>`<div class="moment"><b>@${esc(m.from)}</b><p>${esc(m.text)}</p>${m.image?`<img src="/api/media/${m.image}?t=${token}" style="max-width:100%;border-radius:10px">`:""}<div style="display:flex;gap:6px"><button onclick="modDecide('${m.id}',true)">✅ موافقة</button><button class="ghost" onclick="modDecide('${m.id}',false)">❌ رفض</button></div></div>`).join("") || '<p class="muted">لا إعلانات معلّقة</p>';
+  document.getElementById("pendingList").innerHTML = ((r.pending||[]).map(m=>`<div class="moment"><b>@${esc(m.from)}</b><p>${esc(m.text)}</p>${m.image?`<img src="/api/media/${m.image}?t=${token}" style="max-width:100%;border-radius:10px">`:""}<div style="display:flex;gap:6px"><button onclick="modDecide('${m.id}',true)">✅ موافقة</button><button class="ghost" onclick="modDecide('${m.id}',false)">❌ رفض</button></div></div>`).join("") + (r.pendingReels||[]).map(x=>`<div class="moment"><b>🎬 ريلز @${esc(x.from)}</b><p>${esc(x.caption||"")}</p><video src="/api/media/${x.media}?t=${token}" controls playsinline style="max-width:100%;border-radius:10px"></video><div style="display:flex;gap:6px"><button onclick="modDecide('${x.id}',true)">✅ موافقة</button><button class="ghost" onclick="modDecide('${x.id}',false)">❌ رفض</button></div></div>`).join("")) || '<p class="muted">لا محتوى معلّق</p>';
 }
 async function modDecide(id, approve){
   const r = await api("/api/mod/decide",{method:"POST",body:JSON.stringify({id,approve})});
@@ -1094,7 +1098,7 @@ async function postReel(input){
   const up = await api("/api/media/upload",{method:"POST",body:JSON.stringify({dataUrl:data})});
   if (!up.ok) { toast(up.note || "تعذّر الرفع"); input.value=""; return; }
   const r = await api("/api/reels",{method:"POST",body:JSON.stringify({mediaFile:up.file, caption})});
-  toast(r.ok ? "نُشر الريلز 🎬" : r.note || "تعذّر النشر"); input.value=""; loadReels();
+  toast(r.ok ? (r.reel?.status === "pending" ? "أُرسل الريلز لمراجعة المشرفين ⏳" : "نُشر الريلز 🎬") : r.note || "تعذّر النشر"); input.value=""; loadReels();
 }
 async function loadBannedWall(){
   const r = await api("/api/banned-wall");
