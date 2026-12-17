@@ -366,14 +366,17 @@ app.get("/api/messages/:peer", auth, (req, res) => {
   res.json({ messages: db.messages.filter(m => (m.from === req.user.id && m.to === peer) || (m.from === peer && m.to === req.user.id)).slice(-200) });
 });
 
+const MOMENT_CATEGORIES = ["commercial", "entertainment", "news"];
 app.get("/api/moments", auth, (req, res) => {
   const visible = new Set([req.user.id, ...req.user.contacts]);
-  res.json({ moments: db.moments.filter(m => visible.has(m.from)).slice(-50).reverse().map(m => ({ ...m, user: db.users[m.from] ? publicUser(db.users[m.from]) : { name: m.from } })) });
+  const cat = MOMENT_CATEGORIES.includes(req.query.category) ? req.query.category : null;
+  res.json({ moments: db.moments.filter(m => visible.has(m.from) && (!cat || (m.category || "entertainment") === cat)).slice(-50).reverse().map(m => ({ ...m, user: db.users[m.from] ? publicUser(db.users[m.from]) : { name: m.from } })) });
 });
 app.post("/api/moments", auth, (req, res) => {
   const text = String(req.body?.text || "").slice(0, 500);
   if (!text) return res.status(400).json({ error: "empty" });
-  const m = { id: crypto.randomBytes(6).toString("hex"), from: req.user.id, text, likes: [], at: Date.now() };
+  const category = MOMENT_CATEGORIES.includes(req.body?.category) ? req.body.category : "entertainment";
+  const m = { id: crypto.randomBytes(6).toString("hex"), from: req.user.id, text, category, likes: [], at: Date.now() };
   db.moments.push(m); save(); res.json({ ok: true, moment: m });
 });
 app.post("/api/moments/:id/like", auth, (req, res) => {
