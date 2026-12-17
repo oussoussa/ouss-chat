@@ -115,6 +115,7 @@ function publicUser(u) {
   const v = u.verif || {};
   return { id: u.id, username: u.username, name: u.name, avatar: u.avatar || "🙂", bio: u.bio || "",
     verified: v.id === "approved", verif: { email: !!v.email, phone: !!v.phone, id: v.id || "none" },
+    business: u.business ? { type: u.business.type || "shop", name: u.business.name, activity: u.business.activity, wilaya: u.business.wilaya, status: u.business.status || "approved" } : null,
     linked: { google: !!u.social?.google, facebook: !!u.social?.facebook } };
 }
 
@@ -532,7 +533,8 @@ app.get("/api/moments", auth, (req, res) => {
     const trustStars = author ? trustView(author).stars : 1;
     const ageHours = Math.max(0, (Date.now() - m.at) / 3600000);
     const freshness = Math.max(0, 20 - ageHours); // decays over ~20h
-    const rank = trustStars * 20 + (m.likes?.length || 0) * 3 + freshness;
+    let rank = trustStars * 20 + (m.likes?.length || 0) * 3 + freshness;
+    if (author?.business?.status === "approved") rank += 15; // RC-verified business visibility boost
     return { m, rank, trustStars };
   }).sort((a, b) => b.rank - a.rank).slice(0, 50);
   res.json({ moments: ranked.map(({ m, trustStars }, i) => ({ ...m, featured: i < 3 && trustStars >= 3.5, authorStars: trustStars, user: db.users[m.from] ? publicUser(db.users[m.from]) : { name: m.from } })) });
@@ -565,6 +567,68 @@ app.post("/api/moments/:id/like", auth, (req, res) => {
   if (!m) return res.status(404).json({ error: "not_found" });
   if (!m.likes.includes(req.user.id)) m.likes.push(req.user.id);
   save(); res.json({ ok: true, likes: m.likes.length });
+});
+
+// View-once media: recipient opens once, server destroys the file
+app.post("/api/messages/:id/view-once", auth, (req, res) => {
+  const m = db.messages.find(x => x.id === req.params.id && x.to === req.user.id && x.viewOnce);
+  if (!m) return res.status(404).json({ error: "not_found" });
+  if (m.viewed) return res.status(410).json({ error: "already_viewed" });
+  m.viewed = true;
+  const file = m.media; m.media = null; save();
+  res.json({ ok: true, file });
+  if (file) setTimeout(() => { try { fs.unlinkSync(path.join(DATA_DIR, "media", file)); } catch {} }, 30000);
+});
+
+// --- Commercial (business) accounts ---
+app.post("/api/business/upgrade", auth, rateLimit(60000, 3), (req, res) => {
+  if (req.user.business) return res.status(409).json({ error: "already_business", note: "حساب تجاري واحد فقط لكل مستخدم" });
+  if (req.user.verif?.id !== "approved") return res.status(403).json({ error: "id_required", note: "الحساب التجاري يتطلب توثيق الهوية أولًا" });
+  const type = req.body?.type === "freelance" ? "freelance" : "shop"; // نوعان: أعمال حرة أو متجر
+  const name = String(req.body?.businessName || "").trim().slice(0, 60);
+  const activity = String(req.body?.activity || "").trim().slice(0, 40);
+  const wilaya = String(req.body?.wilaya || "").trim().slice(0, 30);
+  const lat = Number(req.body?.lat), lng = Number(req.body?.lng);
+  if (!name || !activity || !wilaya) return res.status(400).json({ error: "missing_fields", note: "الاسم والنشاط والولاية إلزامية" });
+  if (type === "shop" && (!Number.isFinite(lat) || !Number.isFinite(lng) || lat < 18 || lat > 37.5 || lng < -9 || lng > 12)) return res.status(400).json({ error: "location_required", note: "المتجر يتطلب موقعًا على الخريطة" });
+  const skills = (Array.isArray(req.body?.skills) ? req.body.skills : String(req.body?.skills || "").split(",")).map(s => String(s).trim().slice(0, 30)).filter(Boolean).slice(0, 10);
+  if (type === "freelance" && !skills.length) return res.status(400).json({ error: "skills_required", note: "الأعمال الحرة تتطلب مهارات معلنة" });
+  if (Object.values(db.users).some(u => u.business?.name?.toLowerCase() === name.toLowerCase())) return res.status(409).json({ error: "name_taken" });
+  // Verification is based on the commercial register number (رقم السجل التجاري)
+  const rc = String(req.body?.rcNumber || "").trim().toUpperCase();
+  const rcPattern = /^\d{2}\/\d{2}-\d{5,9}[A-Z]?\d{0,2}$/; // e.g. 16/00-1234567B23
+  const aePattern = /^\d{10,16}$/; // auto-entrepreneur card number (freelance)
+  if (type === "shop" && !rcPattern.test(rc)) return res.status(400).json({ error: "rc_required", note: "أدخل رقم سجل تجاري صحيحًا (مثال: 16/00-1234567B23)" });
+  if (type === "freelance" && !aePattern.test(rc.replace(/\s/g, ""))) return res.status(400).json({ error: "rc_required", note: "أدخل رقم بطاقة المقاول الذاتي" });
+  if (Object.values(db.users).some(u => u.business?.rc === rc)) return res.status(409).json({ error: "rc_taken", note: "هذا الرقم مسجل لحساب آخر" });
+  req.user.business = { type, name, activity, wilaya, skills, rc, status: "pending", bio: String(req.body?.bio || "").slice(0, 300), rate: String(req.body?.rate || "").slice(0, 40),
+    location: Number.isFinite(lat) && Number.isFinite(lng) ? { lat: Math.round(lat * 1e6) / 1e6, lng: Math.round(lng * 1e6) / 1e6 } : null, since: Date.now() };
+  audit("business_upgrade", req.user.id); save();
+  res.json({ ok: true, status: "pending", note: "يُراجَع رقم السجل التجاري قبل الاعتماد", user: publicUser(req.user) });
+});
+app.post("/api/admin/business/decide", adminOnly, (req, res) => {
+  const u = db.users[String(req.body?.username || "")];
+  if (!u?.business) return res.status(404).json({ error: "not_business" });
+  u.business.status = req.body?.approve ? "approved" : "rejected";
+  audit("business_" + u.business.status, u.id); save();
+  res.json({ ok: true, status: u.business.status });
+});
+app.get("/api/admin/business/pending", adminOnly, (req, res) => {
+  res.json({ pending: Object.values(db.users).filter(u => u.business?.status === "pending").map(u => ({ username: u.username, business: u.business })) });
+});
+app.get("/api/business/directory", auth, (req, res) => {
+  const q = String(req.query.q || "").toLowerCase();
+  const type = ["freelance", "shop"].includes(req.query.type) ? req.query.type : null;
+  const list = Object.values(db.users).filter(u => u.business && u.business.status === "approved" && (!type || (u.business.type || "shop") === type) && (!q || u.business.name.toLowerCase().includes(q) || u.business.activity.toLowerCase().includes(q) || u.business.wilaya.toLowerCase().includes(q) || (u.business.skills || []).some(s => s.toLowerCase().includes(q))))
+    .map(u => { const t = trustView(u); const delivered = (db.orders || []).filter(o => o.seller === u.id && o.status === "delivered").length;
+      return { user: publicUser(u), business: u.business, trust: t, deliveredOrders: delivered, trustedShop: (u.business.type || "shop") === "shop" && t.stars >= 4 && delivered >= 3, posts: db.moments.filter(m => m.from === u.id && m.category === "commercial").length }; });
+  list.sort((a, b) => b.trust.stars - a.trust.stars);
+  res.json({ businesses: list.slice(0, 50) });
+});
+app.get("/api/business/:username", auth, (req, res) => {
+  const u = db.users[String(req.params.username || "")];
+  if (!u?.business) return res.status(404).json({ error: "not_business" });
+  res.json({ user: publicUser(u), business: u.business, trust: trustView(u), posts: db.moments.filter(m => m.from === u.id && m.category === "commercial").slice(-20).reverse() });
 });
 
 // --- Groups: one group per account (as creator) ---
@@ -637,7 +701,7 @@ io.on("connection", (socket) => {
   online.add(socket.user.id);
   io.emit("presence", { user: socket.user.id, online: true });
   socket.on("disconnect", () => { online.delete(socket.user.id); io.emit("presence", { user: socket.user.id, online: false }); });
-  socket.on("send", ({ to, text, kind, media, replyTo }) => {
+  socket.on("send", ({ to, text, kind, media, replyTo, viewOnce }) => {
     const now = Date.now();
     socket.msgTimes = (socket.msgTimes || []).filter(t => now - t < 10000);
     if (socket.msgTimes.length >= 30) return; // anti-flood
@@ -657,7 +721,7 @@ io.on("connection", (socket) => {
       mediaFile = crypto.randomBytes(8).toString("hex") + "." + ext;
       fs.writeFileSync(path.join(dir, mediaFile), buf);
     } else if (!clean) return;
-    const msg = { id: crypto.randomBytes(6).toString("hex"), from: socket.user.id, to: target.id, kind: k, text: clean, media: mediaFile, replyTo: replyTo || null, read: false, edited: false, at: Date.now() };
+    const msg = { id: crypto.randomBytes(6).toString("hex"), from: socket.user.id, to: target.id, kind: k, text: clean, media: mediaFile, viewOnce: k === "image" && !!viewOnce, viewed: false, replyTo: replyTo || null, read: false, edited: false, at: Date.now() };
     db.messages.push(msg); save();
     io.to("u:" + target.id).emit("message", msg);
     socket.emit("message", msg);
@@ -757,6 +821,8 @@ function computeTrust(u) {
   }
   const ageDays = (Date.now() - (u.createdAt || Date.now())) / 86400000;
   score += Math.min(ageDays * 2, 50);
+  // RC-verified commercial accounts earn a trust bonus: better rating, better visibility
+  if (u.business?.status === "approved") score += u.business.type === "shop" ? 150 : 100;
   return Math.max(0, Math.min(1000, Math.round(score)));
 }
 function trustView(u) {
