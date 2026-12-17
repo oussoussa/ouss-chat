@@ -1483,12 +1483,12 @@ app.post("/api/messages/:id/view-once", auth, (req, res) => {
 app.get("/api/activities", (req, res) => res.json({ activities: ACTIVITIES }));
 app.get("/api/push/key", (req, res) => res.json({ publicKey: vapidKeys.publicKey }));
 // Media upload for video clips (and larger media): returns a file reference to attach to a message
-app.post("/api/media/upload", auth, express.json({ limit: "35mb" }), (req, res) => {
+app.post("/api/media/upload", auth, express.json({ limit: "70mb" }), (req, res) => {
   const m = String(req.body?.dataUrl || "").match(/^data:(video\/(mp4|webm|quicktime)|image\/(jpeg|png|webp|gif)|audio\/(webm|ogg|mp4));base64,([A-Za-z0-9+/=]+)$/);
   if (!m) return res.status(400).json({ error: "unsupported_media" });
   const buf = Buffer.from(m[5], "base64");
   const isVideo = m[1].startsWith("video/");
-  if (buf.length > (isVideo ? 25 : 5) * 1024 * 1024) return res.status(413).json({ error: "too_large", note: isVideo ? "مقطع الفيديو أكبر من 25MB" : "الملف أكبر من 5MB" });
+  if (buf.length > (isVideo ? 50 : 10) * 1024 * 1024) return res.status(413).json({ error: "too_large", note: isVideo ? "مقطع الفيديو أكبر من 50MB" : "الملف أكبر من 10MB" });
   const dir = path.join(DATA_DIR, "media"); fs.mkdirSync(dir, { recursive: true });
   const ext = m[1].split("/")[1].replace("jpeg", "jpg").replace("quicktime", "mov");
   const file = "up-" + crypto.randomBytes(8).toString("hex") + "." + ext;
@@ -1506,6 +1506,42 @@ app.post("/api/push/subscribe", auth, (req, res) => {
 // Public wall of banned accounts: only accounts banned on conclusive, admin-confirmed evidence.
 // Factual entries only (username, date, confirmed-violation count, general reasons) — no personal data.
 app.get("/api/banned-wall", (req, res) => res.json({ banned: [...(db.bannedWall || [])].sort((a, b) => b.at - a.at).slice(0, 100) }));
+// Reels: short vertical videos in their own space, ranked by the hidden trust rating + engagement
+app.post("/api/reels", auth, (req, res) => {
+  if (!halfVerified(req.user)) return res.status(403).json({ error: "verification_required", note: "وثّق بريدك وهاتفك أولًا لنشر الريلز" });
+  const file = String(req.body?.mediaFile || "");
+  if (!/^up-[a-f0-9]+\.(mp4|webm|mov)$/.test(file) || !fs.existsSync(path.join(DATA_DIR, "media", file))) return res.status(400).json({ error: "video_required" });
+  const caption = String(req.body?.caption || "").slice(0, 200);
+  if (caption && offenseCheck(req.user, caption)) return res.status(400).json({ error: "offensive_language" });
+  db.reels = db.reels || [];
+  const reel = { id: crypto.randomBytes(6).toString("hex"), from: req.user.id, media: file, caption, likes: [], dislikes: [], views: 0, viewers: [], at: Date.now() };
+  db.reels.push(reel); audit("reel_post", req.user.id); save();
+  res.json({ ok: true, reel });
+});
+app.get("/api/reels", auth, (req, res) => {
+  const ranked = (db.reels || []).filter(r => !(req.user.blocked || []).includes(r.from)).map(r => {
+    const author = db.users[r.from];
+    const trust = author ? trustView(author).percent : 5;
+    const ageHours = Math.max(0, (Date.now() - r.at) / 3600000);
+    const rank = trust + (r.likes.length - r.dislikes.length) * 3 + Math.min(r.views, 100) * 0.2 + Math.max(0, 24 - ageHours);
+    return { ...r, rank, authorPercent: trust, user: author ? publicUser(author, req.user) : { name: r.from }, liked: r.likes.includes(req.user.id), disliked: r.dislikes.includes(req.user.id) };
+  }).sort((a, b) => b.rank - a.rank).slice(0, 30);
+  res.json({ reels: ranked });
+});
+app.post("/api/reels/:id/react", auth, (req, res) => {
+  const r = (db.reels || []).find(x => x.id === req.params.id);
+  if (!r) return res.status(404).json({ error: "not_found" });
+  const like = !!req.body?.like;
+  r.likes = r.likes.filter(x => x !== req.user.id); r.dislikes = r.dislikes.filter(x => x !== req.user.id);
+  (like ? r.likes : r.dislikes).push(req.user.id);
+  save(); res.json({ ok: true, likes: r.likes.length, dislikes: r.dislikes.length });
+});
+app.post("/api/reels/:id/view", auth, (req, res) => {
+  const r = (db.reels || []).find(x => x.id === req.params.id);
+  if (!r) return res.status(404).json({ error: "not_found" });
+  if (!r.viewers.includes(req.user.id)) { r.viewers.push(req.user.id); r.views++; save(); }
+  res.json({ ok: true, views: r.views });
+});
 // User blocking: accounts may block each other. A block backed by evidence of abuse (confirmed reports
 // or profanity offenses against the blocked user) costs nothing; random blocks without evidence
 // lower the blocker's rating (−10 each, cap −50) — blocking must not become a weapon.
@@ -2101,6 +2137,10 @@ function computeTrust(u) {
   score += Math.min(adViewers, 25); // unique ad viewers reached
   const adClicks = myPosts.reduce((n, m) => n + (m.adClicks || 0), 0);
   score += Math.min(adClicks, 25); // ad interest (order clicks)
+  // Reels engagement feeds the rating too (all services count)
+  const myReels = (db.reels || []).filter(r => r.from === u.id);
+  score += Math.max(-20, Math.min(myReels.reduce((n, r) => n + r.likes.length - r.dislikes.length, 0), 30));
+  score += Math.min(myReels.reduce((n, r) => n + (r.viewers?.length || 0), 0), 20);
   const groupMsgs = (db.groupMessages || []).filter(m => m.from === u.id).length;
   score += Math.min(groupMsgs, 15); // group participation
   if ((db.groups || []).some(g => g.members.includes(u.id))) score += 10;
