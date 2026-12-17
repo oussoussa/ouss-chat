@@ -1339,69 +1339,146 @@ app.get("/api/moments", auth, (req, res) => {
     return { ...m, distanceKm, featured: i < 3 && trustPercent >= 70, authorPercent: trustPercent, productName: sellerInv ? sellerInv.name : null, productImage: sellerInv ? sellerInv.image : null, currentPrice: sellerInv ? sellerInv.price : null, stock: sellerInv ? sellerInv.stock : null, user: db.users[m.from] ? publicUser(db.users[m.from]) : { name: m.from } };
   }) });
 });
-// ===== OussFeed: algorithmic social network ("لأجلك") =====
-// Personalized ranking. RP (author reputation) stays the dominant signal per the owner's rule;
-// personalization comes from the viewer's own behavior: interest categories (likes/comments),
-// affinity (transactions + messages with the author), recency decay, proximity for commerce,
-// diversity caps, and one exploration slot. Following never boosts.
-function algoScore(viewer, m) {
+// ===== OussFeed Pro: algorithmic social network ("لأجلك") =====
+// Multi-stage pipeline: candidate generation → feature scoring → diversity re-rank →
+// exploration injection → pagination. RP (author reputation) stays dominant per the owner's
+// rule; following never boosts. Signals: interest graph (likes/comments/shares with decay),
+// affinity (transactions + messages), engagement velocity, author consistency, recency decay,
+// commercial proximity, negative feedback (not-interested / mutes / dislikes), trend boost.
+const FEED_W = { rp: 10, interest: 1, affinity: 1, recency: 1, quality: 1, velocity: 1, proximity: 1, trend: 1, consistency: 1 };
+function feedPrefs(viewer) {
+  viewer.feedPrefs = viewer.feedPrefs || { mutedAuthors: [], mutedCats: [], notInterested: [] };
+  return viewer.feedPrefs;
+}
+function interestGraph(viewer) {
+  const now = Date.now(); const cats = {}; const authors = {};
+  for (const x of db.moments) {
+    const decay = Math.max(0.2, 1 - (now - x.at) / (30 * 86400000)); // 30-day decay
+    const cat = x.category || "entertainment";
+    let w = 0;
+    if ((x.likes || []).includes(viewer.id)) w += 6;
+    if ((x.comments || []).some(c => c.from === viewer.id)) w += 10;
+    if ((x.shares || []).includes(viewer.id)) w += 8;
+    if ((x.dislikes || []).includes(viewer.id)) w -= 12;
+    if (w) { cats[cat] = (cats[cat] || 0) + w * decay; authors[x.from] = (authors[x.from] || 0) + w * decay; }
+  }
+  return { cats, authors };
+}
+function trendingTags() {
+  const now = Date.now(); const tags = {};
+  for (const m of db.moments) {
+    const ageH = (now - m.at) / 3600000; if (ageH > 72) continue;
+    const vel = (m.likes?.length || 0) + (m.comments?.length || 0) * 2 + (m.shares?.length || 0) * 2;
+    for (const t of (String(m.text || "").match(/#[\p{L}\p{N}_]+/gu) || [])) {
+      tags[t] = (tags[t] || 0) + 1 + vel * Math.max(0.1, 1 - ageH / 72);
+    }
+  }
+  return Object.entries(tags).sort((a, b) => b[1] - a[1]).slice(0, 8).map(([tag, heat]) => ({ tag, heat: Math.round(heat) }));
+}
+function algoScore(viewer, m, graph, trends) {
   const author = db.users[m.from];
   const rp = author ? trustView(author).percent : 5;
   const ageH = Math.max(0, (Date.now() - m.at) / 3600000);
-  const recency = Math.max(0, 60 - ageH * 2); // decays over ~30h
-  // interest: categories the viewer liked/commented on
+  const recency = Math.max(0, 60 - ageH * 2);
   const cat = m.category || "entertainment";
-  let interest = 0;
-  for (const x of db.moments) {
-    if ((x.category || "entertainment") !== cat) continue;
-    if ((x.likes || []).includes(viewer.id)) interest += 6;
-    if ((x.comments || []).some(c => c.from === viewer.id)) interest += 10;
-  }
-  interest = Math.min(interest, 120);
-  // affinity: real relationship with the author (transactions + messages), not following
+  const interest = Math.max(-80, Math.min(120, (graph.cats[cat] || 0) + (graph.authors[m.from] || 0) * 0.5));
   let affinity = 0;
   if (m.from !== viewer.id) {
     affinity += Math.min(40, db.messages.filter(x => (x.from === viewer.id && x.to === m.from) || (x.from === m.from && x.to === viewer.id)).length * 2);
     affinity += Math.min(60, db.orders.filter(o => o.status === "delivered" && ((o.buyer === viewer.id && o.seller === m.from) || (o.seller === viewer.id && o.buyer === m.from))).length * 20);
   }
-  // quality signals
-  const quality = Math.min((m.likes?.length || 0), 30) * 1.5 + Math.min((m.comments?.length || 0), 20) * 3 - (m.dislikes?.length || 0) * 6;
-  // proximity (commerce)
+  const likes = m.likes?.length || 0, comments = m.comments?.length || 0, shares = m.shares?.length || 0, dislikes = m.dislikes?.length || 0;
+  const quality = Math.min(likes, 30) * 1.5 + Math.min(comments, 20) * 3 + Math.min(shares, 15) * 4 - dislikes * 6;
+  const velocity = ageH > 0 ? Math.min(80, ((likes + comments * 2 + shares * 2) / Math.max(ageH, 0.5)) * 4) : 0;
+  // author consistency: regular posting cadence over 14 days
+  const authorPosts = db.moments.filter(x => x.from === m.from && (Date.now() - x.at) < 14 * 86400000).length;
+  const consistency = Math.min(30, authorPosts * 3);
   let proximity = 0;
   const viewerLoc = viewer.lastLocation || viewer.business?.location || null;
   if (cat === "commercial" && viewerLoc && m.location) {
     const d = haversineKm(viewerLoc, m.location);
     proximity = d <= 5 ? 50 : d <= 20 ? 30 : d <= 50 ? 15 : 0;
   }
-  const score = rp * 10 + interest + affinity + recency + quality + proximity;
+  let trend = 0;
+  for (const t of (String(m.text || "").match(/#[\p{L}\p{N}_]+/gu) || [])) {
+    const hit = trends.find(x => x.tag === t); if (hit) trend = Math.max(trend, Math.min(40, hit.heat));
+  }
+  const score = rp * FEED_W.rp + interest * FEED_W.interest + affinity * FEED_W.affinity + recency * FEED_W.recency + quality * FEED_W.quality + velocity * FEED_W.velocity + proximity * FEED_W.proximity + trend * FEED_W.trend + consistency * FEED_W.consistency;
   const reasons = [];
   if (rp >= 70) reasons.push("RP مرتفع");
   if (interest >= 30) reasons.push("لأنك تتفاعل مع هذا النوع");
   if (affinity >= 20) reasons.push("تعاملت مع هذا الحساب من قبل");
   if (proximity >= 30) reasons.push("قريب منك");
+  if (velocity >= 30) reasons.push("ينتشر بسرعة 🔥");
+  if (trend >= 15) reasons.push("ضمن الرائج الآن");
   if (ageH < 2) reasons.push("جديد");
   return { score, rp, reasons };
 }
 app.get("/api/feed", auth, (req, res) => {
   const viewer = req.user;
+  const prefs = feedPrefs(viewer);
+  const graph = interestGraph(viewer);
+  const trends = trendingTags();
   const visible = new Set([viewer.id, ...viewer.contacts, ...Object.values(db.users).filter(u => privacyOf(u).postsAudience === "public").map(u => u.id)]);
-  const pool = db.moments.filter(m => visible.has(m.from) && !(viewer.blocked || []).includes(m.from) && !(db.users[m.from]?.blocked || []).includes(viewer.id) && (m.status !== "pending" || m.from === viewer.id));
-  const scored = pool.map(m => ({ m, ...algoScore(viewer, m) })).sort((a, b) => b.score - a.score);
-  // diversity: max 2 posts per author in the top feed; then exploration: 1 newer low-RP post
-  const perAuthor = {}; const feed = [];
+  const pool = db.moments.filter(m => visible.has(m.from)
+    && !(viewer.blocked || []).includes(m.from) && !(db.users[m.from]?.blocked || []).includes(viewer.id)
+    && (m.status !== "pending" || m.from === viewer.id)
+    && !prefs.mutedAuthors.includes(m.from)
+    && !prefs.mutedCats.includes(m.category || "entertainment")
+    && !prefs.notInterested.includes(m.id));
+  const scored = pool.map(m => ({ m, ...algoScore(viewer, m, graph, trends) })).sort((a, b) => b.score - a.score);
+  // diversity re-rank: max 2 per author, max 3 consecutive same category
+  const perAuthor = {}; const ranked = []; let lastCat = null, catRun = 0;
   for (const s of scored) {
-    const n = perAuthor[s.m.from] || 0;
-    if (n >= 2) continue;
-    perAuthor[s.m.from] = n + 1; feed.push(s);
-    if (feed.length >= 30) break;
+    const n = perAuthor[s.m.from] || 0; if (n >= 2) continue;
+    const cat = s.m.category || "entertainment";
+    if (cat === lastCat && catRun >= 3) continue;
+    catRun = cat === lastCat ? catRun + 1 : 1; lastCat = cat;
+    perAuthor[s.m.from] = n + 1; ranked.push(s);
   }
-  const explore = scored.find(s => !feed.includes(s) && (Date.now() - s.m.at) < 86400000 && s.rp < 50);
-  if (explore) feed.splice(Math.min(5, feed.length), 0, { ...explore, reasons: [...explore.reasons, "اكتشاف جديد"] });
-  res.json({ feed: feed.map(({ m, score, rp, reasons }) => {
-    const sellerInv = m.productCode ? (db.inventory?.[m.from]?.[m.productCode]) : null;
-    return { ...m, algoScore: Math.round(score), authorPercent: rp, reasons, productName: sellerInv ? sellerInv.name : null, productImage: sellerInv ? sellerInv.image : null, currentPrice: sellerInv ? sellerInv.price : null, stock: sellerInv ? sellerInv.stock : null, user: db.users[m.from] ? publicUser(db.users[m.from]) : { name: m.from } };
-  }) });
+  // exploration: 1 fresh low-RP post near the top so new voices surface
+  const explore = scored.find(s => !ranked.includes(s) && (Date.now() - s.m.at) < 86400000 && s.rp < 50);
+  if (explore) ranked.splice(Math.min(5, ranked.length), 0, { ...explore, reasons: [...explore.reasons, "اكتشاف جديد"] });
+  // pagination
+  const page = Math.max(0, parseInt(req.query.page || "0", 10) || 0);
+  const PAGE = 15;
+  const slice = ranked.slice(page * PAGE, page * PAGE + PAGE);
+  res.json({
+    feed: slice.map(({ m, score, rp, reasons }) => {
+      const sellerInv = m.productCode ? (db.inventory?.[m.from]?.[m.productCode]) : null;
+      return { ...m, algoScore: Math.round(score), authorPercent: rp, reasons, productName: sellerInv ? sellerInv.name : null, productImage: sellerInv ? sellerInv.image : null, currentPrice: sellerInv ? sellerInv.price : null, stock: sellerInv ? sellerInv.stock : null, user: db.users[m.from] ? publicUser(db.users[m.from]) : { name: m.from } };
+    }),
+    page, hasMore: ranked.length > (page + 1) * PAGE, total: ranked.length, trends,
+    prefs: { mutedAuthors: prefs.mutedAuthors.length, mutedCats: prefs.mutedCats },
+  });
 });
+app.post("/api/feed/feedback", auth, (req, res) => {
+  const prefs = feedPrefs(req.user);
+  const { action, postId, authorId, category } = req.body || {};
+  if (action === "not_interested" && postId) { if (!prefs.notInterested.includes(postId)) prefs.notInterested.push(postId); }
+  else if (action === "mute_author" && authorId) { if (!prefs.mutedAuthors.includes(authorId)) prefs.mutedAuthors.push(authorId); }
+  else if (action === "mute_category" && category) { if (!prefs.mutedCats.includes(category)) prefs.mutedCats.push(category); }
+  else if (action === "unmute_author" && authorId) prefs.mutedAuthors = prefs.mutedAuthors.filter(x => x !== authorId);
+  else if (action === "unmute_category" && category) prefs.mutedCats = prefs.mutedCats.filter(x => x !== category);
+  else return res.status(400).json({ error: "bad_action" });
+  saveDb(); res.json({ ok: true });
+});
+app.get("/api/feed/suggestions", auth, (req, res) => {
+  const viewer = req.user;
+  const mine = new Set([viewer.id, ...viewer.contacts]);
+  const myContacts = new Set(viewer.contacts);
+  const suggestions = Object.values(db.users)
+    .filter(u => !mine.has(u.id) && privacyOf(u).postsAudience === "public" && !(viewer.blocked || []).includes(u.id))
+    .map(u => {
+      const mutual = (u.contacts || []).filter(c => myContacts.has(c)).length;
+      const rp = trustView(u).percent;
+      const tx = db.orders.filter(o => o.status === "delivered" && ((o.buyer === viewer.id && o.seller === u.id) || (o.seller === viewer.id && o.buyer === u.id))).length;
+      return { user: publicUser(u), rp, mutual, score: rp * 2 + mutual * 25 + tx * 30 };
+    })
+    .sort((a, b) => b.score - a.score).slice(0, 8);
+  res.json({ suggestions });
+});
+app.get("/api/feed/trending", auth, (req, res) => res.json({ trends: trendingTags() }));
 
 app.post("/api/moments", express.json({ limit: "3mb" }), auth, (req, res) => {
   const text = String(req.body?.text || "").slice(0, 500);
