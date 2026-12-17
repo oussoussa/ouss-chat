@@ -34,7 +34,9 @@ nav button.active{color:#fff;font-weight:800;background:linear-gradient(135deg,v
 #barAvatar{width:52px;height:52px;border-radius:50%;background:linear-gradient(135deg,#2dd4bf,#0284c7);color:#fff;display:flex;align-items:center;justify-content:center;font-weight:800;font-size:22px;overflow:hidden;flex:none}
 .moment{background:#fff;border:1px solid #e0f2fe;border-radius:var(--radius);padding:14px;margin-bottom:12px;box-shadow:var(--shadow)}
 .moment img{border-radius:14px}
-.bubble{border-radius:18px!important;box-shadow:0 2px 8px rgba(2,132,199,.08);padding:10px 14px!important}
+.bubble{border-radius:22px!important;box-shadow:none;padding:9px 14px!important}
+.bubble.me{background:linear-gradient(135deg,#8b5cf6,#ec4899)!important;color:#fff!important;border-bottom-inline-end-radius:6px!important}
+.bubble.them{background:#eef2f7!important;color:#0f172a!important;border-bottom-inline-start-radius:6px!important}
 .me{background:linear-gradient(135deg,#7dd3fc,#38bdf8)!important;color:#082f49}
 .them{background:#fff!important}
 .like{cursor:pointer;padding:6px 8px;border-radius:10px;display:inline-block}
@@ -335,7 +337,14 @@ body.blurred main{filter:blur(18px)}
   </section>
 
   <section id="chatView">
-    <div class="card" style="display:flex;justify-content:space-between;align-items:center"><div><b id="peerName"></b> <span id="peerStatus" class="muted"></span><div id="peerRating" class="muted"></div><div id="profileLike"></div><div id="rateStars"></div></div><div style="display:flex;gap:6px"><button style="width:auto" onclick="startCall('audio')">📞</button><button style="width:auto" onclick="startCall('video')">🎥</button><button style="width:auto;background:#b91c1c" onclick="blockPeer()">🚫 حظر</button><button style="width:auto" onclick="closeChat()">رجوع</button></div></div>
+    <div class="card" style="display:flex;align-items:center;gap:10px;padding:10px 12px">
+      <button style="width:38px;height:38px;min-height:38px;border-radius:50%;background:#f0f9ff;color:#0369a1;font-size:18px;padding:0" onclick="closeChat()">›</button>
+      <div id="peerAvatar" style="width:46px;height:46px;border-radius:50%;padding:2.5px;background:linear-gradient(45deg,#f59e0b,#ec4899,#8b5cf6);flex:none"><div style="width:100%;height:100%;border-radius:50%;background:linear-gradient(135deg,#2dd4bf,#0284c7);color:#fff;display:flex;align-items:center;justify-content:center;font-weight:800;border:2px solid #fff">🙂</div></div>
+      <div style="flex:1;min-width:0"><b id="peerName"></b> <span id="peerStatus" class="muted"></span><div id="peerRating" class="muted" style="font-size:12px"></div><div id="profileLike"></div><div id="rateStars"></div></div>
+      <button style="width:42px;height:42px;min-height:42px;border-radius:50%;background:#f0f9ff;color:#0369a1;font-size:18px;padding:0" onclick="startCall('audio')">📞</button>
+      <button style="width:42px;height:42px;min-height:42px;border-radius:50%;background:#f0f9ff;color:#0369a1;font-size:18px;padding:0" onclick="startCall('video')">🎥</button>
+      <button style="width:auto;background:#fff;color:#b91c1c;border:1px solid #fecaca" onclick="blockPeer()">🚫</button>
+    </div>
     <div id="callPanel" class="card" style="display:none;text-align:center">
       <b id="callTitle">مكالمة</b>
       <div style="display:flex;gap:8px;justify-content:center;margin:8px 0">
@@ -350,6 +359,7 @@ body.blurred main{filter:blur(18px)}
       </div>
     </div>
     <div id="msgs"></div>
+    <div id="seenLine" class="muted" style="text-align:left;font-size:12px;padding:0 6px"></div>
     <div id="gifPanel" style="display:none;background:#f0f9ff;border-radius:12px;padding:10px;margin:6px 0">
       <div style="display:flex;gap:6px"><input id="gifQuery" placeholder="ابحث عن GIF..." style="flex:1"><button style="width:auto" onclick="searchGif()">بحث</button></div>
       <div id="gifGrid" style="display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin-top:8px"></div>
@@ -357,15 +367,15 @@ body.blurred main{filter:blur(18px)}
     </div>
     <div id="replyBar" class="muted" style="display:none"></div>
     <div style="display:flex;gap:4px;flex-wrap:wrap;margin:6px 0" id="emojiBar"></div>
-    <div class="sendbar">
-      <button style="width:auto;background:#fff;color:var(--green);border:1px solid var(--green)" onclick="document.getElementById('imgFile').click()">🖼️</button>
+    <div class="sendbar" style="background:#fff;border:1.5px solid var(--border);border-radius:999px;padding:4px;gap:2px;align-items:center">
+      <button style="width:42px;height:42px;min-height:42px;border-radius:50%;background:linear-gradient(45deg,#f59e0b,#ec4899,#8b5cf6);color:#fff;font-size:17px;padding:0;flex:none" onclick="document.getElementById('imgFile').click()">📷</button>
       <input id="imgFile" type="file" accept="image/*" style="display:none" onchange="sendImage(this)">
-      <button style="width:auto;background:#fff;color:var(--green);border:1px solid var(--green)" onclick="document.getElementById('vidFile').click()">🎬</button>
+      <input id="msgInput" placeholder="مراسلة…" style="border:none;background:none;flex:1;min-height:40px" onkeydown="if(event.key==='Enter')sendMsg()" oninput="onTyping()">
+      <button style="width:38px;height:38px;min-height:38px;border-radius:50%;background:none;color:#0369a1;font-size:17px;padding:0;flex:none" onclick="document.getElementById('vidFile').click()">🎬</button>
       <input id="vidFile" type="file" accept="video/*" style="display:none" onchange="sendVideo(this)">
-      <button id="micBtn" style="width:auto;background:#fff;color:var(--green);border:1px solid var(--green)" onclick="toggleVoice()">🎤</button>
-      <button style="width:auto;background:#fff;color:var(--green);border:1px solid var(--green);font-weight:bold" onclick="toggleGif()">GIF</button>
-      <input id="msgInput" placeholder="اكتب رسالة..." onkeydown="if(event.key==='Enter')sendMsg()" oninput="onTyping()">
-      <button onclick="sendMsg()">إرسال</button>
+      <button id="micBtn" style="width:38px;height:38px;min-height:38px;border-radius:50%;background:none;color:#0369a1;font-size:17px;padding:0;flex:none" onclick="toggleVoice()">🎤</button>
+      <button style="width:38px;height:38px;min-height:38px;border-radius:50%;background:none;color:#0369a1;font-size:12px;font-weight:bold;padding:0;flex:none" onclick="toggleGif()">GIF</button>
+      <button style="width:auto;border-radius:999px;padding:8px 16px;flex:none" onclick="sendMsg()">إرسال</button>
     </div>
   </section>
 </main>
@@ -567,7 +577,8 @@ async function enter(){
     if (data.ice) { try { await pc.addIceCandidate(data.ice); } catch {} }
   });
   socket.on("call:ended", () => { toast("انتهت المكالمة"); endCall(false); });
-  socket.on("read", () => { document.querySelectorAll(".ticks").forEach(t=>t.textContent="✓✓"); });
+  socket.on("read", () => { document.querySelectorAll(".ticks").forEach(t=>t.textContent="✓✓"); const s = document.getElementById("seenLine"); if (s) s.textContent = "شوهدت ✓✓"; });
+  socket.on("msgReaction", r => { const el = document.getElementById("reactShown-"+r.id); if (el) el.textContent = Object.values(r.reactions||{}).join(" "); });
   socket.on("edited", m => { const el = document.getElementById("msg-"+m.id); if (el) el.querySelector(".mtext").textContent = m.text + " (معدّلة)"; });
   socket.on("deleted", ({id}) => { const el = document.getElementById("msg-"+id); if (el) el.remove(); });
   socket.on("typing", ({from}) => { if (from===peer) { document.getElementById("peerStatus").textContent = "يكتب الآن..."; clearTimeout(window._tt); window._tt = setTimeout(()=>document.getElementById("peerStatus").textContent="", 2000); } });
@@ -674,7 +685,7 @@ function endCall(notify){
   callPeer = null; hideCallPanel();
 }
 async function openChat(id, name){
-  peer = id; document.getElementById("peerName").textContent = name;
+  peer = id; document.getElementById("peerName").textContent = name; document.getElementById("peerAvatar").firstElementChild.textContent = (name||"🙂")[0];
   ["chatsView","contactsView","momentsView","meView"].forEach(v=>document.getElementById(v).style.display="none");
   document.getElementById("chatView").style.display="flex";
   const r = await api("/api/messages/"+id);
@@ -699,7 +710,13 @@ function addBubble(m){
   else inner += `<span class="mtext">${highlightMentions(m.text)}${m.edited?" (معدّلة)":""}</span>`;
   inner += `<div class="muted" style="font-size:11px;text-align:left">${time} ${m.from===me.id?`<span class="ticks">${m.read?"✓✓":"✓"}</span>`:""}</div>`;
   inner += `<div style="font-size:12px"><a href="#" onclick="setReply('${m.id}');return false">رد</a> · <a href="#" onclick="starMsg('${m.id}');return false">⭐</a>${m.from===me.id&&m.kind==="text"?` · <a href="#" onclick="editMsg('${m.id}');return false">تعديل</a> · <a href="#" onclick="delMsg('${m.id}');return false">حذف</a>`:""}</div>`;
+  inner += `<div class="reactBar" id="react-${m.id}" style="display:none;background:#fff;border:1px solid var(--border);border-radius:999px;padding:4px 8px;margin-top:4px;font-size:17px">${["❤️","😂","😮","😢","👍","🔥"].map(e=>`<a href="#" onclick="reactMsg('${m.id}','${e}');return false" style="margin:0 2px">${e}</a>`).join("")}</div>`;
+  inner += `<div class="reactShown" id="reactShown-${m.id}" style="font-size:15px">${Object.values(m.reactions||{}).join(" ")}</div>`;
   d.innerHTML = inner;
+  // Instagram-style: double-tap = ❤️, long-press = reaction picker
+  d.ondblclick = () => reactMsg(m.id, "❤️");
+  let pressTimer; d.addEventListener("touchstart", () => { pressTimer = setTimeout(() => { const b = document.getElementById("react-"+m.id); if (b) b.style.display = b.style.display==="none" ? "block" : "none"; }, 450); }, { passive: true });
+  d.addEventListener("touchend", () => clearTimeout(pressTimer));
   const box = document.getElementById("msgs"); box.appendChild(d); box.scrollTop = box.scrollHeight;
 }
 function highlightMentions(text){ return esc(text||"").replace(/@([a-zA-Z0-9_-]{3,30})/g, '<b style="color:#0284c7">@$1</b>'); }
@@ -709,6 +726,7 @@ function delMsg(id){ if (confirm("حذف الرسالة؟")) socket.emit("delete
 function addEmoji(e){ document.getElementById("msgInput").value += e; document.getElementById("msgInput").focus(); }
 let typingSent = 0;
 function onTyping(){ const now = Date.now(); if (now - typingSent > 1500) { typingSent = now; socket.emit("typing",{to:peer}); } }
+async function reactMsg(id, emoji){ const r = await api("/api/messages/"+id+"/react",{method:"POST",body:JSON.stringify({emoji})}); const el = document.getElementById("reactShown-"+id); if (el && r.reactions) el.textContent = Object.values(r.reactions).join(" "); const b = document.getElementById("react-"+id); if (b) b.style.display="none"; }
 function sendMsg(){ const i=document.getElementById("msgInput"); const text=i.value.trim(); if(!text||!peer) return; socket.emit("send",{to:peer,text,kind:"text",replyTo}); replyTo=null; document.getElementById("replyBar").style.display="none"; i.value=""; }
 async function sendImage(input){
   const f = input.files[0]; if (!f || !peer) return;
