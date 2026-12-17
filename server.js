@@ -609,7 +609,7 @@ app.get("/api/moments", auth, (req, res) => {
     const trustStars = author ? trustView(author).stars : 1;
     const ageHours = Math.max(0, (Date.now() - m.at) / 3600000);
     const freshness = Math.max(0, 20 - ageHours);
-    let rank = trustStars * 20 + (m.likes?.length || 0) * 3 + freshness;
+    let rank = trustStars * 20 + (m.likes?.length || 0) * 3 - (m.dislikes?.length || 0) * 4 + freshness;
     if (author?.business?.status === "approved") rank += 15;
     const distanceKm = viewerLoc && m.location ? haversineKm(viewerLoc, m.location) : null;
     return { m, rank, trustStars, distanceKm };
@@ -648,11 +648,20 @@ app.post("/api/moments", express.json({ limit: "3mb" }), auth, (req, res) => {
   }
   db.moments.push(m); save(); res.json({ ok: true, moment: m });
 });
+app.post("/api/moments/:id/dislike", auth, (req, res) => {
+  const m = db.moments.find(x => x.id === req.params.id);
+  if (!m) return res.status(404).json({ error: "not_found" });
+  m.dislikes = m.dislikes || [];
+  if (m.dislikes.includes(req.user.id)) m.dislikes = m.dislikes.filter(id => id !== req.user.id);
+  else { m.dislikes.push(req.user.id); m.likes = (m.likes || []).filter(id => id !== req.user.id); }
+  save(); res.json({ ok: true, dislikes: m.dislikes.length, likes: m.likes.length });
+});
 app.post("/api/moments/:id/like", auth, (req, res) => {
   const m = db.moments.find(x => x.id === req.params.id);
   if (!m) return res.status(404).json({ error: "not_found" });
-  if (!m.likes.includes(req.user.id)) m.likes.push(req.user.id);
-  save(); res.json({ ok: true, likes: m.likes.length });
+  if (m.likes.includes(req.user.id)) m.likes = m.likes.filter(id => id !== req.user.id);
+  else { m.likes.push(req.user.id); m.dislikes = (m.dislikes || []).filter(id => id !== req.user.id); }
+  save(); res.json({ ok: true, likes: m.likes.length, dislikes: (m.dislikes || []).length });
 });
 
 // --- Moderation: ad posts need admin/moderator approval ---
@@ -1055,10 +1064,10 @@ function computeTrust(u) {
   const boughtOk = (db.orders || []).filter(o => o.buyer === u.id && o.status === "delivered").length;
   score += Math.min(boughtOk * 5, 50); // reliable buyer
   const myPosts = db.moments.filter(m => m.from === u.id);
-  const commercialLikes = myPosts.filter(m => m.category === "commercial").reduce((n, m) => n + (m.likes?.length || 0), 0);
-  score += Math.min(commercialLikes, 50); // commercial post engagement
-  const funLikes = myPosts.filter(m => m.category !== "commercial").reduce((n, m) => n + (m.likes?.length || 0), 0);
-  score += Math.min(funLikes, 50); // entertainment/news engagement
+  const commercialLikes = myPosts.filter(m => m.category === "commercial").reduce((n, m) => n + (m.likes?.length || 0) - (m.dislikes?.length || 0), 0);
+  score += Math.max(-30, Math.min(commercialLikes, 50)); // net commercial engagement
+  const funLikes = myPosts.filter(m => m.category !== "commercial").reduce((n, m) => n + (m.likes?.length || 0) - (m.dislikes?.length || 0), 0);
+  score += Math.max(-30, Math.min(funLikes, 50)); // net entertainment/news engagement
   score += Math.min(myPosts.length * 2, 40); // publishing activity
   const adViewers = new Set(myPosts.flatMap(m => m.adViewers || [])).size;
   score += Math.min(adViewers, 50); // unique ad viewers reached
