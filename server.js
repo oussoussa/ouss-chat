@@ -817,10 +817,11 @@ app.post("/api/register", rateLimit(60000, 10), algeriaOnly, (req, res) => {
   const reserved = ["ousschat", "ouss", "admin", "administrator", "official", "support", "moderator", "mod", "system", "security", "helpdesk", "ousschatdz", "ousschatapp"];
   if (reserved.includes(norm) || norm.includes("ousschat") || ["admin", "official", "support", "moderator"].some(w => norm.startsWith(w))) return res.status(403).json({ error: "brand_reserved", note: "هذا الاسم محمي كعلامة OussChat" });
   if (!strongPassword(password)) return res.status(400).json({ error: "weak_password", note: "كلمة المرور: 8 أحرف على الأقل مع حرف ورقم" });
+  if (req.body?.acceptTerms !== true) return res.status(400).json({ error: "terms_required", note: "يجب قبول شروط الاستخدام الخاضعة للقانون الجزائري" });
   if (db.users[username]) return res.status(409).json({ error: "username_taken" });
   if (!deviceGate(req, res, username)) return;
   const salt = crypto.randomBytes(16).toString("hex");
-  const u = { id: username, username, name: (name || username).slice(0, 40), salt, pwHash: hash(password, salt), contacts: [], groups: [], createdAt: Date.now() };
+  const u = { id: username, username, name: (name || username).slice(0, 40), salt, pwHash: hash(password, salt), contacts: [], groups: [], createdAt: Date.now(), termsAcceptedAt: Date.now() };
   applyOwner(u);
   // Referrals: invite link ?ref=<username> — popularity grows as invitees verify and transact
   const ref = String(req.body?.ref || "").trim();
@@ -1088,6 +1089,7 @@ app.post("/api/moments", express.json({ limit: "3mb" }), auth, (req, res) => {
   const category = MOMENT_CATEGORIES.includes(req.body?.category) ? req.body.category : "entertainment";
   // Pop-up ads are strictly banned: commercial posts may not carry external links or popup/redirect bait
   if (category === "commercial" && /(https?:\/\/|www\.|bit\.ly|t\.me\/|wa\.me)/i.test(text)) return res.status(400).json({ error: "popup_ads_banned", note: "الإعلانات المنبثقة والروابط الخارجية ممنوعة منعًا باتًا في OussChat" });
+  if (category === "commercial" && bannedGood(text)) return res.status(403).json({ error: "banned_goods", note: "هذه السلعة محظورة بموجب القانون الجزائري" });
   // Advertising pages/posts are forbidden without approval of the app admin or a moderator
   const m = { id: crypto.randomBytes(6).toString("hex"), from: req.user.id, text, category, likes: [], at: Date.now(), status: category === "commercial" ? "pending" : "approved", productCode: String(req.body?.productCode || "").trim().slice(0, 40) || null };
   if (category === "commercial") {
@@ -1158,6 +1160,11 @@ app.post("/api/inventory/add", auth, (req, res) => {
   const qty = Math.floor(Number(req.body?.qty) || 0);
   if (!code || !name || price < 0 || qty <= 0) return res.status(400).json({ error: "invalid_product" });
   if (hasOffense(name)) return res.status(400).json({ error: "offensive_language" });
+  if (bannedGood(name)) return res.status(403).json({ error: "banned_goods", note: "هذه السلعة محظورة بموجب القانون الجزائري" });
+  // Product categories follow the merchant's declared activity
+  const allowedCats = ACTIVITIES[req.user.business.activity] || [];
+  const cat = String(req.body?.category || "").trim();
+  if (cat && allowedCats.length && !allowedCats.includes(cat)) return res.status(400).json({ error: "category_not_in_activity", note: `فئات نشاطك (${req.user.business.activity}): ${allowedCats.join("، ")}`, categories: allowedCats });
   const inv = invOf(req.user);
   const p = inv[code] || { code, name, price, stock: 0, in: 0, out: 0, sold: 0 };
   p.name = name; if (price) p.price = price;
@@ -1398,6 +1405,46 @@ app.post("/api/messages/:id/view-once", auth, (req, res) => {
 });
 
 // --- Commercial (business) accounts ---
+app.get("/api/activities", (req, res) => res.json({ activities: ACTIVITIES }));
+app.get("/privacy", (req, res) => {
+  res.type("html").send(`<!DOCTYPE html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>سياسة الخصوصية — OussChat</title><style>body{font-family:system-ui;background:#e0f2fe;color:#0c4a6e;padding:20px;line-height:1.9}h1{color:#0284c7}.card{background:#f0f9ff;border-radius:14px;padding:16px;margin:12px 0}</style></head><body>
+<h1>سياسة خصوصية OussChat</h1>
+<div class="card"><h3>البيانات التي نجمعها</h3><p>بيانات الحساب (اسم المستخدم، الاسم الظاهر، البريد، رقم الهاتف)، رسائل المحادثات والوسائط، بيانات التوثيق (صور بطاقة الهوية وصورة صاحبها — مشفرة)، بيانات المحفظة والمعاملات التجارية، والموقع الجغرافي عند استخدام خدمات التوصيل أو العروض القريبة.</p></div>
+<div class="card"><h3>الاستعمال</h3><p>تُستعمل البيانات لتشغيل الخدمة: المراسلة، التوثيق، التجارة والتوصيل، وحساب التقييم. لا نبيع البيانات ولا نشاركها مع أطراف ثالثة إلا بموافقتك أو بموجب القانون الجزائري.</p></div>
+<div class="card"><h3>الحماية</h3><p>كلمات المرور مجزأة، وصور الهوية مشفرة بتقنية AES-256-GCM ولا يطلع عليها إلا المسؤولون للتوثيق، والجلسات قابلة للإلغاء، والمصادقة الثنائية والبصمة متاحتان.</p></div>
+<div class="card"><h3>حقوقك</h3><p>وفق القانون الجزائري 18-07 لحماية المعطيات الشخصية: لك حق الاطلاع على بياناتك وتصحيحها وطلب حذف حسابك. الدخول بجوجل يشارك معنا الاسم والبريد فقط.</p></div>
+<p><a href="/">عودة إلى التطبيق</a> · <a href="/terms">شروط الاستخدام</a></p></body></html>`);
+});
+// Algerian law governs the app: terms of use under Algerian legislation
+app.get("/terms", (req, res) => {
+  res.type("html").send(`<!DOCTYPE html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>شروط الاستخدام — OussChat</title><style>body{font-family:system-ui;background:#e0f2fe;color:#0c4a6e;padding:20px;line-height:1.9}h1{color:#0284c7}.card{background:#f0f9ff;border-radius:14px;padding:16px;margin:12px 0}</style></head><body>
+<h1>شروط استخدام OussChat</h1>
+<div class="card"><h3>القانون السائد</h3><p>يخضع تطبيق OussChat وجميع معاملاته للقانون الجزائري وحده، وتختص المحاكم الجزائرية بأي نزاع. يُطبَّق خصوصًا: قانون التجارة الإلكترونية 18-05، قانون حماية المستهلك وقمع الغش 09-03، قانون حماية المعطيات الشخصية 18-07، والقانون 25-10 المتعلق بالأصول الافتراضية.</p></div>
+<div class="card"><h3>التجارة</h3><p>يظهر كل تاجر بفئات سلع نشاطه التجاري المعلن فقط. تُمنع السلع المحظورة قانونًا (الكحول، المخدرات، الأسلحة، السلع المقلدة، الأصول الافتراضية). المحلات الموثقة تعمل برقم سجل تجاري صحيح، والأسعار بالدينار الجزائري، ويحق للمستهلك الإرجاع والتعويض وفق القانون 09-03.</p></div>
+<div class="card"><h3>الحسابات والتوثيق</h3><p>التطبيق مخصص للمقيمين في الجزائر. النصف الموثق يتطلب تأكيد البريد ورقم الهاتف معًا، والتوثيق الكامل يتطلب صورة بطاقة الهوية وصورة صاحبها بمراجعة المسؤولين. تُحفظ صور الهوية مشفرة ولا تُستعمل إلا للتوثيق وفق القانون 18-07.</p></div>
+<div class="card"><h3>المحفظة والدفع</h3><p>المحفظة بالدينار الجزائري وتُسوّى عبر بريدي موب/CCP بتأكيد إداري. الدفع النقدي عند الاستلام خيار بين الأطراف على مسؤوليتهم الكاملة بعد إقرارهم بذلك.</p></div>
+<div class="card"><h3>المحتوى والسلوك</h3><p>تُمنع الألفاظ المسيئة والمحتوى المخالف للنظام العام والآداب وفق القانون الجزائري. البلاغات المؤكدة تؤثر على التقييم وتؤدي إلى الإيقاف أو الحظر مع حق الطعن.</p></div>
+<p><a href="/">عودة إلى التطبيق</a></p></body></html>`);
+});
+
+// Merchant activities under Algerian commercial practice: each activity defines the product categories it may sell
+const ACTIVITIES = {
+  "مواد غذائية": ["مواد غذائية", "مشروبات", "حلويات", "خضر وفواكه", "لحوم", "منتجات تقليدية"],
+  "ملابس ونسيج": ["ملابس رجالية", "ملابس نسائية", "ملابس أطفال", "أحذية", "أقمشة", "إكسسوارات"],
+  "إلكترونيات": ["هواتف", "حواسيب", "أجهزة منزلية", "ملحقات", "ألعاب إلكترونية"],
+  "أثاث وديكور": ["أثاث", "ديكور", "مفروشات", "إنارة", "أواني"],
+  "صحة وجمال": ["عناية بالبشرة", "عطور", "مكياج", "عناية بالشعر", "مكملات غذائية"],
+  "فلاحة وتربية": ["بذور", "أسمدة", "أعلاف", "معدات فلاحية", "منتجات فلاحية"],
+  "بناء وحرف": ["مواد بناء", "أدوات", "دهانات", "نجارة", "حدادة", "سباكة وكهرباء"],
+  "خدمات": ["صيانة", "تنظيف", "نقل", "تعليم وتكوين", "تصميم", "برمجة"],
+  "سيارات وقطع غيار": ["قطع غيار", "إكسسوارات سيارات", "زيوت", "بطاريات"],
+  "كتب ومكتبات": ["كتب", "أدوات مكتبية", "مستلزمات مدرسية", "ألعاب تعليمية"],
+  "رياضة": ["معدات رياضية", "ملابس رياضية", "دراجات", "تخييم"]
+};
+// Goods banned under Algerian law (Law 18-05 e-commerce, consumer protection, Law 25-10 virtual assets)
+const BANNED_GOODS = ["خمر", "خمور", "كحول", "نبيذ", "بيرة", "مخدر", "حشيش", "كوكايين", "سلاح", "مسدس", "بندقية", "ذخيرة", "متفجر", "مزور", "مقلد فاخر", "عملات رقمية", "بيتكوين", "crypto", "bitcoin", "usdt", "alcool", "drogue", "arme"];
+function bannedGood(text) { const t = String(text || "").toLowerCase(); return BANNED_GOODS.some(w => t.includes(w)); }
+
 app.post("/api/business/upgrade", auth, rateLimit(60000, 3), (req, res) => {
   if (req.user.business) return res.status(409).json({ error: "already_business", note: "حساب تجاري واحد فقط لكل مستخدم" });
   if (req.user.verif?.id !== "approved") return res.status(403).json({ error: "id_required", note: "الحساب التجاري يتطلب توثيق الهوية أولًا" });
@@ -1407,6 +1454,7 @@ app.post("/api/business/upgrade", auth, rateLimit(60000, 3), (req, res) => {
   const wilaya = String(req.body?.wilaya || "").trim().slice(0, 30);
   const lat = Number(req.body?.lat), lng = Number(req.body?.lng);
   if (!name || !activity || !wilaya) return res.status(400).json({ error: "missing_fields", note: "الاسم والنشاط والولاية إلزامية" });
+  if (!ACTIVITIES[activity]) return res.status(400).json({ error: "invalid_activity", note: "اختر نشاطًا من القائمة المعتمدة", activities: Object.keys(ACTIVITIES) });
   if (type === "shop" && (!Number.isFinite(lat) || !Number.isFinite(lng) || lat < 18 || lat > 37.5 || lng < -9 || lng > 12)) return res.status(400).json({ error: "location_required", note: "المتجر يتطلب موقعًا على الخريطة" });
   const skills = (Array.isArray(req.body?.skills) ? req.body.skills : String(req.body?.skills || "").split(",")).map(s => String(s).trim().slice(0, 30)).filter(Boolean).slice(0, 10);
   if (type === "freelance" && !skills.length) return res.status(400).json({ error: "skills_required", note: "الأعمال الحرة تتطلب مهارات معلنة" });
