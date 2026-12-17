@@ -1483,12 +1483,12 @@ app.post("/api/messages/:id/view-once", auth, (req, res) => {
 app.get("/api/activities", (req, res) => res.json({ activities: ACTIVITIES }));
 app.get("/api/push/key", (req, res) => res.json({ publicKey: vapidKeys.publicKey }));
 // Media upload for video clips (and larger media): returns a file reference to attach to a message
-app.post("/api/media/upload", auth, express.json({ limit: "15mb" }), (req, res) => {
-  const m = String(req.body?.dataUrl || "").match(/^data:(video\/(mp4|webm|quicktime)|image\/(jpeg|png|webp)|audio\/(webm|ogg|mp4));base64,([A-Za-z0-9+/=]+)$/);
+app.post("/api/media/upload", auth, express.json({ limit: "35mb" }), (req, res) => {
+  const m = String(req.body?.dataUrl || "").match(/^data:(video\/(mp4|webm|quicktime)|image\/(jpeg|png|webp|gif)|audio\/(webm|ogg|mp4));base64,([A-Za-z0-9+/=]+)$/);
   if (!m) return res.status(400).json({ error: "unsupported_media" });
   const buf = Buffer.from(m[5], "base64");
   const isVideo = m[1].startsWith("video/");
-  if (buf.length > (isVideo ? 10 : 2) * 1024 * 1024) return res.status(413).json({ error: "too_large", note: isVideo ? "مقطع الفيديو أكبر من 10MB" : "الملف أكبر من 2MB" });
+  if (buf.length > (isVideo ? 25 : 5) * 1024 * 1024) return res.status(413).json({ error: "too_large", note: isVideo ? "مقطع الفيديو أكبر من 25MB" : "الملف أكبر من 5MB" });
   const dir = path.join(DATA_DIR, "media"); fs.mkdirSync(dir, { recursive: true });
   const ext = m[1].split("/")[1].replace("jpeg", "jpg").replace("quicktime", "mov");
   const file = "up-" + crypto.randomBytes(8).toString("hex") + "." + ext;
@@ -1755,7 +1755,7 @@ io.on("connection", (socket) => {
   });
   socket.on("call:end", ({ to }) => io.to("u:" + String(to || "")).emit("call:ended", { from: socket.user.id }));
   socket.on("disconnect", () => { online.delete(socket.user.id); socket.user.lastSeenAt = Date.now(); save(); io.emit("presence", { user: socket.user.id, online: false }); });
-  socket.on("send", ({ to, text, kind, media, mediaFile: preUploaded, replyTo, viewOnce }) => {
+  socket.on("send", ({ to, text, kind, media, mediaFile: preUploaded, mediaUrl, replyTo, viewOnce }) => {
     const now = Date.now();
     socket.msgTimes = (socket.msgTimes || []).filter(t => now - t < 10000);
     if (socket.msgTimes.length >= 30) return; // anti-flood
@@ -1783,7 +1783,7 @@ io.on("connection", (socket) => {
     if (k !== "text" && preUploaded && /^up-[a-f0-9]+\.[a-z0-9]+$/.test(String(preUploaded)) && fs.existsSync(path.join(DATA_DIR, "media", String(preUploaded)))) {
       mediaFile = String(preUploaded); // pre-uploaded via /api/media/upload (video clips up to 10MB)
     } else if (k !== "text") {
-      const m = String(media || "").match(/^data:(image\/(jpeg|png|webp)|audio\/(webm|ogg|mp4));base64,([A-Za-z0-9+/=]+)$/);
+      const m = String(media || "").match(/^data:(image\/(jpeg|png|webp|gif)|audio\/(webm|ogg|mp4));base64,([A-Za-z0-9+/=]+)$/);
       if (!m) return;
       const buf = Buffer.from(m[4], "base64");
       if (buf.length > 2 * 1024 * 1024) return;
@@ -1792,7 +1792,10 @@ io.on("connection", (socket) => {
       mediaFile = crypto.randomBytes(8).toString("hex") + "." + ext;
       fs.writeFileSync(path.join(dir, mediaFile), buf);
     } else if (!clean) return;
-    const msg = { id: crypto.randomBytes(6).toString("hex"), from: socket.user.id, to: target.id, kind: k, text: clean, media: mediaFile, viewOnce: k === "image" && !!viewOnce, viewed: false, replyTo: replyTo || null, read: false, edited: false, at: Date.now() };
+    // GIFs from trusted GIF libraries (GIPHY/Tenor CDNs only), sent at full quality
+    let gifUrl = null;
+    if (k === "image" && mediaUrl && /^https:\/\/[a-z0-9.-]+\.(giphy\.com|tenor\.com)\//i.test(String(mediaUrl))) gifUrl = String(mediaUrl).slice(0, 500);
+    const msg = { id: crypto.randomBytes(6).toString("hex"), from: socket.user.id, to: target.id, kind: k, text: clean, media: mediaFile, mediaUrl: gifUrl, viewOnce: k === "image" && !!viewOnce && !gifUrl, viewed: false, replyTo: replyTo || null, read: false, edited: false, at: Date.now() };
     db.messages.push(msg); save();
     io.to("u:" + target.id).emit("message", msg);
     socket.emit("message", msg);
