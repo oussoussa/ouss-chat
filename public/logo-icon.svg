@@ -9,9 +9,9 @@
   <rect x="16" y="16" width="480" height="480" rx="110" fill="url(#turq)"/>
   <text x="256" y="270" font-family="Segoe UI, Arial, Helvetica, sans-serif" font-size="150" font-weight="800" letter-spacing="-4" fill="#ffffff" text-anchor="middle">ouss</text>
   <path d="M96 310 q40 -24 80 0 t80 0 t80 0 t80 0" fill="none" stroke="#ffffff" stroke-width="12" stroke-linecap="round" opacity="0.95"/>
-  <circle cx="150" cy="405" r="62" fill="#ffffff" opacity="0.95"/>
-  <text x="150" y="438" font-size="84" text-anchor="middle">👍</text>
-  <circle cx="362" cy="405" r="62" fill="#ffffff" opacity="0.95"/>
-  <text x="362" y="438" font-size="84" text-anchor="middle">👎</text>
+  <circle cx="150" cy="405" r="62" fill="#ffffff" opacity="0.97"/>
+  <g transform="translate(114 369) scale(3)" fill="#0d9488"><path d="M1 21h4V9H1v12zm22-11c0-1.1-.9-2-2-2h-6.31l.95-4.57.03-.32c0-.41-.17-.79-.44-1.06L14.17 1 7.59 7.59C7.22 7.95 7 8.45 7 9v10c0 1.1.9 2 2 2h9c.83 0 1.54-.5 1.84-1.22l3.02-7.05c.09-.23.14-.47.14-.73v-2z"/></g>
+  <circle cx="362" cy="405" r="62" fill="#ffffff" opacity="0.97"/>
+  <g transform="translate(326 369) scale(3)" fill="#e11d48"><path d="M23 3h-4v12h4V3zM1 14c0 1.1.9 2 2 2h6.31l-.95 4.57-.03.32c0 .41.17.79.44 1.06L9.83 23l6.59-6.59c.36-.36.58-.86.58-1.41V5c0-1.1-.9-2-2-2H6c-.83 0-1.54.5-1.84 1.22L1.14 11.27c-.09.23-.14.47-.14.73v2z"/></g>
   <text x="452" y="96" font-family="Arial, sans-serif" font-size="44" font-weight="bold" fill="#ffffff">™</text>
 </svg>
