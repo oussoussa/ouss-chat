@@ -27,6 +27,8 @@ app.use((req, res, next) => {
 });
 // CSRF defence: state-changing API calls must come from our own origin when Origin is present
 app.use("/api", (req, res, next) => {
+  // Google's redirect-mode login legitimately POSTs cross-site from accounts.google.com
+  if (req.path === "/auth/google/redirect") return next();
   if (req.method !== "GET" && req.headers.origin) {
     try { if (new URL(req.headers.origin).host !== req.headers.host) return res.status(403).json({ error: "bad_origin" }); } catch { return res.status(403).json({ error: "bad_origin" }); }
   }
