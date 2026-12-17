@@ -129,6 +129,12 @@ body.blurred main{filter:blur(18px)}
         <div id="locStatus" class="muted"></div>
       </div>
       <button onclick="postMoment()">نشر</button>
+      <div class="card" style="margin-top:10px">
+        <h3>🔎 بحث السلع والفئات</h3>
+        <input id="prodSearch" placeholder="ابحث عن سلعة أو رمز…" oninput="searchProducts()">
+        <select id="prodCat" onchange="searchProducts()" style="width:100%;padding:10px;border:1px solid var(--border);border-radius:10px;margin:6px 0"><option value="">كل الفئات</option></select>
+        <div id="prodResults"></div>
+      </div>
       <div id="momentList"></div>
     </div>
   </section>
@@ -705,6 +711,14 @@ function setCat(cat, btn){
   currentCat = cat;
   document.querySelectorAll(".catTab").forEach(b => b.classList.toggle("ghost", b.dataset.cat !== cat));
   loadMoments();
+}
+let prodCatsLoaded = false;
+async function searchProducts(){
+  const q = document.getElementById("prodSearch").value.trim();
+  const cat = document.getElementById("prodCat").value;
+  const r = await api("/api/search/products?q=" + encodeURIComponent(q) + "&category=" + encodeURIComponent(cat));
+  if (!prodCatsLoaded && r.categories) { const sel = document.getElementById("prodCat"); r.categories.forEach(c => { const o = document.createElement("option"); o.value = c; o.textContent = c; sel.appendChild(o); }); prodCatsLoaded = true; }
+  document.getElementById("prodResults").innerHTML = (r.products||[]).map(p => `<div class="moment">${p.image?`<img src="/api/media/${p.image}?t=${token}" style="max-width:100%;border-radius:10px">`:""}<div style="font-weight:bold;font-size:17px">🏷️ ${esc(p.name)}</div><div class="muted">${esc(p.category||"")} · 🏪 ${esc(p.sellerName)} · ثقة ${p.sellerPercent}%${p.trustedShop?" 🏆":""}${p.distanceKm!=null?` · ${p.distanceKm} كم`:""}</div><div style="font-weight:bold">💰 ${p.price} دج · متوفر ${p.stock}</div><button onclick="orderCatalog('${p.seller}','${p.code}')">🛒 اطلب الآن (دفع محمي)</button></div>`).join("") || '<p class="muted">لا نتائج — جرّب كلمة أو فئة أخرى</p>';
 }
 async function loadMoments(){
   const r = await api("/api/moments" + (currentCat ? "?category=" + currentCat : ""));
