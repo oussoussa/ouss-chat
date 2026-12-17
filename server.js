@@ -111,13 +111,45 @@ function verifyToken(t) {
     return u;
   } catch { return null; }
 }
-function publicUser(u) {
+function privacyOf(u) {
+  return { avatar: "contacts", online: "contacts", discoverable: true, messagesFrom: "contacts", readReceipts: true, locationShare: true, ...(u.privacy || {}) };
+}
+function publicUser(u, viewer) {
   const v = u.verif || {};
-  return { id: u.id, username: u.username, name: u.name, avatar: u.avatar || "🙂", bio: u.bio || "",
+  const p = privacyOf(u);
+  const isSelf = viewer && viewer.id === u.id;
+  const isContact = viewer && (viewer.contacts?.includes(u.id) || u.contacts?.includes(viewer.id));
+  const canSeeAvatar = isSelf || p.avatar === "public" || (p.avatar === "contacts" && isContact);
+  return { id: u.id, username: u.username, name: u.name, avatar: canSeeAvatar ? (u.avatar || "🙂") : "🙂", avatarPhoto: canSeeAvatar ? (u.avatarPhoto || null) : null, bio: u.bio || "",
     verified: v.id === "approved", verif: { email: !!v.email, phone: !!v.phone, id: v.id || "none" },
     business: u.business ? { type: u.business.type || "shop", name: u.business.name, activity: u.business.activity, wilaya: u.business.wilaya, status: u.business.status || "approved" } : null,
+    role: u.role || null, official: !!u.official,
     linked: { google: !!u.social?.google, facebook: !!u.social?.facebook } };
 }
+app.post("/api/privacy", auth, (req, res) => {
+  const p = privacyOf(req.user);
+  const b = req.body || {};
+  if (["public", "contacts", "private"].includes(b.avatar)) p.avatar = b.avatar;
+  if (["public", "contacts", "private"].includes(b.online)) p.online = b.online;
+  if (typeof b.discoverable === "boolean") p.discoverable = b.discoverable;
+  if (["everyone", "contacts"].includes(b.messagesFrom)) p.messagesFrom = b.messagesFrom;
+  if (typeof b.readReceipts === "boolean") p.readReceipts = b.readReceipts;
+  if (typeof b.locationShare === "boolean") p.locationShare = b.locationShare;
+  req.user.privacy = p; save();
+  res.json({ ok: true, privacy: p });
+});
+app.get("/api/privacy", auth, (req, res) => res.json({ privacy: privacyOf(req.user) }));
+app.post("/api/profile/avatar", express.json({ limit: "3mb" }), auth, rateLimit(60000, 5), (req, res) => {
+  const m = String(req.body?.image || "").match(/^data:image\/(jpeg|png|webp);base64,([A-Za-z0-9+/=]+)$/);
+  if (!m) return res.status(400).json({ error: "invalid_image" });
+  const buf = Buffer.from(m[2], "base64");
+  if (buf.length > 2 * 1024 * 1024) return res.status(400).json({ error: "image_too_large" });
+  const dir = path.join(DATA_DIR, "media"); fs.mkdirSync(dir, { recursive: true });
+  const file = "avatar-" + crypto.randomBytes(8).toString("hex") + "." + m[1].replace("jpeg", "jpg");
+  fs.writeFileSync(path.join(dir, file), buf);
+  req.user.avatarPhoto = file; save();
+  res.json({ ok: true, avatarPhoto: file });
+});
 
 // Link other platforms to the OussChat account (attach Google/Facebook to the signed-in user)
 app.post("/api/link/google", auth, rateLimit(60000, 10), async (req, res) => {
@@ -312,7 +344,7 @@ app.post("/api/admin/wallet/decide", adminOnly, (req, res) => {
 db.orders = db.orders || [];
 app.post("/api/orders", auth, rateLimit(60000, 10), (req, res) => {
   if (!checkPin(req, res)) return;
-  const post = db.moments.find(m => m.id === String(req.body?.postId || "") && m.category === "commercial");
+  const post = db.moments.find(m => m.id === String(req.body?.postId || "") && m.category === "commercial" && m.status !== "pending");
   if (!post) return res.status(404).json({ error: "post_not_found" });
   if (post.from === req.user.id) return res.status(400).json({ error: "own_post" });
   const amount = Number(req.body?.amount);
@@ -371,9 +403,16 @@ app.post("/api/admin/id/decide", adminOnly, (req, res) => {
   u.verif.id = req.body?.approve ? "approved" : "rejected";
   save(); res.json({ ok: true, status: u.verif.id });
 });
+function banState(u) {
+  if (u.banned) return "permanent";
+  if (u.bannedUntil && u.bannedUntil > Date.now()) return "suspended";
+  return null;
+}
 function auth(req, res, next) {
   const u = verifyToken((req.headers.authorization || "").replace("Bearer ", ""));
   if (!u) return res.status(401).json({ error: "unauthorized" });
+  const b = banState(u);
+  if (b) return res.status(403).json({ error: "banned", ban: b, until: u.bannedUntil || null, note: "حسابك محظور بسبب بلاغات مؤكدة — يمكنك الطعن" });
   req.user = u; next();
 }
 
@@ -442,6 +481,10 @@ async function algeriaOnly(req, res, next) {
 app.post("/api/register", rateLimit(60000, 10), algeriaOnly, (req, res) => {
   const { username, password, name } = req.body || {};
   if (!/^[a-zA-Z0-9_]{3,20}$/.test(username || "")) return res.status(400).json({ error: "invalid_username" });
+  // Brand protection: no impersonation of OussChat or staff identities
+  const norm = String(username).toLowerCase().replace(/[^a-z0-9]/g, "").replace(/0/g, "o").replace(/1/g, "i");
+  const reserved = ["ousschat", "ouss", "admin", "administrator", "official", "support", "moderator", "mod", "system", "security", "helpdesk", "ousschatdz", "ousschatapp"];
+  if (reserved.includes(norm) || norm.includes("ousschat") || ["admin", "official", "support", "moderator"].some(w => norm.startsWith(w))) return res.status(403).json({ error: "brand_reserved", note: "هذا الاسم محمي كعلامة OussChat" });
   if (!password || password.length < 6) return res.status(400).json({ error: "weak_password" });
   if (db.users[username]) return res.status(409).json({ error: "username_taken" });
   const salt = crypto.randomBytes(16).toString("hex");
@@ -461,6 +504,8 @@ app.post("/api/login", rateLimit(60000, 20), loginGuard, algeriaOnly, (req, res)
     return res.status(401).json({ error: "bad_credentials" });
   }
   if (u.totpSecret && !totpValid(u.totpSecret, req.body?.totp)) return res.status(401).json({ error: "totp_required" });
+  const b = banState(u);
+  if (b) return res.status(403).json({ error: "banned", ban: b, until: u.bannedUntil || null, note: "حسابك محظور بسبب بلاغات مؤكدة — يمكنك الطعن" });
   loginFails.delete(username || "");
   audit("login_ok", u.id);
   res.json({ token: tokenFor(u), user: publicUser(u) });
@@ -501,9 +546,27 @@ app.get("/api/qr/:username", (req, res, next) => { if (req.query.t) req.headers.
 
 app.get("/api/search", auth, (req, res) => {
   const q = String(req.query.q || "").toLowerCase();
-  const found = Object.values(db.users).filter(u => u.id !== req.user.id && (u.username.includes(q) || u.name.toLowerCase().includes(q))).slice(0, 20).map(publicUser);
+  const found = Object.values(db.users).filter(u => u.id !== req.user.id && privacyOf(u).discoverable && (u.username.includes(q) || u.name.toLowerCase().includes(q))).slice(0, 20).map(u => publicUser(u, req.user));
   res.json({ users: found });
 });
+
+// Offensive-language filter (Arabic/Darija/French/English): blocked everywhere, offenses hurt the rating
+const BAD_WORDS = ["كس", "زب", "قحبة", "شرموطة", "عاهرة", "منيك", "نيك", "طيز", "خرا", "زبي", "كسك", "قحب", "ولد القحبة", "ابن القحبة", "منيوك", "متناك", "زنا", "دعارة", "نيكك", "احا", "متناكة", "شرموط", "قواد", "عاهره", "مومس", "fuck", "shit", "bitch", "whore", "slut", "dick", "pussy", "asshole", "bastard", "nigger", "faggot", "putain", "merde", "salope", "connard", "enculé", "nique", "pute", "bordel", "couille", "zebi", "kahba", "9ahba", "zab", "nik", "tiz", "khra", "weld l9ahba"];
+function normalizeText(s) {
+  return String(s || "").toLowerCase().replace(/[ً-ٰٟ]/g, "").replace(/ـ/g, "").replace(/0/g, "o").replace(/1/g, "i").replace(/3/g, "a").replace(/5/g, "kh").replace(/[^a-z0-9\u0600-\u06FF ]/g, " ");
+}
+function hasOffense(text) {
+  const n = " " + normalizeText(text) + " ";
+  return BAD_WORDS.some(w => n.includes(" " + normalizeText(w) + " ") || n.includes(normalizeText(w)));
+}
+function offenseCheck(user, text) {
+  if (!hasOffense(text)) return false;
+  user.offenses = (user.offenses || 0) + 1;
+  user.mutedUntil = user.offenses >= 3 ? Date.now() + 3600000 : user.mutedUntil;
+  audit("offense", user.id + " #" + user.offenses);
+  save();
+  return true;
+}
 app.post("/api/contacts/add", auth, (req, res) => {
   const target = db.users[String(req.body?.username || "")];
   if (!target) return res.status(404).json({ error: "not_found" });
@@ -532,6 +595,7 @@ function haversineKm(a, b) {
 app.post("/api/location", auth, (req, res) => {
   const lat = Number(req.body?.lat), lng = Number(req.body?.lng);
   if (!Number.isFinite(lat) || !Number.isFinite(lng) || lat < 18 || lat > 37.5 || lng < -9 || lng > 12) return res.status(400).json({ error: "invalid_location" });
+  if (!privacyOf(req.user).locationShare) return res.json({ ok: true, skipped: true });
   req.user.lastLocation = { lat, lng, at: Date.now() }; save();
   res.json({ ok: true });
 });
@@ -540,7 +604,7 @@ app.get("/api/moments", auth, (req, res) => {
   const cat = MOMENT_CATEGORIES.includes(req.query.category) ? req.query.category : null;
   const viewerLoc = req.user.lastLocation || req.user.business?.location || null;
   // Offers always start from the viewer's own area, then gradually farther away.
-  const ranked = db.moments.filter(m => visible.has(m.from) && (!cat || (m.category || "entertainment") === cat)).map(m => {
+  const ranked = db.moments.filter(m => visible.has(m.from) && (m.status !== "pending" || m.from === req.user.id) && (!cat || (m.category || "entertainment") === cat)).map(m => {
     const author = db.users[m.from];
     const trustStars = author ? trustView(author).stars : 1;
     const ageHours = Math.max(0, (Date.now() - m.at) / 3600000);
@@ -561,8 +625,11 @@ app.get("/api/moments", auth, (req, res) => {
 app.post("/api/moments", express.json({ limit: "3mb" }), auth, (req, res) => {
   const text = String(req.body?.text || "").slice(0, 500);
   if (!text) return res.status(400).json({ error: "empty" });
+  if (req.user.mutedUntil && req.user.mutedUntil > Date.now()) return res.status(403).json({ error: "muted", note: "أنت مقيّد مؤقتًا بسبب ألفاظ مسيئة" });
+  if (offenseCheck(req.user, text)) return res.status(400).json({ error: "offensive_language", note: "الألفاظ المسيئة محظورة في OussChat" });
   const category = MOMENT_CATEGORIES.includes(req.body?.category) ? req.body.category : "entertainment";
-  const m = { id: crypto.randomBytes(6).toString("hex"), from: req.user.id, text, category, likes: [], at: Date.now() };
+  // Advertising pages/posts are forbidden without approval of the app admin or a moderator
+  const m = { id: crypto.randomBytes(6).toString("hex"), from: req.user.id, text, category, likes: [], at: Date.now(), status: category === "commercial" ? "pending" : "approved" };
   if (category === "commercial") {
     // Strict commercial rules: verified seller identity + product photo + clear map point in Algeria
     if (req.user.verif?.id !== "approved") return res.status(403).json({ error: "seller_id_required", note: "النشر التجاري يتطلب توثيق الهوية" });
@@ -586,6 +653,35 @@ app.post("/api/moments/:id/like", auth, (req, res) => {
   if (!m) return res.status(404).json({ error: "not_found" });
   if (!m.likes.includes(req.user.id)) m.likes.push(req.user.id);
   save(); res.json({ ok: true, likes: m.likes.length });
+});
+
+// --- Moderation: ad posts need admin/moderator approval ---
+function modOnly(req, res, next) {
+  const given = String(req.headers["x-admin-key"] || "");
+  const expected = process.env.ADMIN_KEY || "";
+  const isAdmin = expected && given.length === expected.length && crypto.timingSafeEqual(Buffer.from(given), Buffer.from(expected));
+  if (isAdmin) return next();
+  const u = verifyToken(String(req.headers.authorization || "").replace("Bearer ", ""));
+  if (u?.role === "moderator") { req.user = u; return next(); }
+  return res.status(403).json({ error: "moderator_only" });
+}
+app.post("/api/admin/moderators", adminOnly, (req, res) => {
+  const u = db.users[String(req.body?.username || "")];
+  if (!u) return res.status(404).json({ error: "not_found" });
+  u.role = req.body?.revoke ? undefined : "moderator";
+  audit("moderator_" + (u.role ? "appoint" : "revoke"), u.id); save();
+  res.json({ ok: true, username: u.username, role: u.role || null });
+});
+app.get("/api/mod/pending", modOnly, (req, res) => {
+  res.json({ pending: db.moments.filter(m => m.status === "pending").map(m => ({ ...m, user: db.users[m.from] ? publicUser(db.users[m.from]) : { name: m.from } })) });
+});
+app.post("/api/mod/decide", modOnly, (req, res) => {
+  const m = db.moments.find(x => x.id === String(req.body?.id || "") && x.status === "pending");
+  if (!m) return res.status(404).json({ error: "not_found" });
+  m.status = req.body?.approve ? "approved" : "rejected";
+  if (m.status === "rejected") db.moments = db.moments.filter(x => x.id !== m.id);
+  audit("ad_" + m.status, m.from); save();
+  res.json({ ok: true, status: m.status });
 });
 
 // --- Reports: a confirmed (valid) report lowers the reported user's rating ---
@@ -617,11 +713,45 @@ app.post("/api/admin/reports/decide", adminOnly, (req, res) => {
   const r = db.reports.find(x => x.id === String(req.body?.id || "") && x.status === "pending");
   if (!r) return res.status(404).json({ error: "not_found" });
   r.status = req.body?.confirm ? "confirmed" : "rejected";
-  if (r.status === "confirmed" && r.targetType === "post") {
-    db.moments = db.moments.filter(m => m.id !== r.targetId); // confirmed report removes the post
+  let punishment = null;
+  if (r.status === "confirmed") {
+    if (r.targetType === "post") db.moments = db.moments.filter(m => m.id !== r.targetId); // confirmed report removes the post
+    // Accumulated confirmed reports trigger bans: 3 strikes → 7-day suspension, 5 → permanent ban
+    const strikes = db.reports.filter(x => x.status === "confirmed" && x.reportedUser === r.reportedUser).length;
+    const u = db.users[r.reportedUser];
+    if (u && strikes >= 5) { u.banned = true; punishment = "permanent_ban"; audit("ban_permanent", u.id); }
+    else if (u && strikes >= 3) { u.bannedUntil = Date.now() + 7 * 86400000; punishment = "suspended_7d"; audit("ban_7d", u.id); }
   }
   audit("report_" + r.status, r.reportedUser); save();
-  res.json({ ok: true, status: r.status });
+  res.json({ ok: true, status: r.status, punishment });
+});
+// Ban appeals: a ban is lifted only under conditions set by the admin (to be defined later); until then each appeal is reviewed case-by-case
+db.appeals = db.appeals || [];
+app.post("/api/appeal", rateLimit(60000, 3), (req, res) => {
+  const { username, password, text } = req.body || {};
+  const u = db.users[String(username || "")];
+  if (!u || !crypto.timingSafeEqual(Buffer.from(hash(password || "", u.salt)), Buffer.from(u.pwHash))) return res.status(401).json({ error: "bad_credentials" });
+  if (!banState(u)) return res.status(400).json({ error: "not_banned" });
+  if (db.appeals.some(a => a.username === u.username && a.status === "pending")) return res.status(409).json({ error: "appeal_pending" });
+  const a = { id: crypto.randomBytes(6).toString("hex"), username: u.username, text: String(text || "").slice(0, 500), status: "pending", at: Date.now() };
+  db.appeals.push(a); audit("appeal_filed", u.id); save();
+  res.json({ ok: true, note: "استُلم طعنك — يُراجَع وفق شروط رفع الحظر" });
+});
+app.get("/api/admin/appeals", adminOnly, (req, res) => res.json({ appeals: db.appeals.filter(a => a.status === "pending") }));
+app.post("/api/admin/appeals/decide", adminOnly, (req, res) => {
+  const a = db.appeals.find(x => x.id === String(req.body?.id || "") && x.status === "pending");
+  if (!a) return res.status(404).json({ error: "not_found" });
+  a.status = req.body?.approve ? "approved" : "rejected";
+  a.conditions = String(req.body?.conditions || "").slice(0, 300); // unban conditions recorded by admin
+  if (a.status === "approved") { const u = db.users[a.username]; if (u) { u.banned = false; u.bannedUntil = 0; } }
+  audit("appeal_" + a.status, a.username); save();
+  res.json({ ok: true, status: a.status });
+});
+app.post("/api/admin/unban", adminOnly, (req, res) => {
+  const u = db.users[String(req.body?.username || "")];
+  if (!u) return res.status(404).json({ error: "not_found" });
+  u.banned = false; u.bannedUntil = 0; audit("unban", u.id); save();
+  res.json({ ok: true });
 });
 
 // Ad interaction tracking: unique viewers + order clicks on commercial posts feed the rating
@@ -758,6 +888,8 @@ io.on("connection", (socket) => {
     socket.msgTimes.push(now);
     const clean = String(text || "").slice(0, 2000);
     if (!clean) return;
+    if (socket.user.mutedUntil && socket.user.mutedUntil > Date.now()) { socket.emit("blocked", { error: "muted", note: "أنت مقيّد مؤقتًا بسبب ألفاظ مسيئة" }); return; }
+    if (offenseCheck(socket.user, clean)) { socket.emit("blocked", { error: "offensive_language", note: "الألفاظ المسيئة محظورة في OussChat" }); return; }
     const msg = { id: crypto.randomBytes(6).toString("hex"), group: g.id, from: socket.user.id, text: clean, at: Date.now() };
     db.groupMessages.push(msg); save();
     io.to("g:" + g.id).emit("groupMessage", msg);
@@ -772,6 +904,9 @@ io.on("connection", (socket) => {
     socket.msgTimes.push(now);
     const target = db.users[String(to || "")];
     if (!target) return;
+    if (socket.user.mutedUntil && socket.user.mutedUntil > Date.now()) { socket.emit("blocked", { error: "muted", note: "أنت مقيّد مؤقتًا بسبب ألفاظ مسيئة" }); return; }
+    if (privacyOf(target).messagesFrom === "contacts" && !target.contacts.includes(socket.user.id) && !socket.user.contacts.includes(target.id)) { socket.emit("blocked", { error: "contacts_only", note: "هذا المستخدم يقبل الرسائل من جهات اتصاله فقط" }); return; }
+    if (text && offenseCheck(socket.user, text)) { socket.emit("blocked", { error: "offensive_language", note: "الألفاظ المسيئة محظورة في OussChat" }); return; }
     const k = ["text", "image", "voice"].includes(kind) ? kind : "text";
     const clean = String(text || "").slice(0, 2000);
     let mediaFile = null;
@@ -793,7 +928,7 @@ io.on("connection", (socket) => {
   socket.on("read", ({ peer }) => {
     let changed = false;
     for (const m of db.messages) if (m.from === peer && m.to === socket.user.id && !m.read) { m.read = true; changed = true; }
-    if (changed) { save(); io.to("u:" + String(peer || "")).emit("read", { by: socket.user.id }); }
+    if (changed) { save(); if (privacyOf(socket.user).readReceipts) io.to("u:" + String(peer || "")).emit("read", { by: socket.user.id }); }
   });
   socket.on("edit", ({ id, text }) => {
     const m = db.messages.find(x => x.id === id && x.from === socket.user.id);
@@ -810,13 +945,40 @@ io.on("connection", (socket) => {
   socket.on("typing", ({ to }) => io.to("u:" + String(to || "")).emit("typing", { from: socket.user.id }));
 });
 
+// Media requires a valid session (no public hotlinking of user content)
 app.get("/api/media/:file", (req, res) => {
+  const token = String(req.headers.authorization || "").replace("Bearer ", "") || String(req.query.t || "");
+  if (!verifyToken(token)) return res.status(401).send("unauthorized");
   const f = path.basename(String(req.params.file || ""));
   const p = path.join(DATA_DIR, "media", f);
   if (!fs.existsSync(p)) return res.status(404).send("not_found");
+  res.setHeader("Cache-Control", "private, max-age=3600");
   res.sendFile(p);
 });
-app.get("/api/presence", auth, (req, res) => res.json({ online: [...online] }));
+
+// Brand protection: OussChat identity, official badge, security contact
+app.get("/.well-known/security.txt", (req, res) => {
+  res.type("text/plain").send("Contact: mailto:security@ousschat.app\nPreferred-Languages: ar, en\nPolicy: OussChat brand and accounts are protected; report impersonation via in-app reports.\n");
+});
+app.get("/api/brand", (req, res) => res.json({ brand: "OussChat", trademark: "OussChat™ — علامة محمية، انتحالها ممنوع", official: true }));
+app.post("/api/admin/official", adminOnly, (req, res) => {
+  const u = db.users[String(req.body?.username || "")];
+  if (!u) return res.status(404).json({ error: "not_found" });
+  u.official = !req.body?.revoke;
+  audit("official_" + (u.official ? "grant" : "revoke"), u.id); save();
+  res.json({ ok: true, username: u.username, official: u.official });
+});
+app.get("/api/presence", auth, (req, res) => {
+  const visible = [...online].filter(id => {
+    const u = db.users[id]; if (!u) return false;
+    const p = privacyOf(u);
+    if (id === req.user.id) return true;
+    if (p.online === "private") return false;
+    if (p.online === "contacts") return req.user.contacts.includes(id) || u.contacts.includes(req.user.id);
+    return true;
+  });
+  res.json({ online: visible });
+});
 
 // --- Precise 5-star ratings per person (Bayesian weighted average, anti-manipulation) ---
 db.ratings = db.ratings || [];
@@ -913,6 +1075,7 @@ function computeTrust(u) {
   score += Math.min(goodReports * 5, 25);
   const falseReports = (db.reports || []).filter(r => r.status === "rejected" && r.from === u.id).length;
   score -= Math.min(falseReports * 10, 50);
+  score -= Math.min((u.offenses || 0) * 20, 100); // offensive language offenses
   return Math.max(0, Math.min(1000, Math.round(score)));
 }
 function trustView(u) {
