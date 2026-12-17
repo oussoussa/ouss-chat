@@ -524,20 +524,39 @@ app.get("/api/messages/:peer", auth, (req, res) => {
 });
 
 const MOMENT_CATEGORIES = ["commercial", "entertainment", "news"];
+function haversineKm(a, b) {
+  const R = 6371, dLat = (b.lat - a.lat) * Math.PI / 180, dLng = (b.lng - a.lng) * Math.PI / 180;
+  const s = Math.sin(dLat / 2) ** 2 + Math.cos(a.lat * Math.PI / 180) * Math.cos(b.lat * Math.PI / 180) * Math.sin(dLng / 2) ** 2;
+  return Math.round(2 * R * Math.asin(Math.sqrt(s)) * 10) / 10;
+}
+app.post("/api/location", auth, (req, res) => {
+  const lat = Number(req.body?.lat), lng = Number(req.body?.lng);
+  if (!Number.isFinite(lat) || !Number.isFinite(lng) || lat < 18 || lat > 37.5 || lng < -9 || lng > 12) return res.status(400).json({ error: "invalid_location" });
+  req.user.lastLocation = { lat, lng, at: Date.now() }; save();
+  res.json({ ok: true });
+});
 app.get("/api/moments", auth, (req, res) => {
   const visible = new Set([req.user.id, ...req.user.contacts]);
   const cat = MOMENT_CATEGORIES.includes(req.query.category) ? req.query.category : null;
-  // The rating system ranks the feed: author trust stars dominate, then engagement, then freshness.
+  const viewerLoc = req.user.lastLocation || req.user.business?.location || null;
+  // Offers always start from the viewer's own area, then gradually farther away.
   const ranked = db.moments.filter(m => visible.has(m.from) && (!cat || (m.category || "entertainment") === cat)).map(m => {
     const author = db.users[m.from];
     const trustStars = author ? trustView(author).stars : 1;
     const ageHours = Math.max(0, (Date.now() - m.at) / 3600000);
-    const freshness = Math.max(0, 20 - ageHours); // decays over ~20h
+    const freshness = Math.max(0, 20 - ageHours);
     let rank = trustStars * 20 + (m.likes?.length || 0) * 3 + freshness;
-    if (author?.business?.status === "approved") rank += 15; // RC-verified business visibility boost
-    return { m, rank, trustStars };
-  }).sort((a, b) => b.rank - a.rank).slice(0, 50);
-  res.json({ moments: ranked.map(({ m, trustStars }, i) => ({ ...m, featured: i < 3 && trustStars >= 3.5, authorStars: trustStars, user: db.users[m.from] ? publicUser(db.users[m.from]) : { name: m.from } })) });
+    if (author?.business?.status === "approved") rank += 15;
+    const distanceKm = viewerLoc && m.location ? haversineKm(viewerLoc, m.location) : null;
+    return { m, rank, trustStars, distanceKm };
+  });
+  if (cat === "commercial" && viewerLoc) {
+    // Nearest offers first; rating breaks ties within the same area band
+    ranked.sort((a, b) => (a.distanceKm ?? 1e9) - (b.distanceKm ?? 1e9) || b.rank - a.rank);
+  } else {
+    ranked.sort((a, b) => b.rank - a.rank);
+  }
+  res.json({ moments: ranked.slice(0, 50).map(({ m, trustStars, distanceKm }, i) => ({ ...m, distanceKm, featured: i < 3 && trustStars >= 3.5, authorStars: trustStars, user: db.users[m.from] ? publicUser(db.users[m.from]) : { name: m.from } })) });
 });
 app.post("/api/moments", express.json({ limit: "3mb" }), auth, (req, res) => {
   const text = String(req.body?.text || "").slice(0, 500);
@@ -567,6 +586,17 @@ app.post("/api/moments/:id/like", auth, (req, res) => {
   if (!m) return res.status(404).json({ error: "not_found" });
   if (!m.likes.includes(req.user.id)) m.likes.push(req.user.id);
   save(); res.json({ ok: true, likes: m.likes.length });
+});
+
+// Ad interaction tracking: unique viewers + order clicks on commercial posts feed the rating
+app.post("/api/ads/track", auth, rateLimit(60000, 60), (req, res) => {
+  const m = db.moments.find(x => x.id === String(req.body?.postId || "") && x.category === "commercial");
+  if (!m) return res.status(404).json({ error: "not_found" });
+  if (m.from === req.user.id) return res.json({ ok: true, self: true });
+  m.adViewers = m.adViewers || [];
+  if (!m.adViewers.includes(req.user.id)) m.adViewers.push(req.user.id);
+  if (req.body?.click) m.adClicks = (m.adClicks || 0) + 1;
+  save(); res.json({ ok: true });
 });
 
 // View-once media: recipient opens once, server destroys the file
@@ -821,6 +851,25 @@ function computeTrust(u) {
   score += Math.min(ageDays * 2, 50);
   // RC-verified commercial accounts earn a trust bonus: better rating, better visibility
   if (u.business?.status === "approved") score += u.business.type === "shop" ? 100 : 60;
+  // The rating depends on ALL services and interactions:
+  const deliveredAsSeller = (db.orders || []).filter(o => o.seller === u.id && o.status === "delivered").length;
+  score += Math.min(deliveredAsSeller * 15, 150); // commercial sales completed
+  const boughtOk = (db.orders || []).filter(o => o.buyer === u.id && o.status === "delivered").length;
+  score += Math.min(boughtOk * 5, 50); // reliable buyer
+  const myPosts = db.moments.filter(m => m.from === u.id);
+  const commercialLikes = myPosts.filter(m => m.category === "commercial").reduce((n, m) => n + (m.likes?.length || 0), 0);
+  score += Math.min(commercialLikes, 50); // commercial post engagement
+  const funLikes = myPosts.filter(m => m.category !== "commercial").reduce((n, m) => n + (m.likes?.length || 0), 0);
+  score += Math.min(funLikes, 50); // entertainment/news engagement
+  score += Math.min(myPosts.length * 2, 40); // publishing activity
+  const adViewers = new Set(myPosts.flatMap(m => m.adViewers || [])).size;
+  score += Math.min(adViewers, 50); // unique ad viewers reached
+  const adClicks = myPosts.reduce((n, m) => n + (m.adClicks || 0), 0);
+  score += Math.min(adClicks * 2, 50); // ad interest (order clicks)
+  const groupMsgs = (db.groupMessages || []).filter(m => m.from === u.id).length;
+  score += Math.min(groupMsgs, 30); // group participation
+  if ((db.groups || []).some(g => g.members.includes(u.id))) score += 10;
+  score += Math.min((u.contacts?.length || 0), 20); // network breadth
   return Math.max(0, Math.min(1000, Math.round(score)));
 }
 function trustView(u) {
