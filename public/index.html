@@ -206,7 +206,7 @@ body.blurred main{filter:blur(18px)}
     <div class="card" id="meCard"></div>
     <div class="card" id="refCard"><h3>🎁 الإحالة والشعبية</h3>
       <p class="muted">ادعُ أصدقاءك: كل صديق يوثّق هويته يرفع شعبيتك وتقييمك، وأول عملية شراء له ترفعه أكثر.</p>
-      <input id="refLink" readonly><button onclick="copyRef()">نسخ رابط الدعوة</button>
+      <input id="refLink" readonly><button onclick="copyRef()">نسخ رابط الدعوة</button><button class="ghost" onclick="shareRef()">↗️ مشاركة الدعوة</button>
       <button class="ghost" onclick="loadReferrals()">إحصاءات إحالاتي</button>
       <div id="refStats"></div>
     </div>
@@ -548,7 +548,7 @@ async function openBubbleChat(id){
   bubbleHeads.delete(id); renderBubbles();
   openChat(id, id);
 }
-function openAccountHub(){ const b=document.querySelector('button[data-v="meView"]'); showView("meView", b); window.scrollTo({top:0,behavior:"smooth"}); }
+function openAccountHub(){ const b=document.querySelector('button[data-v="meView"]'); showView("meView", b); window.scrollTo({top:0,behavior:"smooth"}); loadReferrals().catch(()=>{}); }
 function hubGo(id){ if(id==="walletCard") showWallet(true); const el=document.getElementById(id); if(el) el.scrollIntoView({behavior:"smooth",block:"start"}); }
 function renderHub(){ if(!me) return; const btn=document.getElementById("myAvatarBtn"); btn.style.display="block"; btn.innerHTML = me.avatarPhoto?`<img src="${me.avatarPhoto}" style="width:100%;height:100%;object-fit:cover;border-radius:50%">`:esc((me.name||"🙂")[0]); document.getElementById("hubAvatar").innerHTML = me.avatarPhoto?`<img src="${me.avatarPhoto}" style="width:100%;height:100%;object-fit:cover">`:esc((me.name||"🙂")[0]); document.getElementById("hubName").innerHTML = esc(me.name||"")+(me.official?" 🏅":""); document.getElementById("hubMeta").textContent = "@"+me.username+" · 🆔 "+(me.accountId||"")+(me.email?" · 📧 "+me.email:""); document.getElementById("barAvatar").innerHTML = me.avatarPhoto?`<img src="${me.avatarPhoto}" style="width:100%;height:100%;object-fit:cover;border-radius:50%">`:esc((me.name||"🙂")[0]); document.getElementById("barName").innerHTML = esc(me.name||"")+(me.official?" 🏅":""); document.getElementById("barMeta").textContent = "🆔 "+(me.accountId||"")+" · اضغط لفتح حسابك"; }
 async function enter(){
@@ -1014,7 +1014,21 @@ async function loadReferrals(){
   document.getElementById("refStats").innerHTML = `<div class="muted">دعوت ${r.invited} · وثّقوا هويتهم ${r.verified} · نشطون ${r.active} · نقاط الشعبية <b>${r.popularity}</b></div>` +
     (r.list||[]).map(x=>`<div class="row"><div style="flex:1">@${esc(x.user)}</div><span class="muted">${x.idApproved?"✅ موثّق":"⏳"} ${x.firstTx?"· 🛒 نشط":""}</span></div>`).join("");
 }
-function copyRef(){ const el = document.getElementById("refLink"); el.select(); navigator.clipboard?.writeText(el.value); toast("نُسخ رابط الدعوة 🎁"); }
+async function copyRef(){
+  const el = document.getElementById("refLink");
+  if (!el.value) { await loadReferrals().catch(()=>{}); }
+  if (!el.value) return toast("تعذّر جلب رابط الإحالة — حدّث الصفحة");
+  let copied = false;
+  try { await navigator.clipboard.writeText(el.value); copied = true; } catch {}
+  if (!copied) { el.select(); el.setSelectionRange(0, 99999); try { copied = document.execCommand("copy"); } catch {} }
+  toast(copied ? "نُسخ رابط الدعوة 🎁" : "انسخ الرابط يدويًا من الحقل");
+}
+async function shareRef(){
+  const el = document.getElementById("refLink");
+  if (!el.value) await loadReferrals().catch(()=>{});
+  if (navigator.share) { try { await navigator.share({ title: "OussChat", text: "انضم إليّ على OussChat 🎁", url: el.value }); } catch {} }
+  else copyRef();
+}
 async function courierApply(){
   const f = document.getElementById("vehPhoto").files[0];
   const photo = f ? await new Promise(res => { const r = new FileReader(); r.onload = () => res(r.result); r.readAsDataURL(f); }) : "";
