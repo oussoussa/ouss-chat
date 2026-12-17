@@ -344,17 +344,25 @@ app.post("/api/admin/wallet/decide", adminOnly, (req, res) => {
 db.orders = db.orders || [];
 app.post("/api/orders", auth, rateLimit(60000, 10), (req, res) => {
   if (!checkPin(req, res)) return;
-  const post = db.moments.find(m => m.id === String(req.body?.postId || "") && m.category === "commercial" && m.status !== "pending");
+  let post = db.moments.find(m => m.id === String(req.body?.postId || "") && m.category === "commercial" && m.status !== "pending");
+  // Catalog order: seller + productCode → price from inventory (current market price)
+  if (!post && req.body?.seller && req.body?.productCode) {
+    const seller = db.users[String(req.body.seller)];
+    const prod = seller && db.inventory?.[seller.username]?.[String(req.body.productCode)];
+    if (!seller || !prod) return res.status(404).json({ error: "product_not_found" });
+    if (prod.stock <= 0) return res.status(400).json({ error: "out_of_stock" });
+    post = { id: null, from: seller.id, location: seller.business?.location || null, productCode: prod.code, catalogPrice: prod.price };
+  }
   if (!post) return res.status(404).json({ error: "post_not_found" });
   if (post.from === req.user.id) return res.status(400).json({ error: "own_post" });
-  const amount = Number(req.body?.amount);
+  const amount = post.catalogPrice ? post.catalogPrice : Number(req.body?.amount);
   if (!amount || amount < 100) return res.status(400).json({ error: "invalid_amount" });
   const lat = Number(req.body?.lat), lng = Number(req.body?.lng);
   if (!Number.isFinite(lat) || !Number.isFinite(lng) || lat < 18 || lat > 37.5 || lng < -9 || lng > 12) return res.status(400).json({ error: "delivery_point_required" });
   const w = walletOf(req.user);
   if (w.balance < amount) return res.status(400).json({ error: "insufficient_balance" });
   w.balance -= amount; // escrow hold until both parties confirm
-  const order = { id: crypto.randomBytes(6).toString("hex"), postId: post.id, buyer: req.user.id, seller: post.from, amount,
+  const order = { id: crypto.randomBytes(6).toString("hex"), postId: post.id, productCode: post.productCode || null, buyer: req.user.id, seller: post.from, amount,
     productLocation: post.location, deliveryLocation: { lat: Math.round(lat * 1e6) / 1e6, lng: Math.round(lng * 1e6) / 1e6, label: String(req.body?.placeLabel || "").slice(0, 80) },
     status: "pending_seller", sellerConfirmed: false, buyerConfirmed: false, at: Date.now() };
   db.orders.push(order);
@@ -376,6 +384,14 @@ app.post("/api/orders/:id/confirm-buyer", auth, (req, res) => {
   o.buyerConfirmed = true; o.status = "delivered";
   walletOf(db.users[o.seller]).balance += o.amount; // release escrow only after both confirmations
   addLedger(db.users[o.seller], "sale_received", o.amount, "طلب " + o.id);
+  // Storekeeper: auto-record the sale in the seller's inventory by product code
+  const post = db.moments.find(m => m.id === o.postId);
+  const seller = db.users[o.seller];
+  const code = o.productCode || post?.productCode;
+  if (code && seller) {
+    const inv = invOf(seller); const p = inv[code];
+    if (p && p.stock > 0) { p.stock -= 1; p.sold += 1; recordMove(seller, code, "sold", 1, "طلب " + o.id); }
+  }
   save(); res.json({ ok: true, order: o });
 });
 app.post("/api/orders/:id/cancel", auth, (req, res) => {
@@ -620,7 +636,10 @@ app.get("/api/moments", auth, (req, res) => {
   } else {
     ranked.sort((a, b) => b.rank - a.rank);
   }
-  res.json({ moments: ranked.slice(0, 50).map(({ m, trustStars, distanceKm }, i) => ({ ...m, distanceKm, featured: i < 3 && trustStars >= 3.5, authorStars: trustStars, user: db.users[m.from] ? publicUser(db.users[m.from]) : { name: m.from } })) });
+  res.json({ moments: ranked.slice(0, 50).map(({ m, trustStars, distanceKm }, i) => {
+    const sellerInv = m.productCode ? (db.inventory?.[m.from]?.[m.productCode]) : null;
+    return { ...m, distanceKm, featured: i < 3 && trustStars >= 3.5, authorStars: trustStars, currentPrice: sellerInv ? sellerInv.price : null, stock: sellerInv ? sellerInv.stock : null, user: db.users[m.from] ? publicUser(db.users[m.from]) : { name: m.from } };
+  }) });
 });
 app.post("/api/moments", express.json({ limit: "3mb" }), auth, (req, res) => {
   const text = String(req.body?.text || "").slice(0, 500);
@@ -629,7 +648,7 @@ app.post("/api/moments", express.json({ limit: "3mb" }), auth, (req, res) => {
   if (offenseCheck(req.user, text)) return res.status(400).json({ error: "offensive_language", note: "الألفاظ المسيئة محظورة في OussChat" });
   const category = MOMENT_CATEGORIES.includes(req.body?.category) ? req.body.category : "entertainment";
   // Advertising pages/posts are forbidden without approval of the app admin or a moderator
-  const m = { id: crypto.randomBytes(6).toString("hex"), from: req.user.id, text, category, likes: [], at: Date.now(), status: category === "commercial" ? "pending" : "approved" };
+  const m = { id: crypto.randomBytes(6).toString("hex"), from: req.user.id, text, category, likes: [], at: Date.now(), status: category === "commercial" ? "pending" : "approved", productCode: String(req.body?.productCode || "").trim().slice(0, 40) || null };
   if (category === "commercial") {
     // Strict commercial rules: verified seller identity + product photo + clear map point in Algeria
     if (req.user.verif?.id !== "approved") return res.status(403).json({ error: "seller_id_required", note: "النشر التجاري يتطلب توثيق الهوية" });
@@ -662,6 +681,134 @@ app.post("/api/moments/:id/like", auth, (req, res) => {
   if (m.likes.includes(req.user.id)) m.likes = m.likes.filter(id => id !== req.user.id);
   else { m.likes.push(req.user.id); m.dislikes = (m.dislikes || []).filter(id => id !== req.user.id); }
   save(); res.json({ ok: true, likes: m.likes.length, dislikes: (m.dislikes || []).length });
+});
+
+// --- Inventory (أمين المخزن): per commercial account — incoming / outgoing / sold by product code ---
+db.inventory = db.inventory || {}; // username -> { code: {code,name,price,stock,in,out,sold} }
+db.movements = db.movements || [];
+function invOf(u) { db.inventory[u.username] = db.inventory[u.username] || {}; return db.inventory[u.username]; }
+function recordMove(u, code, type, qty, note) {
+  db.movements.push({ id: crypto.randomBytes(6).toString("hex"), user: u.username, code, type, qty, note: String(note || "").slice(0, 80), at: Date.now() });
+}
+app.post("/api/inventory/add", auth, (req, res) => {
+  if (!req.user.business || req.user.business.status !== "approved") return res.status(403).json({ error: "business_required", note: "المخزن للحسابات التجارية فقط" });
+  const code = String(req.body?.code || "").trim().slice(0, 40);
+  const name = String(req.body?.name || "").trim().slice(0, 80);
+  const price = Math.round(Number(req.body?.price) || 0);
+  const qty = Math.floor(Number(req.body?.qty) || 0);
+  if (!code || !name || price < 0 || qty <= 0) return res.status(400).json({ error: "invalid_product" });
+  if (hasOffense(name)) return res.status(400).json({ error: "offensive_language" });
+  const inv = invOf(req.user);
+  const p = inv[code] || { code, name, price, stock: 0, in: 0, out: 0, sold: 0 };
+  p.name = name; if (price) p.price = price;
+  const cost = Math.round(Number(req.body?.cost) || 0);
+  if (cost > 0) p.cost = cost;
+  p.category = String(req.body?.category || p.category || "عام").slice(0, 30);
+  const img = String(req.body?.image || "").match(/^data:image\/(jpeg|png|webp);base64,([A-Za-z0-9+/=]+)$/);
+  if (img) {
+    const buf = Buffer.from(img[2], "base64");
+    if (buf.length <= 2 * 1024 * 1024) {
+      const dir = path.join(DATA_DIR, "media"); fs.mkdirSync(dir, { recursive: true });
+      const file = "prod-" + crypto.randomBytes(8).toString("hex") + "." + img[1].replace("jpeg", "jpg");
+      fs.writeFileSync(path.join(dir, file), buf); p.image = file;
+    }
+  }
+  p.stock += qty; p.in += qty; inv[code] = p;
+  recordMove(req.user, code, "in", qty, "إدخال مخزون");
+  save(); res.json({ ok: true, product: p });
+});
+app.post("/api/inventory/sell", auth, (req, res) => {
+  const code = String(req.body?.code || "").trim();
+  const qty = Math.floor(Number(req.body?.qty) || 0);
+  const inv = invOf(req.user); const p = inv[code];
+  if (!p) return res.status(404).json({ error: "product_not_found", note: "رمز السلعة غير موجود في مخزنك" });
+  if (qty <= 0) return res.status(400).json({ error: "invalid_qty" });
+  if (qty > p.stock) return res.status(400).json({ error: "insufficient_stock", stock: p.stock });
+  p.stock -= qty; p.sold += qty;
+  recordMove(req.user, code, "sold", qty, String(req.body?.note || "بيع"));
+  save(); res.json({ ok: true, product: p, revenue: qty * p.price });
+});
+app.post("/api/inventory/out", auth, (req, res) => {
+  const code = String(req.body?.code || "").trim();
+  const qty = Math.floor(Number(req.body?.qty) || 0);
+  const inv = invOf(req.user); const p = inv[code];
+  if (!p) return res.status(404).json({ error: "product_not_found" });
+  if (qty <= 0 || qty > p.stock) return res.status(400).json({ error: "insufficient_stock", stock: p.stock });
+  p.stock -= qty; p.out += qty;
+  recordMove(req.user, code, "out", qty, String(req.body?.note || "صادر"));
+  save(); res.json({ ok: true, product: p });
+});
+app.post("/api/inventory/price", auth, (req, res) => {
+  const code = String(req.body?.code || "").trim();
+  const price = Math.round(Number(req.body?.price) || 0);
+  const inv = invOf(req.user); const p = inv[code];
+  if (!p) return res.status(404).json({ error: "product_not_found" });
+  if (price <= 0) return res.status(400).json({ error: "invalid_price" });
+  p.priceHistory = p.priceHistory || [];
+  p.priceHistory.push({ from: p.price, to: price, at: Date.now() });
+  p.price = price;
+  recordMove(req.user, code, "price", price, "تعديل سعر حسب السوق");
+  save(); res.json({ ok: true, product: p });
+});
+app.get("/api/catalog/:username", auth, (req, res) => {
+  const seller = db.users[req.params.username];
+  if (!seller?.business || seller.business.status !== "approved") return res.status(404).json({ error: "no_catalog" });
+  const q = String(req.query.q || "").toLowerCase();
+  const cat = String(req.query.category || "");
+  let items = Object.values(db.inventory?.[seller.username] || {}).filter(p => p.stock > 0)
+    .filter(p => (!q || p.name.toLowerCase().includes(q) || p.code.includes(q)) && (!cat || (p.category || "عام") === cat))
+    .map(p => ({ code: p.code, name: p.name, price: p.price, stock: p.stock, image: p.image || null, sold: p.sold, category: p.category || "عام" }));
+  const sort = String(req.query.sort || "popular");
+  if (sort === "price-asc") items.sort((a, b) => a.price - b.price);
+  else if (sort === "price-desc") items.sort((a, b) => b.price - a.price);
+  else items.sort((a, b) => b.sold - a.sold);
+  const categories = [...new Set(Object.values(db.inventory?.[seller.username] || {}).map(p => p.category || "عام"))];
+  res.json({ seller: publicUser(seller, req.user), business: { name: seller.business.name, type: seller.business.type || "shop", wilaya: seller.business.wilaya, location: seller.business.location || null }, items, categories });
+});
+app.get("/api/shop/:username", auth, (req, res) => {
+  const seller = db.users[req.params.username];
+  if (!seller?.business || seller.business.status !== "approved") return res.status(404).json({ error: "no_shop" });
+  const delivered = db.orders.filter(o => o.seller === seller.id && o.status === "delivered").length;
+  const trust = computeTrust(seller);
+  const trustedShop = seller.business.type === "shop" && trust.stars >= 4 && delivered >= 3;
+  const items = Object.values(db.inventory?.[seller.username] || {}).filter(p => p.stock > 0)
+    .map(p => ({ code: p.code, name: p.name, price: p.price, stock: p.stock, image: p.image || null, sold: p.sold, category: p.category || "عام" }))
+    .sort((a, b) => b.sold - a.sold);
+  const posts = db.moments.filter(m => m.from === seller.id && m.category === "commercial" && m.status !== "pending").slice(-10).reverse()
+    .map(m => ({ id: m.id, text: m.text, image: m.image || null, likes: m.likes.length, at: m.at }));
+  const reviews = (db.ratings || []).filter(r => r.to === seller.id).slice(-10).reverse()
+    .map(r => ({ from: r.from, stars: r.stars, at: r.at }));
+  res.json({ seller: publicUser(seller, req.user), trustedShop,
+    business: { name: seller.business.name, type: seller.business.type || "shop", activity: seller.business.activity, wilaya: seller.business.wilaya, bio: seller.business.bio || "", skills: seller.business.skills || [], rate: seller.business.rate || "", location: seller.business.location || null, since: seller.business.since || null },
+    stats: { delivered, products: items.length, trustStars: trust.stars, tier: trust.tier, rating: ratingSummary(seller.id) },
+    items, posts, reviews });
+});
+app.get("/api/inventory/report", auth, (req, res) => {
+  // Storekeeper accounting: sales + profit per period, top products, low-stock alerts
+  const inv = invOf(req.user);
+  const moves = db.movements.filter(m => m.user === req.user.username && m.type === "sold");
+  const now = Date.now();
+  const periods = { today: now - 86400000, week: now - 7 * 86400000, month: now - 30 * 86400000 };
+  const report = {};
+  for (const [name, since] of Object.entries(periods)) {
+    const ms = moves.filter(m => m.at >= since);
+    let revenue = 0, profit = 0, units = 0;
+    for (const m of ms) {
+      const p = inv[m.code]; if (!p) continue;
+      revenue += m.qty * p.price; profit += m.qty * (p.price - (p.cost || 0)); units += m.qty;
+    }
+    report[name] = { units, revenue, profit };
+  }
+  const top = Object.values(inv).sort((a, b) => b.sold - a.sold).slice(0, 5).map(p => ({ code: p.code, name: p.name, sold: p.sold, revenue: p.sold * p.price, profit: p.sold * (p.price - (p.cost || 0)) }));
+  const lowStock = Object.values(inv).filter(p => p.stock <= 3).map(p => ({ code: p.code, name: p.name, stock: p.stock }));
+  res.json({ report, top, lowStock });
+});
+app.get("/api/inventory", auth, (req, res) => {
+  const inv = invOf(req.user);
+  const items = Object.values(inv);
+  const totals = items.reduce((t, p) => ({ in: t.in + p.in, out: t.out + p.out, sold: t.sold + p.sold, stock: t.stock + p.stock, stockValue: t.stockValue + p.stock * p.price, soldValue: t.soldValue + p.sold * p.price }), { in: 0, out: 0, sold: 0, stock: 0, stockValue: 0, soldValue: 0 });
+  const moves = db.movements.filter(m => m.user === req.user.username).slice(-50).reverse();
+  res.json({ items, totals, movements: moves });
 });
 
 // --- Moderation: ad posts need admin/moderator approval ---
