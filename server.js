@@ -1099,6 +1099,28 @@ app.get("/api/search", auth, (req, res) => {
   const found = Object.values(db.users).filter(u => u.id !== req.user.id && privacyOf(u).discoverable && (u.username.includes(q) || u.name.toLowerCase().includes(q) || ensureAccountId(u).toLowerCase() === q)).slice(0, 20).map(u => publicUser(u, req.user));
   res.json({ users: found });
 });
+// Product & category search — priority always by the seller's rating
+app.get("/api/search/products", auth, (req, res) => {
+  const q = String(req.query.q || "").trim().toLowerCase();
+  const cat = String(req.query.category || "").trim();
+  const viewerLoc = req.user.lastLocation || req.user.business?.location || null;
+  const results = [];
+  for (const seller of Object.values(db.users)) {
+    if (seller.business?.status !== "approved" || seller.business?.type !== "shop") continue;
+    if ((req.user.blocked || []).includes(seller.id) || (seller.blocked || []).includes(req.user.id)) continue;
+    const trust = trustView(seller).percent;
+    for (const prod of Object.values(db.inventory?.[seller.username] || {})) {
+      if (prod.stock <= 0) continue;
+      if (cat && prod.category !== cat) continue;
+      if (q && !(prod.name.toLowerCase().includes(q) || prod.code.toLowerCase().includes(q) || (prod.category || "").toLowerCase().includes(q))) continue;
+      const distanceKm = viewerLoc && seller.business.location ? haversineKm(viewerLoc, seller.business.location) : null;
+      results.push({ code: prod.code, name: prod.name, category: prod.category, price: prod.price, stock: prod.stock, image: prod.image || null, seller: seller.username, sellerName: seller.business.name, sellerPercent: trust, trustedShop: trust >= 80, distanceKm });
+    }
+  }
+  results.sort((a, b) => b.sellerPercent - a.sellerPercent || (a.distanceKm ?? 1e9) - (b.distanceKm ?? 1e9) || b.stock - a.stock);
+  const categories = [...new Set(Object.values(db.inventory || {}).flatMap(inv => Object.values(inv).map(p => p.category).filter(Boolean)))];
+  res.json({ products: results.slice(0, 60), categories });
+});
 app.get("/api/by-id/:accountId", auth, (req, res) => {
   const u = Object.values(db.users).find(x => ensureAccountId(x).toLowerCase() === String(req.params.accountId || "").toLowerCase());
   if (!u) return res.status(404).json({ error: "not_found" });
@@ -1210,7 +1232,7 @@ app.get("/api/moments", auth, (req, res) => {
   }
   res.json({ moments: ranked.slice(0, 50).map(({ m, trustPercent, distanceKm }, i) => {
     const sellerInv = m.productCode ? (db.inventory?.[m.from]?.[m.productCode]) : null;
-    return { ...m, distanceKm, featured: i < 3 && trustPercent >= 70, authorPercent: trustPercent, currentPrice: sellerInv ? sellerInv.price : null, stock: sellerInv ? sellerInv.stock : null, user: db.users[m.from] ? publicUser(db.users[m.from]) : { name: m.from } };
+    return { ...m, distanceKm, featured: i < 3 && trustPercent >= 70, authorPercent: trustPercent, productName: sellerInv ? sellerInv.name : null, productImage: sellerInv ? sellerInv.image : null, currentPrice: sellerInv ? sellerInv.price : null, stock: sellerInv ? sellerInv.stock : null, user: db.users[m.from] ? publicUser(db.users[m.from]) : { name: m.from } };
   }) });
 });
 app.post("/api/moments", express.json({ limit: "3mb" }), auth, (req, res) => {
