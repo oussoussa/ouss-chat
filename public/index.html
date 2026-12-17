@@ -436,6 +436,8 @@ async function postMoment(){
     const f = document.getElementById("prodFile").files[0];
     if (!f) return toast("أرفق صورة السلعة");
     if (!myLoc) return toast("حدّد نقطة على الخريطة أولًا 📍");
+    body.productCode = await scanProductCode();
+    if (!body.productCode) return toast("البيع يكون بالرمز — امسح رمز السلعة من مخزونك");
     body.image = await new Promise(res => { const r = new FileReader(); r.onload = () => res(r.result); r.readAsDataURL(f); });
     body.lat = myLoc.lat; body.lng = myLoc.lng; body.placeLabel = document.getElementById("placeLabel").value;
   }
@@ -531,14 +533,12 @@ function fbLogin(){
 initSocial();
 async function orderPost(postId){
   api("/api/ads/track",{method:"POST",body:JSON.stringify({postId, click:true})});
-  const amount = Number(prompt("المبلغ المتفق عليه (دج):"));
-  if (!amount) return;
   const pin = prompt("رمز المحفظة PIN:");
   if (!pin) return;
   toast("جارٍ تحديد موقع التوصيل...");
   navigator.geolocation?.getCurrentPosition(async p => {
-    const r = await api("/api/orders",{method:"POST",body:JSON.stringify({postId, amount, pin, lat: p.coords.latitude, lng: p.coords.longitude})});
-    toast(r.ok ? "أُنشئ الطلب — المبلغ محجوز حتى تأكيد الطرفين 🚚" : r.error==="insufficient_balance" ? "رصيد غير كافٍ" : "تعذّر إنشاء الطلب");
+    const r = await api("/api/orders",{method:"POST",body:JSON.stringify({postId, pin, lat: p.coords.latitude, lng: p.coords.longitude})});
+    toast(r.ok ? "أُنشئ الطلب بالرمز — السعر من المخزون، والمبلغ محجوز حتى مسح رمز السلعة 🚚" : r.error==="insufficient_balance" ? "رصيد غير كافٍ" : r.note || "تعذّر إنشاء الطلب");
   }, () => toast("فعّل GPS لتحديد نقطة التوصيل"));
 }
 const ORDER_STATUS = { pending_seller: "بانتظار تأكيد البائع", shipped: "تم الشحن — جارٍ التجهيز", out_for_delivery: "في الطريق إليك 🚚", awaiting_buyer: "وُثّق التسليم — أكّد الاستلام", delivered: "تم التسليم ✅", cancelled: "ملغي" };
@@ -561,7 +561,7 @@ async function loadOrders(){
     ${o.status==="shipped"&&o.seller===me.id&&!o.courier?`<button onclick="orderAction('${o.id}','out-for-delivery')">🚚 خرج للتوصيل</button>`:""}
     ${o.status==="shipped"&&o.courier===me.id?`<button onclick="proofPhoto('${o.id}','pickup-photo')">📷 مسح رمز السلعة + توثيق الاستلام</button>`:""}
     ${o.status==="out_for_delivery"&&o.courier===me.id?`<button onclick="proofPhoto('${o.id}','delivery-photo')">📸 توثيق التسليم عند المشتري</button>`:""}
-    ${["shipped","out_for_delivery","awaiting_buyer"].includes(o.status)&&o.buyer===me.id?`<button onclick="orderAction('${o.id}','confirm-buyer')">✅ تأكيد استلام السلعة</button>`:""}
+    ${["shipped","out_for_delivery","awaiting_buyer"].includes(o.status)&&o.buyer===me.id?`<button onclick="buyerScan('${o.id}')">📷 مسح رمز السلعة لإتمام المهمة</button>`:""}
     ${o.status==="pending_seller"?`<button class="ghost" onclick="orderAction('${o.id}','cancel')">إلغاء واسترداد</button>`:""}
     </div>`;
   }).join("") || '<p class="muted">لا طلبات بعد</p>';
@@ -618,6 +618,12 @@ async function proofPhoto(id, kind){
     toast(r.ok ? "وُثّقت الصورة 📸" : r.note || "تعذّر التوثيق"); loadOrders();
   };
   input.click();
+}
+async function buyerScan(id){
+  const scannedCode = await scanProductCode();
+  if (!scannedCode) return toast("مسح رمز السلعة إلزامي لإتمام المهمة");
+  const r = await api(`/api/orders/${id}/confirm-buyer`,{method:"POST",body:JSON.stringify({scannedCode})});
+  toast(r.ok ? "اكتملت المهمة ✅" : r.note || "تعذّر الإتمام"); loadOrders(); loadTransactions();
 }
 async function orderAction(id, action){
   const r = await api(`/api/orders/${id}/${action}`,{method:"POST"});
