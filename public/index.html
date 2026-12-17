@@ -535,10 +535,11 @@ async function orderPost(postId){
   api("/api/ads/track",{method:"POST",body:JSON.stringify({postId, click:true})});
   const pin = prompt("رمز المحفظة PIN:");
   if (!pin) return;
+  const cash = confirm("الدفع نقدًا عند الاستلام؟ (يتطلب موافقة البائع وعامل التوصيل أيضًا)\n⚠️ إخلاء مسؤولية: الدفع النقدي على مسؤوليتك الكاملة — التطبيق لا يضمن الاسترداد ولا يتحمل أي نزاع نقدي، عكس دفع المحفظة المحمي.\nموافق = نقدًا على مسؤوليتي · إلغاء = محفظة محمية");
   toast("جارٍ تحديد موقع التوصيل...");
   navigator.geolocation?.getCurrentPosition(async p => {
-    const r = await api("/api/orders",{method:"POST",body:JSON.stringify({postId, pin, lat: p.coords.latitude, lng: p.coords.longitude})});
-    toast(r.ok ? "أُنشئ الطلب بالرمز — السعر من المخزون، والمبلغ محجوز حتى مسح رمز السلعة 🚚" : r.error==="insufficient_balance" ? "رصيد غير كافٍ" : r.note || "تعذّر إنشاء الطلب");
+    const r = await api("/api/orders",{method:"POST",body:JSON.stringify({postId, pin, paymentMethod: cash ? "cash" : "wallet", lat: p.coords.latitude, lng: p.coords.longitude})});
+    toast(r.ok ? (cash ? "أُنشئ طلب نقدي — بانتظار موافقة البائع 💵" : "أُنشئ الطلب بالرمز — المبلغ محجوز حتى مسح رمز السلعة 🚚") : r.error==="insufficient_balance" ? "رصيد غير كافٍ" : r.note || "تعذّر إنشاء الطلب");
   }, () => toast("فعّل GPS لتحديد نقطة التوصيل"));
 }
 const ORDER_STATUS = { pending_seller: "بانتظار تأكيد البائع", shipped: "تم الشحن — جارٍ التجهيز", out_for_delivery: "في الطريق إليك 🚚", awaiting_buyer: "وُثّق التسليم — أكّد الاستلام", delivered: "تم التسليم ✅", cancelled: "ملغي" };
@@ -553,6 +554,7 @@ async function loadOrders(){
     <div class="muted">📦 مكان السلعة: ${esc(pl.label||"")} ← 🚚 نقطة التوصيل: ${esc(dl.label||"")}${o.distanceKm!=null?` · المسافة ${o.distanceKm} كم · الوصول المتوقع ~${eta}`:""}</div>
     <iframe src="https://www.openstreetmap.org/export/embed.html?bbox=${bbox}&layer=mapnik&marker=${pl.lat}%2C${pl.lng}" style="width:100%;height:200px;border:0;border-radius:10px"></iframe>
     <div class="muted">تأكيد البائع: ${o.sellerConfirmed?"✅":"⏳"} · تأكيد المشتري: ${o.buyerConfirmed?"✅":"⏳"}</div>
+    ${o.paymentMethod==="cash"?`<div class="muted">💵 دفع نقدي — الموافقات: المشتري ${o.cashConsents?.buyer?"✅":"⏳"} · البائع ${o.cashConsents?.seller?"✅":"⏳"} · عامل التوصيل ${o.cashConsents?.courier?"✅":"⏳"}<br>⚠️ على مسؤولية الأطراف — التطبيق يخلي مسؤوليته عن النزاعات النقدية</div>`:`<div class="muted">🔒 دفع محفظة محمي (حجز حتى الإتمام)</div>`}
     <div class="muted">${timeline}</div>
     ${o.status==="pending_seller"&&o.seller===me.id?`<button onclick="orderAction('${o.id}','confirm-seller')">✅ تأكيد البيع والشحن</button>`:""}
     ${o.courier?`<div class="muted">🛵 عامل التوصيل: @${esc(o.courier)}${o.courierLocation?` · موقعه الحي: <a href="https://www.openstreetmap.org/?mlat=${o.courierLocation.lat}&mlon=${o.courierLocation.lng}#map=15/${o.courierLocation.lat}/${o.courierLocation.lng}" target="_blank">📍 على الخريطة</a>`:""}</div>`:""}
@@ -587,8 +589,9 @@ function startCourierTracking(){
 }
 async function acceptJob(id){
   startCourierTracking();
-  const r = await api(`/api/orders/${id}/courier-accept`,{method:"POST"});
-  toast(r.ok ? "قُبلت المهمة — أبقِ الموقع مفعّلًا ووثّق الاستلام عند البائع بالصورة 📸" : "تعذّر القبول"); loadOrders(); loadJobs();
+  const cashConsent = confirm("بعض المهام نقدية — توافق على استلام رسوم التوصيل نقدًا إذا كانت المهمة نقدية؟\n⚠️ إخلاء مسؤولية: النقد على مسؤوليتك — التطبيق لا يضمن التحصيل النقدي.");
+  const r = await api(`/api/orders/${id}/courier-accept`,{method:"POST",body:JSON.stringify({cashConsent})});
+  toast(r.ok ? "قُبلت المهمة — أبقِ الموقع مفعّلًا ووثّق الاستلام عند البائع بالصورة 📸" : r.note || "تعذّر القبول"); loadOrders(); loadJobs();
 }
 async function scanProductCode(){
   try {
@@ -626,8 +629,10 @@ async function buyerScan(id){
   toast(r.ok ? "اكتملت المهمة ✅" : r.note || "تعذّر الإتمام"); loadOrders(); loadTransactions();
 }
 async function orderAction(id, action){
-  const r = await api(`/api/orders/${id}/${action}`,{method:"POST"});
-  toast(r.ok ? "تم ✅" : "تعذّر التنفيذ"); loadOrders();
+  let body = {};
+  if (action === "confirm-seller") body.cashConsent = confirm("هذا الطلب قد يكون نقديًا — توافق على الدفع نقدًا عند الاستلام؟\n⚠️ إخلاء مسؤولية: النقد على مسؤوليتك الكاملة — التطبيق لا يضمن التحصيل ولا يتحمل النزاعات النقدية.\nموافق = نقدًا على مسؤوليتي · إلغاء = محفظة محمية");
+  const r = await api(`/api/orders/${id}/${action}`,{method:"POST",body:JSON.stringify(body)});
+  toast(r.ok ? (r.note || "تم ✅") : "تعذّر التنفيذ"); loadOrders();
 }
 async function setupTotp(){
   const r = await api("/api/security/totp/setup",{method:"POST"});
