@@ -363,17 +363,19 @@ app.post("/api/orders", auth, rateLimit(60000, 10), (req, res) => {
   if (!amount || amount < 100) return res.status(400).json({ error: "invalid_amount" });
   const lat = Number(req.body?.lat), lng = Number(req.body?.lng);
   if (!Number.isFinite(lat) || !Number.isFinite(lng) || lat < 18 || lat > 37.5 || lng < -9 || lng > 12) return res.status(400).json({ error: "delivery_point_required" });
-  // Delivery fee by distance from product location: 200 DZD base + 15 DZD/km; ETA ~30 min + 2 min/km
+  // Delivery price is set by distance AND demand: (200 + 15/km) × demand multiplier (1×–2× by pending jobs)
   const deliveryLocation = { lat: Math.round(lat * 1e6) / 1e6, lng: Math.round(lng * 1e6) / 1e6, label: String(req.body?.placeLabel || "").slice(0, 80) };
   const distanceKm = post.location ? Math.round(haversineKm(post.location, deliveryLocation) * 10) / 10 : null;
-  const deliveryFee = distanceKm != null ? Math.round(200 + distanceKm * 15) : 300;
+  const pendingJobs = db.orders.filter(o => ["shipped", "out_for_delivery"].includes(o.status)).length;
+  const demandMultiplier = Math.round((1 + Math.min(pendingJobs / 10, 1)) * 100) / 100;
+  const deliveryFee = Math.round((distanceKm != null ? 200 + distanceKm * 15 : 300) * demandMultiplier);
   const etaMinutes = distanceKm != null ? Math.round(30 + distanceKm * 2) : 120;
   const total = amount + deliveryFee;
   const w = walletOf(req.user);
   if (w.balance < total) return res.status(400).json({ error: "insufficient_balance", total, deliveryFee });
   w.balance -= total; // escrow hold (product + delivery) until both parties confirm
   const order = { id: crypto.randomBytes(6).toString("hex"), postId: post.id, productCode: post.productCode || null, buyer: req.user.id, seller: post.from, amount,
-    deliveryFee, total, distanceKm, etaMinutes,
+    deliveryFee, demandMultiplier, total, distanceKm, etaMinutes,
     productLocation: post.location, deliveryLocation,
     status: "pending_seller", sellerConfirmed: false, buyerConfirmed: false, at: Date.now(),
     timeline: [{ status: "pending_seller", at: Date.now(), note: "أُنشئ الطلب — بانتظار تأكيد البائع" }] };
@@ -385,6 +387,74 @@ app.get("/api/orders", auth, (req, res) => {
   res.json({ orders: db.orders.filter(o => o.buyer === req.user.id || o.seller === req.user.id).slice(-30).reverse().map(o => ({ ...o, post: db.moments.find(m => m.id === o.postId) || null })) });
 });
 function pushTimeline(o, status, note) { o.timeline = o.timeline || []; o.timeline.push({ status, at: Date.now(), note }); }
+// Delivery workers: verified account + verified vehicle; two proof photos per operation (pickup at seller, delivery at buyer)
+app.post("/api/courier/apply", express.json({ limit: "3mb" }), auth, (req, res) => {
+  if (req.user.verif?.id !== "approved") return res.status(403).json({ error: "verification_required", note: "عامل التوصيل يجب أن يكون حسابه موثقًا أولًا" });
+  const vehicleType = String(req.body?.vehicleType || "").slice(0, 30);
+  const plate = String(req.body?.plate || "").trim().toUpperCase().slice(0, 20);
+  const img = String(req.body?.vehiclePhoto || "").match(/^data:image\/(jpeg|png|webp);base64,([A-Za-z0-9+/=]+)$/);
+  if (!vehicleType || plate.length < 4 || !img) return res.status(400).json({ error: "vehicle_required", note: "أدخل نوع وسيلة التوصيل ورقم اللوحة وصورتها" });
+  const buf = Buffer.from(img[2], "base64");
+  if (buf.length > 2 * 1024 * 1024) return res.status(400).json({ error: "image_too_large" });
+  const dir = path.join(DATA_DIR, "media"); fs.mkdirSync(dir, { recursive: true });
+  const file = "veh-" + crypto.randomBytes(8).toString("hex") + "." + img[1].replace("jpeg", "jpg");
+  fs.writeFileSync(path.join(dir, file), buf);
+  req.user.courier = { vehicleType, plate, vehiclePhoto: file, status: "pending", deliveries: 0 };
+  audit("courier_apply", req.user.id); save();
+  res.json({ ok: true, status: "pending", note: "تُراجَع وسيلة التوصيل قبل الاعتماد" });
+});
+app.get("/api/admin/couriers/pending", adminOnly, (req, res) => {
+  res.json({ couriers: Object.values(db.users).filter(u => u.courier?.status === "pending").map(u => ({ username: u.username, vehicleType: u.courier.vehicleType, plate: u.courier.plate, vehiclePhoto: u.courier.vehiclePhoto })) });
+});
+app.post("/api/admin/couriers/decide", adminOnly, (req, res) => {
+  const u = db.users[String(req.body?.username || "")];
+  if (!u?.courier) return res.status(404).json({ error: "not_found" });
+  u.courier.status = req.body?.approve ? "approved" : "rejected";
+  audit("courier_" + u.courier.status, u.id); save();
+  res.json({ ok: true, status: u.courier.status });
+});
+function approvedCourier(req, res) {
+  if (req.user.courier?.status !== "approved") { res.status(403).json({ error: "courier_required", note: "التوصيل للعمال الموثقين بوسيلة موثقة فقط" }); return false; }
+  return true;
+}
+app.get("/api/courier/jobs", auth, (req, res) => {
+  if (!approvedCourier(req, res)) return;
+  res.json({ jobs: db.orders.filter(o => o.status === "shipped" && !o.courier).slice(-20).reverse().map(o => ({ id: o.id, deliveryFee: o.deliveryFee, distanceKm: o.distanceKm, etaMinutes: o.etaMinutes, productLocation: o.productLocation, deliveryLocation: o.deliveryLocation, at: o.at })) });
+});
+app.post("/api/orders/:id/courier-accept", auth, (req, res) => {
+  if (!approvedCourier(req, res)) return;
+  const o = db.orders.find(x => x.id === req.params.id && x.status === "shipped" && !x.courier);
+  if (!o) return res.status(400).json({ error: "not_available" });
+  if (o.seller === req.user.id || o.buyer === req.user.id) return res.status(400).json({ error: "own_order" });
+  o.courier = req.user.id; pushTimeline(o, "courier_assigned", "قبل عامل توصيل موثّق جلب الطلب 🛵"); save();
+  res.json({ ok: true, order: o });
+});
+function proofPhoto(req, res) {
+  const img = String(req.body?.photo || "").match(/^data:image\/(jpeg|png|webp);base64,([A-Za-z0-9+/=]+)$/);
+  if (!img) { res.status(400).json({ error: "photo_required", note: "التوثيق بالصورة إلزامي لهذه العملية" }); return null; }
+  const buf = Buffer.from(img[2], "base64");
+  if (buf.length > 2 * 1024 * 1024) { res.status(400).json({ error: "image_too_large" }); return null; }
+  const dir = path.join(DATA_DIR, "media"); fs.mkdirSync(dir, { recursive: true });
+  const file = "proof-" + crypto.randomBytes(8).toString("hex") + "." + img[1].replace("jpeg", "jpg");
+  fs.writeFileSync(path.join(dir, file), buf);
+  return file;
+}
+app.post("/api/orders/:id/pickup-photo", express.json({ limit: "3mb" }), auth, (req, res) => {
+  const o = db.orders.find(x => x.id === req.params.id && x.courier === req.user.id);
+  if (!o || o.status !== "shipped") return res.status(400).json({ error: "invalid_state" });
+  const file = proofPhoto(req, res); if (!file) return;
+  o.pickupPhoto = file; o.status = "out_for_delivery";
+  pushTimeline(o, "out_for_delivery", "وثّق العامل الاستلام عند البائع بالصورة 📸 — خرج للتوصيل"); save();
+  res.json({ ok: true, order: o });
+});
+app.post("/api/orders/:id/delivery-photo", express.json({ limit: "3mb" }), auth, (req, res) => {
+  const o = db.orders.find(x => x.id === req.params.id && x.courier === req.user.id);
+  if (!o || o.status !== "out_for_delivery") return res.status(400).json({ error: "invalid_state" });
+  const file = proofPhoto(req, res); if (!file) return;
+  o.deliveryPhoto = file; o.status = "awaiting_buyer";
+  pushTimeline(o, "awaiting_buyer", "وثّق العامل التسليم عند المشتري بالصورة 📸 — بانتظار تأكيد المشتري"); save();
+  res.json({ ok: true, order: o });
+});
 app.post("/api/orders/:id/confirm-seller", auth, (req, res) => {
   const o = db.orders.find(x => x.id === req.params.id && x.seller === req.user.id);
   if (!o || o.status !== "pending_seller") return res.status(400).json({ error: "invalid_state" });
@@ -394,16 +464,24 @@ app.post("/api/orders/:id/confirm-seller", auth, (req, res) => {
 app.post("/api/orders/:id/out-for-delivery", auth, (req, res) => {
   const o = db.orders.find(x => x.id === req.params.id && x.seller === req.user.id);
   if (!o || o.status !== "shipped") return res.status(400).json({ error: "invalid_state" });
+  if (o.courier) return res.status(400).json({ error: "courier_assigned", note: "عامل توصيل موثّق تولّى هذا الطلب" });
   o.status = "out_for_delivery"; pushTimeline(o, "out_for_delivery", "خرج الطلب للتوصيل 🚚"); save();
   res.json({ ok: true, order: o });
 });
 app.post("/api/orders/:id/confirm-buyer", auth, (req, res) => {
   const o = db.orders.find(x => x.id === req.params.id && x.buyer === req.user.id);
-  if (!o || !["shipped", "out_for_delivery"].includes(o.status)) return res.status(400).json({ error: "invalid_state" });
+  if (!o || !["shipped", "out_for_delivery", "awaiting_buyer"].includes(o.status)) return res.status(400).json({ error: "invalid_state" });
+  if (o.courier && !o.deliveryPhoto) return res.status(400).json({ error: "delivery_photo_required", note: "بانتظار توثيق العامل للتسليم بالصورة" });
   o.buyerConfirmed = true; o.status = "delivered"; pushTimeline(o, "delivered", "أكّد المشتري الاستلام ✅");
-  walletOf(db.users[o.seller]).balance += o.amount; // product amount to seller; delivery fee released with it
-  walletOf(db.users[o.seller]).balance += (o.deliveryFee || 0);
-  addLedger(db.users[o.seller], "sale_received", o.amount + (o.deliveryFee || 0), "طلب " + o.id);
+  walletOf(db.users[o.seller]).balance += o.amount; // product amount to seller
+  addLedger(db.users[o.seller], "sale_received", o.amount, "طلب " + o.id);
+  if (o.courier && db.users[o.courier]) {
+    walletOf(db.users[o.courier]).balance += (o.deliveryFee || 0); // delivery fee to the verified courier
+    addLedger(db.users[o.courier], "delivery_fee", o.deliveryFee || 0, "توصيل طلب " + o.id);
+    db.users[o.courier].courier.deliveries = (db.users[o.courier].courier.deliveries || 0) + 1;
+  } else {
+    walletOf(db.users[o.seller]).balance += (o.deliveryFee || 0);
+  }
   // Storekeeper: auto-record the sale in the seller's inventory by product code
   const post = db.moments.find(m => m.id === o.postId);
   const seller = db.users[o.seller];
