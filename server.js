@@ -588,6 +588,42 @@ app.post("/api/moments/:id/like", auth, (req, res) => {
   save(); res.json({ ok: true, likes: m.likes.length });
 });
 
+// --- Reports: a confirmed (valid) report lowers the reported user's rating ---
+db.reports = db.reports || [];
+app.post("/api/reports", auth, rateLimit(60000, 10), (req, res) => {
+  const targetType = req.body?.targetType === "user" ? "user" : "post";
+  const targetId = String(req.body?.targetId || "");
+  const reason = String(req.body?.reason || "").slice(0, 200);
+  if (!reason) return res.status(400).json({ error: "reason_required" });
+  let reportedUser = null;
+  if (targetType === "post") {
+    const m = db.moments.find(x => x.id === targetId);
+    if (!m) return res.status(404).json({ error: "not_found" });
+    reportedUser = m.from;
+  } else {
+    if (!db.users[targetId]) return res.status(404).json({ error: "not_found" });
+    reportedUser = targetId;
+  }
+  if (reportedUser === req.user.id) return res.status(400).json({ error: "self_report" });
+  if (db.reports.some(r => r.from === req.user.id && r.targetType === targetType && r.targetId === targetId && r.status === "pending")) return res.status(409).json({ error: "already_reported" });
+  const r = { id: crypto.randomBytes(6).toString("hex"), from: req.user.id, targetType, targetId, reportedUser, reason, status: "pending", at: Date.now() };
+  db.reports.push(r); audit("report_filed", req.user.id + "->" + reportedUser); save();
+  res.json({ ok: true, report: r });
+});
+app.get("/api/admin/reports", adminOnly, (req, res) => {
+  res.json({ reports: db.reports.filter(r => r.status === "pending") });
+});
+app.post("/api/admin/reports/decide", adminOnly, (req, res) => {
+  const r = db.reports.find(x => x.id === String(req.body?.id || "") && x.status === "pending");
+  if (!r) return res.status(404).json({ error: "not_found" });
+  r.status = req.body?.confirm ? "confirmed" : "rejected";
+  if (r.status === "confirmed" && r.targetType === "post") {
+    db.moments = db.moments.filter(m => m.id !== r.targetId); // confirmed report removes the post
+  }
+  audit("report_" + r.status, r.reportedUser); save();
+  res.json({ ok: true, status: r.status });
+});
+
 // Ad interaction tracking: unique viewers + order clicks on commercial posts feed the rating
 app.post("/api/ads/track", auth, rateLimit(60000, 60), (req, res) => {
   const m = db.moments.find(x => x.id === String(req.body?.postId || "") && x.category === "commercial");
@@ -870,6 +906,13 @@ function computeTrust(u) {
   score += Math.min(groupMsgs, 30); // group participation
   if ((db.groups || []).some(g => g.members.includes(u.id))) score += 10;
   score += Math.min((u.contacts?.length || 0), 20); // network breadth
+  // Confirmed reports hurt; accurate reporting helps a little; false reporting hurts
+  const strikes = (db.reports || []).filter(r => r.status === "confirmed" && r.reportedUser === u.id).length;
+  score -= Math.min(strikes * 80, 320);
+  const goodReports = (db.reports || []).filter(r => r.status === "confirmed" && r.from === u.id).length;
+  score += Math.min(goodReports * 5, 25);
+  const falseReports = (db.reports || []).filter(r => r.status === "rejected" && r.from === u.id).length;
+  score -= Math.min(falseReports * 10, 50);
   return Math.max(0, Math.min(1000, Math.round(score)));
 }
 function trustView(u) {
