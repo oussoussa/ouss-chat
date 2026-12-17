@@ -1,0 +1,186 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>OussChat — مراسلة</title>
+<script src="/socket.io/socket.io.js"></script>
+<style>
+:root{--green:#07c160;--bg:#ededed;--card:#fff;--text:#191919;--muted:#888;--border:#e5e5e5}
+*{box-sizing:border-box}
+body{margin:0;font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;background:var(--bg);color:var(--text)}
+header{background:#f7f7f7;border-bottom:1px solid var(--border);padding:14px;text-align:center;font-weight:700;position:sticky;top:0;z-index:5}
+main{max-width:560px;margin:0 auto;padding:12px;padding-bottom:90px}
+.card{background:var(--card);border-radius:12px;padding:14px;margin-bottom:12px}
+input,textarea{width:100%;padding:12px;border:1px solid var(--border);border-radius:10px;margin:6px 0;font-size:15px}
+button{background:var(--green);color:#fff;border:0;border-radius:10px;padding:12px;font-size:15px;font-weight:700;cursor:pointer;width:100%}
+button.ghost{background:#fff;color:var(--green);border:1px solid var(--green)}
+.row{display:flex;align-items:center;gap:10px;padding:10px 4px;border-bottom:1px solid var(--border);cursor:pointer}
+.avatar{width:44px;height:44px;border-radius:8px;background:#d9f2e3;display:flex;align-items:center;justify-content:center;font-size:22px}
+.muted{color:var(--muted);font-size:13px}
+nav{position:fixed;bottom:0;left:0;right:0;background:#f7f7f7;border-top:1px solid var(--border);display:flex}
+nav button{flex:1;background:none;color:var(--muted);border-radius:0;padding:10px 0;font-size:12px}
+nav button.active{color:var(--green)}
+#chatView{display:none;flex-direction:column;height:calc(100vh - 160px)}
+#msgs{flex:1;overflow-y:auto;padding:8px}
+.bubble{max-width:75%;padding:9px 12px;border-radius:10px;margin:6px 0;clear:both;font-size:15px}
+.me{background:#95ec69;float:left}
+.them{background:#fff;float:right}
+.sendbar{display:flex;gap:8px}
+.sendbar input{flex:1}
+.sendbar button{width:auto;padding:12px 18px}
+.moment{border-bottom:1px solid var(--border);padding:10px 0}
+.like{color:var(--green);cursor:pointer;font-size:13px}
+.appgrid{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;text-align:center}
+.appgrid a{color:var(--text);text-decoration:none;font-size:13px}
+.appicon{width:56px;height:56px;border-radius:14px;background:#d9f2e3;display:flex;align-items:center;justify-content:center;font-size:26px;margin:0 auto 4px}
+#toast{position:fixed;bottom:80px;left:50%;transform:translateX(-50%);background:#333;color:#fff;padding:9px 16px;border-radius:999px;display:none;z-index:50}
+</style>
+</head>
+<body>
+<header>💬 OussChat — 🇩🇿 للجزائر فقط</header>
+<main>
+  <section id="authView" class="card">
+    <h3 id="authTitle">تسجيل الدخول</h3>
+    <input id="username" placeholder="اسم المستخدم (إنجليزي)">
+    <input id="name" placeholder="الاسم الظاهر (للتسجيل الجديد)" style="display:none">
+    <input id="password" type="password" placeholder="كلمة المرور">
+    <button id="authBtn" onclick="doAuth()">دخول</button>
+    <p class="muted" style="text-align:center"><a href="#" onclick="toggleAuth(event)" id="toggleLink">حساب جديد؟ سجّل</a></p>
+  </section>
+
+  <section id="chatsView" style="display:none">
+    <div class="card"><h3>المحادثات</h3><div id="chatList"></div></div>
+  </section>
+
+  <section id="contactsView" style="display:none">
+    <div class="card"><h3>جهات الاتصال</h3>
+      <input id="searchQ" placeholder="ابحث باسم المستخدم لإضافته"><button onclick="searchUsers()">بحث</button>
+      <div id="searchRes"></div><hr><div id="contactList"></div>
+    </div>
+  </section>
+
+  <section id="momentsView" style="display:none">
+    <div class="card"><h3>اللحظات</h3>
+      <textarea id="momentText" placeholder="شارك لحظة..."></textarea><button onclick="postMoment()">نشر</button>
+      <div id="momentList"></div>
+    </div>
+  </section>
+
+  <section id="meView" style="display:none">
+    <div class="card" id="meCard"></div>
+    <div class="card"><h3>🛡️ توثيق الحساب</h3>
+      <p class="muted" id="verifStatus"></p>
+      <input id="vEmail" placeholder="البريد الإلكتروني"><button onclick="vStart('email')">إرسال رمز البريد</button>
+      <input id="vEmailCode" placeholder="رمز البريد"><button class="ghost" onclick="vConfirm('email')">تأكيد البريد</button>
+      <input id="vPhone" placeholder="رقم الهاتف ‎+213...‎"><button onclick="vStart('phone')">إرسال رمز الهاتف</button>
+      <input id="vPhoneCode" placeholder="رمز الهاتف"><button class="ghost" onclick="vConfirm('phone')">تأكيد الهاتف</button>
+      <p class="muted">بطاقة التعريف: صورة واضحة للوجه الأمامي</p>
+      <input id="vIdFile" type="file" accept="image/*"><button onclick="vUploadId()">رفع بطاقة التعريف</button>
+    </div>
+    <div class="card"><h3>برامج مصغرة</h3>
+      <div class="appgrid">
+        <a href="https://t.me/OussDailyBot/daily" target="_blank"><div class="appicon">🎁</div>إعلانات وهدايا</a>
+        <a href="#" onclick="toast('الدفع مؤجل لاحقًا');return false"><div class="appicon">💳</div>المحفظة</a>
+        <a href="#" onclick="toast('قريبًا');return false"><div class="appicon">🛒</div>متجر</a>
+        <a href="#" onclick="toast('قريبًا');return false"><div class="appicon">🎮</div>ألعاب</a>
+      </div>
+    </div>
+    <button class="ghost" onclick="logout()">تسجيل الخروج</button>
+  </section>
+
+  <section id="chatView">
+    <div class="card" style="display:flex;justify-content:space-between;align-items:center"><b id="peerName"></b><button style="width:auto" onclick="closeChat()">رجوع</button></div>
+    <div id="msgs"></div>
+    <div class="sendbar"><input id="msgInput" placeholder="اكتب رسالة..." onkeydown="if(event.key==='Enter')sendMsg()"><button onclick="sendMsg()">إرسال</button></div>
+  </section>
+</main>
+<nav id="mainNav" style="display:none">
+  <button data-v="chatsView" class="active" onclick="showView('chatsView',this)">💬<br>محادثات</button>
+  <button data-v="contactsView" onclick="showView('contactsView',this)">👥<br>جهات اتصال</button>
+  <button data-v="momentsView" onclick="showView('momentsView',this)">🌐<br>اكتشف</button>
+  <button data-v="meView" onclick="showView('meView',this)">🙂<br>أنا</button>
+</nav>
+<div id="toast"></div>
+<script>
+let token = localStorage.getItem("oc_token") || "", me = null, socket = null, peer = null, registering = false;
+function toast(m){ const t=document.getElementById("toast"); t.textContent=m; t.style.display="block"; setTimeout(()=>t.style.display="none",2600); }
+function esc(s){ return String(s||"").replace(/[&<>"']/g, c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c])); }
+async function api(path, opts={}){ const r = await fetch(path, { ...opts, headers:{ "Content-Type":"application/json", ...(token?{Authorization:"Bearer "+token}:{}) } }); return r.json().catch(()=>({})); }
+function toggleAuth(e){ e.preventDefault(); registering=!registering; document.getElementById("authTitle").textContent = registering?"إنشاء حساب":"تسجيل الدخول"; document.getElementById("authBtn").textContent = registering?"إنشاء":"دخول"; document.getElementById("name").style.display = registering?"block":"none"; document.getElementById("toggleLink").textContent = registering?"لديك حساب؟ ادخل":"حساب جديد؟ سجّل"; }
+async function doAuth(){
+  const body = { username: document.getElementById("username").value.trim(), password: document.getElementById("password").value, name: document.getElementById("name").value.trim() };
+  const r = await api(registering?"/api/register":"/api/login", { method:"POST", body: JSON.stringify(body) });
+  if (!r.token) return toast(r.error==="algeria_only"?"هذا التطبيق متاح في الجزائر فقط 🇩🇿":r.error==="username_taken"?"اسم المستخدم مستعمل":r.error==="bad_credentials"?"بيانات خاطئة":"تحقق من البيانات");
+  token = r.token; localStorage.setItem("oc_token", token); me = r.user; enter();
+}
+async function enter(){
+  const r = await api("/api/me"); if (!r.user) return logout();
+  me = r.user;
+  document.getElementById("authView").style.display="none";
+  document.getElementById("mainNav").style.display="flex";
+  document.getElementById("meCard").innerHTML = `<div class="row"><div class="avatar">${me.avatar}</div><div><b>${esc(me.name)}${me.verified?" ✅":""}</b><div class="muted">@${me.username}</div></div></div>`;
+  const v = me.verif || {};
+  document.getElementById("verifStatus").textContent = `البريد: ${v.email?"موثّق ✅":"غير موثّق"} · الهاتف: ${v.phone?"موثّق ✅":"غير موثّق"} · الهوية: ${v.id==="approved"?"موثّقة ✅":v.id==="pending"?"قيد المراجعة ⏳":v.id==="rejected"?"مرفوضة ❌":"غير موثّقة"}`;
+  socket = io({ auth: { token } });
+  socket.on("message", m => { if (peer && (m.from===peer || m.to===peer)) addBubble(m); loadChats(); });
+  showView("chatsView", document.querySelector("nav button"));
+}
+function logout(){ localStorage.removeItem("oc_token"); location.reload(); }
+function showView(id, btn){
+  ["chatsView","contactsView","momentsView","meView"].forEach(v=>document.getElementById(v).style.display = v===id?"block":"none");
+  document.getElementById("chatView").style.display="none"; peer=null;
+  document.querySelectorAll("nav button").forEach(b=>b.classList.toggle("active", b.dataset.v===id));
+  if (id==="chatsView") loadChats(); if (id==="contactsView") loadContacts(); if (id==="momentsView") loadMoments();
+}
+async function loadChats(){
+  const r = await api("/api/chats");
+  document.getElementById("chatList").innerHTML = (r.chats||[]).map(c=>`<div class="row" onclick="openChat('${c.user.id}','${esc(c.user.name)}')"><div class="avatar">${c.user.avatar||"🙂"}</div><div><b>${esc(c.user.name)}</b><div class="muted">${esc(c.last||"")}</div></div></div>`).join("") || '<p class="muted">لا محادثات بعد — أضف جهات اتصال</p>';
+}
+async function loadContacts(){
+  const r = await api("/api/me");
+  document.getElementById("contactList").innerHTML = (r.contacts||[]).map(c=>`<div class="row" onclick="openChat('${c.id}','${esc(c.name)}')"><div class="avatar">${c.avatar}</div><div><b>${esc(c.name)}</b><div class="muted">@${esc(c.username)}</div></div></div>`).join("") || '<p class="muted">لا جهات اتصال بعد</p>';
+}
+async function searchUsers(){
+  const q = document.getElementById("searchQ").value.trim(); if(!q) return;
+  const r = await api("/api/search?q="+encodeURIComponent(q));
+  document.getElementById("searchRes").innerHTML = (r.users||[]).map(u=>`<div class="row"><div class="avatar">${u.avatar}</div><div style="flex:1"><b>${esc(u.name)}</b><div class="muted">@${esc(u.username)}</div></div><button style="width:auto" onclick="addContact('${u.username}')">إضافة</button></div>`).join("") || '<p class="muted">لا نتائج</p>';
+}
+async function addContact(username){ await api("/api/contacts/add",{method:"POST",body:JSON.stringify({username})}); toast("أُضيف"); loadContacts(); }
+async function openChat(id, name){
+  peer = id; document.getElementById("peerName").textContent = name;
+  ["chatsView","contactsView","momentsView","meView"].forEach(v=>document.getElementById(v).style.display="none");
+  document.getElementById("chatView").style.display="flex";
+  const r = await api("/api/messages/"+id);
+  document.getElementById("msgs").innerHTML=""; (r.messages||[]).forEach(addBubble);
+}
+function closeChat(){ showView("chatsView"); }
+function addBubble(m){ const d=document.createElement("div"); d.className="bubble "+(m.from===me.id?"me":"them"); d.textContent=m.text; const box=document.getElementById("msgs"); box.appendChild(d); box.scrollTop=box.scrollHeight; }
+function sendMsg(){ const i=document.getElementById("msgInput"); const text=i.value.trim(); if(!text||!peer) return; socket.emit("send",{to:peer,text}); i.value=""; }
+async function loadMoments(){
+  const r = await api("/api/moments");
+  document.getElementById("momentList").innerHTML = (r.moments||[]).map(m=>`<div class="moment"><b>${esc(m.user.name)}</b> <span class="muted">${new Date(m.at).toLocaleString("ar")}</span><p>${esc(m.text)}</p><span class="like" onclick="likeMoment('${m.id}')">❤️ ${m.likes.length}</span></div>`).join("") || '<p class="muted">لا لحظات بعد</p>';
+}
+async function postMoment(){ const t=document.getElementById("momentText"); if(!t.value.trim()) return; await api("/api/moments",{method:"POST",body:JSON.stringify({text:t.value})}); t.value=""; loadMoments(); }
+async function likeMoment(id){ await api("/api/moments/"+id+"/like",{method:"POST"}); loadMoments(); }
+async function vStart(kind){
+  const val = document.getElementById(kind==="email"?"vEmail":"vPhone").value.trim();
+  const r = await api(`/api/verify/${kind}/start`, {method:"POST", body: JSON.stringify(kind==="email"?{email:val}:{phone:val})});
+  toast(r.sent ? "أُرسل الرمز" : r.note ? "الإرسال غير مفعّل بعد — سيُفعَّل قريبًا" : "تحقق من البيانات");
+}
+async function vConfirm(kind){
+  const code = document.getElementById(kind==="email"?"vEmailCode":"vPhoneCode").value.trim();
+  const r = await api(`/api/verify/${kind}/confirm`, {method:"POST", body: JSON.stringify({code})});
+  if (r.ok) { me = r.user; enter(); toast("تم التوثيق ✅"); } else toast("رمز خاطئ أو منتهٍ");
+}
+async function vUploadId(){
+  const f = document.getElementById("vIdFile").files[0];
+  if (!f) return toast("اختر صورة البطاقة");
+  const img = await new Promise(res => { const r = new FileReader(); r.onload = () => res(r.result); r.readAsDataURL(f); });
+  const r = await api("/api/verify/id/upload", {method:"POST", body: JSON.stringify({image: img})});
+  toast(r.ok ? "رُفعت البطاقة — قيد المراجعة ⏳" : "تعذّر الرفع (صورة حتى 2MB)");
+}
+if (token) enter();
+</script>
+</body>
+</html>
