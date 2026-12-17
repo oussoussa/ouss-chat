@@ -399,11 +399,10 @@ body.blurred main{filter:blur(18px)}
 </main>
 <!-- Layout per owner's sketch: 2-6 circular buttons across the top, 1 = account bar at the bottom -->
 <nav id="mainNav" style="display:none">
-  <button data-v="chatsView" class="active" onclick="showView('chatsView',this)" title="2 · المحادثات">💬</button>
   <button data-v="reelsView" onclick="showView('reelsView',this);loadReels()" title="3 · ريلز">🎬</button>
   <button data-v="momentsView" onclick="showView('momentsView',this)" title="4 · مساحة تجارية">🛍️</button>
   <button data-v="contactsView" onclick="showView('contactsView',this)" title="5 · جهات الاتصال">👥</button>
-  <button data-v="meView" onclick="openAccountHub()" title="6 · حسابي">👤</button>
+  <button data-v="momentsView" onclick="showView('momentsView',this);commercialTab('delivery')" title="6 · خدمة التوصيل">🚚</button>
 </nav>
 <div id="accountBar" onclick="openAccountHub()" style="display:none">
   <div id="barAvatar">🙂</div>
