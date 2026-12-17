@@ -502,7 +502,7 @@ async function scanQr(){
           clearInterval(timer); stream.getTracks().forEach(t => t.stop()); video.style.display = "none";
           const val = codes[0].rawValue || "";
           const m = val.match(/add=([a-zA-Z0-9_]{3,20})/);
-          const mid = val.match(/addid=(OC-[A-F0-9]{8})/i);
+          const mid = val.match(/addid=(ouss-[A-F0-9]{8})/i);
           if (mid) { const r = await api("/api/by-id/" + mid[1].toUpperCase()); if (r.user) { await addContact(r.user.username); toast("أُضيف الصديق ✅"); } else toast("رمز غير صالح"); }
           else if (m) { await addContact(m[1]); toast("أُضيف الصديق ✅"); } else toast("رمز غير صالح");
         }
