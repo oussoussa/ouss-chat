@@ -57,6 +57,7 @@ body.blurred main{filter:blur(18px)}
     <input id="username" placeholder="اسم المستخدم أو البريد الإلكتروني أو رقم الهاتف">
     <input id="name" placeholder="الاسم الظاهر (للتسجيل الجديد)" style="display:none">
     <input id="password" type="password" placeholder="كلمة المرور">
+    <label id="termsRow" style="display:none;font-size:14px"><input type="checkbox" id="acceptTerms" style="width:auto;min-height:auto"> أوافق على <a href="/terms" target="_blank">شروط الاستخدام</a> الخاضعة للقانون الجزائري</label>
     <button id="authBtn" onclick="doAuth()">دخول</button>
     <button class="ghost" onclick="codeLogin()">📩 الدخول برمز يُرسل إلى البريد أو الهاتف</button>
     <button class="ghost" onclick="biometricLogin()">👆 الدخول بالبصمة / الوجه</button>
@@ -171,12 +172,12 @@ body.blurred main{filter:blur(18px)}
     </div>
     <div class="card"><h3>🏢 الحساب التجاري</h3>
       <div id="bizStatus" class="muted"></div>
-      <select id="bizType" onchange="document.getElementById('bizSkills').style.display=this.value==='freelance'?'block':'none'" style="width:100%;padding:10px;border:1px solid var(--border);border-radius:10px;margin:6px 0">
+      <select id="bizType" onchange="document.getElementById('bizSkills').style.display=this.value==='freelance'?'block':'none';document.getElementById('bizActivity').style.display=this.value==='freelance'?'none':'block';document.getElementById('bizActivityFree').style.display=this.value==='freelance'?'block':'none'" style="width:100%;padding:10px;border:1px solid var(--border);border-radius:10px;margin:6px 0">
         <option value="freelance">🧑‍💻 أعمال حرة (خدمات ومهارات)</option>
         <option value="shop">🏬 محل موثوق (بيع سلع بموقع)</option>
       </select>
       <input id="bizName" placeholder="الاسم التجاري">
-      <input id="bizActivity" placeholder="النشاط (مثال: تصميم، هواتف)">
+      <select id="bizActivity"><option value="">اختر نشاطك التجاري</option></select><input id="bizActivityFree" placeholder="نشاطك الحر (بلا فئات مقيدة)" style="display:none"><p class="muted">المحلات: تظهر فئات سلعك حسب نشاطك · الأعمال الحرة: بلا فئات ولا أمين مخزن</p>
       <input id="bizWilaya" placeholder="الولاية">
       <input id="bizSkills" placeholder="المهارات (افصل بفاصلة)" style="display:block">
       <input id="bizRate" placeholder="التسعيرة (مثال: من 2000 دج)">
@@ -201,7 +202,7 @@ body.blurred main{filter:blur(18px)}
       <p class="muted">🚫 الإعلانات المنبثقة ممنوعة منعًا باتًا في OussChat — الإعلانات منشورات معتمدة فقط</p>
       <div id="invTotals" class="muted"></div>
       <input id="invCode" placeholder="رمز السلعة (باركود)"><button class="ghost" onclick="scanCode()">📷 فحص الرمز بالكاميرا</button>
-      <input id="invName" placeholder="اسم السلعة"><input id="invCategory" placeholder="الصنف (مثال: مواد غذائية)"><input id="invCost" type="number" placeholder="سعر الشراء/التكلفة (دج)"><input id="invPrice" type="number" placeholder="سعر البيع (دج)"><input id="invQty" type="number" placeholder="الكمية الواردة">
+      <input id="invName" placeholder="اسم السلعة"><select id="invCategory"><option value="">فئة السلعة (حسب نشاطك)</option></select><input id="invCost" type="number" placeholder="سعر الشراء/التكلفة (دج)"><input id="invPrice" type="number" placeholder="سعر البيع (دج)"><input id="invQty" type="number" placeholder="الكمية الواردة">
       <input id="invImage" type="file" accept="image/*">
       <button onclick="invAdd()">➕ إدخال وارد</button>
       <button class="ghost" onclick="invPrice()">💱 تعديل السعر حسب السوق</button>
@@ -298,7 +299,20 @@ let token = localStorage.getItem("oc_token") || "", me = null, socket = null, pe
 function toast(m){ const t=document.getElementById("toast"); t.textContent=m; t.style.display="block"; setTimeout(()=>t.style.display="none",2600); }
 function esc(s){ return String(s||"").replace(/[&<>"']/g, c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c])); }
 async function api(path, opts={}){ const r = await fetch(path, { ...opts, headers:{ "Content-Type":"application/json", ...(token?{Authorization:"Bearer "+token}:{}) } }); return r.json().catch(()=>({})); }
-function toggleAuth(e){ e.preventDefault(); registering=!registering; document.getElementById("authTitle").textContent = registering?"إنشاء حساب":"تسجيل الدخول"; document.getElementById("authBtn").textContent = registering?"إنشاء":"دخول"; document.getElementById("name").style.display = registering?"block":"none"; document.getElementById("toggleLink").textContent = registering?"لديك حساب؟ ادخل":"حساب جديد؟ سجّل"; }
+function toggleAuth(e){ e.preventDefault(); registering=!registering; document.getElementById("authTitle").textContent = registering?"إنشاء حساب":"تسجيل الدخول"; document.getElementById("authBtn").textContent = registering?"إنشاء":"دخول"; document.getElementById("name").style.display = registering?"block":"none"; document.getElementById("termsRow").style.display = registering?"block":"none"; document.getElementById("toggleLink").textContent = registering?"لديك حساب؟ ادخل":"حساب جديد؟ سجّل"; }
+let ACTIVITIES = {};
+async function loadActivities(){
+  const r = await (await fetch("/api/activities")).json().catch(()=>({}));
+  ACTIVITIES = r.activities || {};
+  const sel = document.getElementById("bizActivity");
+  if (sel) sel.innerHTML = '<option value="">اختر نشاطك التجاري</option>' + Object.keys(ACTIVITIES).map(a=>`<option>${esc(a)}</option>`).join("");
+}
+function fillInvCategories(){
+  const sel = document.getElementById("invCategory"); if (!sel) return;
+  const cats = (me?.business && ACTIVITIES[me.business.activity]) || [];
+  sel.innerHTML = '<option value="">فئة السلعة (حسب نشاطك)</option>' + cats.map(c=>`<option>${esc(c)}</option>`).join("");
+}
+loadActivities();
 function deviceId(){ let d = localStorage.getItem("oc_device"); if (!d) { d = Math.random().toString(36).slice(2) + Date.now().toString(36); localStorage.setItem("oc_device", d); } return d; }
 async function codeLogin(){
   const identifier = document.getElementById("username").value.trim();
@@ -314,7 +328,8 @@ async function codeLogin(){
   if (r2.securityNotice) setTimeout(()=>toast("⚠️ " + r2.securityNotice), 600);
 }
 async function doAuth(){
-  const body = { username: document.getElementById("username").value.trim(), password: document.getElementById("password").value, name: document.getElementById("name").value.trim(), deviceId: deviceId() };
+  if (registering && !document.getElementById("acceptTerms").checked) return toast("اقبل شروط الاستخدام الخاضعة للقانون الجزائري أولًا");
+  const body = { username: document.getElementById("username").value.trim(), password: document.getElementById("password").value, name: document.getElementById("name").value.trim(), deviceId: deviceId(), acceptTerms: document.getElementById("acceptTerms").checked };
   const refParam = new URLSearchParams(location.search).get("ref");
   if (registering && refParam) body.ref = refParam;
   let r = await api(registering?"/api/register":"/api/login", { method:"POST", body: JSON.stringify(body) });
@@ -540,8 +555,14 @@ async function postMoment(){
     const f = document.getElementById("prodFile").files[0];
     if (!f) return toast("أرفق صورة السلعة");
     if (!myLoc) return toast("حدّد نقطة على الخريطة أولًا 📍");
-    body.productCode = await scanProductCode();
-    if (!body.productCode) return toast("البيع يكون بالرمز — امسح رمز السلعة من مخزونك");
+    if (me?.business?.type === "freelance") {
+      const price = prompt("سعر خدمتك (دج):");
+      if (!price || +price < 100) return toast("حدّد سعر الخدمة (100 دج على الأقل)");
+      body.price = +price;
+    } else {
+      body.productCode = await scanProductCode();
+      if (!body.productCode) return toast("البيع يكون بالرمز — امسح رمز السلعة من مخزونك");
+    }
     body.image = await new Promise(res => { const r = new FileReader(); r.onload = () => res(r.result); r.readAsDataURL(f); });
     body.lat = myLoc.lat; body.lng = myLoc.lng; body.placeLabel = document.getElementById("placeLabel").value;
   }
@@ -872,7 +893,7 @@ function bizLocate(){
 }
 async function upgradeBusiness(){
   const type = document.getElementById("bizType").value;
-  const body = { type, businessName: document.getElementById("bizName").value, activity: document.getElementById("bizActivity").value, wilaya: document.getElementById("bizWilaya").value, skills: document.getElementById("bizSkills").value, rate: document.getElementById("bizRate").value, rcNumber: document.getElementById("bizRc").value, ...(bizLoc || {}) };
+  const body = { type, businessName: document.getElementById("bizName").value, activity: type === "freelance" ? document.getElementById("bizActivityFree").value : document.getElementById("bizActivity").value, wilaya: document.getElementById("bizWilaya").value, skills: document.getElementById("bizSkills").value, rate: document.getElementById("bizRate").value, rcNumber: document.getElementById("bizRc").value, ...(bizLoc || {}) };
   const r = await api("/api/business/upgrade",{method:"POST",body:JSON.stringify(body)});
   if (r.ok) { me = r.user; renderBizStatus(); toast("أُرسل للمراجعة — يُعتمد بعد التحقق من السجل التجاري ⏳"); } else toast(r.note || "تعذّرت الترقية");
 }
@@ -906,6 +927,11 @@ async function modDecide(id, approve){
   toast(r.ok ? (approve?"اعتُمد الإعلان ✅":"رُفض الإعلان") : "تعذّر التنفيذ"); loadPending();
 }
 async function loadInventory(){
+  // Storekeeper is for verified shop accounts only — freelance accounts see no inventory
+  const isShop = me?.business?.type === "shop" && me.business.status === "approved";
+  document.getElementById("inventoryCard").style.display = isShop ? "block" : "none";
+  if (!isShop) return;
+  fillInvCategories();
   const r = await api("/api/inventory");
   if (!r.items) return;
   const t = r.totals;
