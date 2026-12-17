@@ -47,6 +47,9 @@ nav button.active{color:var(--green)}
     <input id="password" type="password" placeholder="كلمة المرور">
     <button id="authBtn" onclick="doAuth()">دخول</button>
     <p class="muted" style="text-align:center"><a href="#" onclick="toggleAuth(event)" id="toggleLink">حساب جديد؟ سجّل</a></p>
+    <hr><p class="muted" style="text-align:center">أو تابع عبر</p>
+    <div id="googleBtn" style="display:flex;justify-content:center;margin:8px 0"></div>
+    <button style="background:#1877f2" onclick="fbLogin()">📘 الدخول عبر فيسبوك</button>
   </section>
 
   <section id="chatsView" style="display:none">
@@ -64,8 +67,20 @@ nav button.active{color:var(--green)}
   </section>
 
   <section id="momentsView" style="display:none">
-    <div class="card"><h3>اللحظات</h3>
-      <textarea id="momentText" placeholder="شارك لحظة..."></textarea><button onclick="postMoment()">نشر</button>
+    <div class="card"><h3>المنشورات</h3>
+      <div style="display:flex;gap:6px;margin-bottom:10px">
+        <button class="catTab" data-cat="" onclick="setCat('',this)">الكل</button>
+        <button class="catTab ghost" data-cat="commercial" onclick="setCat('commercial',this)">🛍️ تجاري</button>
+        <button class="catTab ghost" data-cat="entertainment" onclick="setCat('entertainment',this)">🎭 ترفيهي</button>
+        <button class="catTab ghost" data-cat="news" onclick="setCat('news',this)">📰 أحداث جارية</button>
+      </div>
+      <textarea id="momentText" placeholder="شارك منشورًا..."></textarea>
+      <select id="momentCat" style="width:100%;padding:10px;border:1px solid var(--border);border-radius:10px;margin:6px 0">
+        <option value="entertainment">🎭 ترفيهي</option>
+        <option value="commercial">🛍️ تجاري</option>
+        <option value="news">📰 أحداث جارية</option>
+      </select>
+      <button onclick="postMoment()">نشر</button>
       <div id="momentList"></div>
     </div>
   </section>
@@ -255,11 +270,18 @@ async function toggleVoice(){
     recorder.start(); btn.textContent = "⏹️";
   } catch { toast("تعذّر فتح الميكروفون"); }
 }
-async function loadMoments(){
-  const r = await api("/api/moments");
-  document.getElementById("momentList").innerHTML = (r.moments||[]).map(m=>`<div class="moment"><b>${esc(m.user.name)}</b> <span class="muted">${new Date(m.at).toLocaleString("ar")}</span><p>${esc(m.text)}</p><span class="like" onclick="likeMoment('${m.id}')">❤️ ${m.likes.length}</span></div>`).join("") || '<p class="muted">لا لحظات بعد</p>';
+let currentCat = "";
+const CAT_LABEL = { commercial: "🛍️ تجاري", entertainment: "🎭 ترفيهي", news: "📰 أحداث جارية" };
+function setCat(cat, btn){
+  currentCat = cat;
+  document.querySelectorAll(".catTab").forEach(b => b.classList.toggle("ghost", b.dataset.cat !== cat));
+  loadMoments();
 }
-async function postMoment(){ const t=document.getElementById("momentText"); if(!t.value.trim()) return; await api("/api/moments",{method:"POST",body:JSON.stringify({text:t.value})}); t.value=""; loadMoments(); }
+async function loadMoments(){
+  const r = await api("/api/moments" + (currentCat ? "?category=" + currentCat : ""));
+  document.getElementById("momentList").innerHTML = (r.moments||[]).map(m=>`<div class="moment"><b>${esc(m.user.name)}${m.user.verified?" ✅":""}</b> <span class="muted">${CAT_LABEL[m.category||"entertainment"]} · ${new Date(m.at).toLocaleString("ar")}</span><p>${esc(m.text)}</p><span class="like" onclick="likeMoment('${m.id}')">❤️ ${m.likes.length}</span></div>`).join("") || '<p class="muted">لا منشورات في هذا القسم بعد</p>';
+}
+async function postMoment(){ const t=document.getElementById("momentText"); if(!t.value.trim()) return; await api("/api/moments",{method:"POST",body:JSON.stringify({text:t.value, category: document.getElementById("momentCat").value})}); t.value=""; loadMoments(); }
 async function likeMoment(id){ await api("/api/moments/"+id+"/like",{method:"POST"}); loadMoments(); }
 async function vStart(kind){
   const val = document.getElementById(kind==="email"?"vEmail":"vPhone").value.trim();
@@ -315,6 +337,31 @@ async function ratePeer(n){
   const r = await api("/api/ratings",{method:"POST",body:JSON.stringify({to:peer, stars:n})});
   if (r.ok) { toast("شكرًا، سُجّل تقييمك ⭐"); loadRating(peer); } else toast("غير مؤهل للتقييم بعد");
 }
+async function initSocial(){
+  const cfg = await (await fetch("/api/config-public")).json().catch(()=>({}));
+  if (cfg.googleClientId) {
+    const s = document.createElement("script"); s.src = "https://accounts.google.com/gsi/client"; s.async = true;
+    s.onload = () => { google.accounts.id.initialize({ client_id: cfg.googleClientId, callback: async (resp) => {
+      const r = await api("/api/auth/google",{method:"POST",body:JSON.stringify({idToken: resp.credential})});
+      if (r.token) { token = r.token; localStorage.setItem("oc_token", token); me = r.user; enter(); } else toast("فشل دخول Google");
+    }}); google.accounts.id.renderButton(document.getElementById("googleBtn"), { theme: "outline", size: "large", text: "continue_with" }); };
+    document.head.appendChild(s);
+  } else document.getElementById("googleBtn").innerHTML = '<span class="muted">دخول Google يُفعَّل قريبًا</span>';
+  if (cfg.fbAppId) {
+    const s = document.createElement("script"); s.src = "https://connect.facebook.net/ar_AR/sdk.js"; s.async = true;
+    s.onload = () => FB.init({ appId: cfg.fbAppId, cookie: true, xfbml: false, version: "v21.0" });
+    document.head.appendChild(s);
+  }
+}
+function fbLogin(){
+  if (!window.FB) return toast("دخول فيسبوك يُفعَّل قريبًا");
+  FB.login(async (resp) => {
+    if (!resp.authResponse) return toast("أُلغي دخول فيسبوك");
+    const r = await api("/api/auth/facebook",{method:"POST",body:JSON.stringify({accessToken: resp.authResponse.accessToken})});
+    if (r.token) { token = r.token; localStorage.setItem("oc_token", token); me = r.user; enter(); } else toast("فشل دخول فيسبوك");
+  }, { scope: "public_profile,email" });
+}
+initSocial();
 if (token) enter();
 </script>
 </body>
