@@ -1339,6 +1339,70 @@ app.get("/api/moments", auth, (req, res) => {
     return { ...m, distanceKm, featured: i < 3 && trustPercent >= 70, authorPercent: trustPercent, productName: sellerInv ? sellerInv.name : null, productImage: sellerInv ? sellerInv.image : null, currentPrice: sellerInv ? sellerInv.price : null, stock: sellerInv ? sellerInv.stock : null, user: db.users[m.from] ? publicUser(db.users[m.from]) : { name: m.from } };
   }) });
 });
+// ===== OussFeed: algorithmic social network ("لأجلك") =====
+// Personalized ranking. RP (author reputation) stays the dominant signal per the owner's rule;
+// personalization comes from the viewer's own behavior: interest categories (likes/comments),
+// affinity (transactions + messages with the author), recency decay, proximity for commerce,
+// diversity caps, and one exploration slot. Following never boosts.
+function algoScore(viewer, m) {
+  const author = db.users[m.from];
+  const rp = author ? trustView(author).percent : 5;
+  const ageH = Math.max(0, (Date.now() - m.at) / 3600000);
+  const recency = Math.max(0, 60 - ageH * 2); // decays over ~30h
+  // interest: categories the viewer liked/commented on
+  const cat = m.category || "entertainment";
+  let interest = 0;
+  for (const x of db.moments) {
+    if ((x.category || "entertainment") !== cat) continue;
+    if ((x.likes || []).includes(viewer.id)) interest += 6;
+    if ((x.comments || []).some(c => c.from === viewer.id)) interest += 10;
+  }
+  interest = Math.min(interest, 120);
+  // affinity: real relationship with the author (transactions + messages), not following
+  let affinity = 0;
+  if (m.from !== viewer.id) {
+    affinity += Math.min(40, db.messages.filter(x => (x.from === viewer.id && x.to === m.from) || (x.from === m.from && x.to === viewer.id)).length * 2);
+    affinity += Math.min(60, db.orders.filter(o => o.status === "delivered" && ((o.buyer === viewer.id && o.seller === m.from) || (o.seller === viewer.id && o.buyer === m.from))).length * 20);
+  }
+  // quality signals
+  const quality = Math.min((m.likes?.length || 0), 30) * 1.5 + Math.min((m.comments?.length || 0), 20) * 3 - (m.dislikes?.length || 0) * 6;
+  // proximity (commerce)
+  let proximity = 0;
+  const viewerLoc = viewer.lastLocation || viewer.business?.location || null;
+  if (cat === "commercial" && viewerLoc && m.location) {
+    const d = haversineKm(viewerLoc, m.location);
+    proximity = d <= 5 ? 50 : d <= 20 ? 30 : d <= 50 ? 15 : 0;
+  }
+  const score = rp * 10 + interest + affinity + recency + quality + proximity;
+  const reasons = [];
+  if (rp >= 70) reasons.push("RP مرتفع");
+  if (interest >= 30) reasons.push("لأنك تتفاعل مع هذا النوع");
+  if (affinity >= 20) reasons.push("تعاملت مع هذا الحساب من قبل");
+  if (proximity >= 30) reasons.push("قريب منك");
+  if (ageH < 2) reasons.push("جديد");
+  return { score, rp, reasons };
+}
+app.get("/api/feed", auth, (req, res) => {
+  const viewer = req.user;
+  const visible = new Set([viewer.id, ...viewer.contacts, ...Object.values(db.users).filter(u => privacyOf(u).postsAudience === "public").map(u => u.id)]);
+  const pool = db.moments.filter(m => visible.has(m.from) && !(viewer.blocked || []).includes(m.from) && !(db.users[m.from]?.blocked || []).includes(viewer.id) && (m.status !== "pending" || m.from === viewer.id));
+  const scored = pool.map(m => ({ m, ...algoScore(viewer, m) })).sort((a, b) => b.score - a.score);
+  // diversity: max 2 posts per author in the top feed; then exploration: 1 newer low-RP post
+  const perAuthor = {}; const feed = [];
+  for (const s of scored) {
+    const n = perAuthor[s.m.from] || 0;
+    if (n >= 2) continue;
+    perAuthor[s.m.from] = n + 1; feed.push(s);
+    if (feed.length >= 30) break;
+  }
+  const explore = scored.find(s => !feed.includes(s) && (Date.now() - s.m.at) < 86400000 && s.rp < 50);
+  if (explore) feed.splice(Math.min(5, feed.length), 0, { ...explore, reasons: [...explore.reasons, "اكتشاف جديد"] });
+  res.json({ feed: feed.map(({ m, score, rp, reasons }) => {
+    const sellerInv = m.productCode ? (db.inventory?.[m.from]?.[m.productCode]) : null;
+    return { ...m, algoScore: Math.round(score), authorPercent: rp, reasons, productName: sellerInv ? sellerInv.name : null, productImage: sellerInv ? sellerInv.image : null, currentPrice: sellerInv ? sellerInv.price : null, stock: sellerInv ? sellerInv.stock : null, user: db.users[m.from] ? publicUser(db.users[m.from]) : { name: m.from } };
+  }) });
+});
+
 app.post("/api/moments", express.json({ limit: "3mb" }), auth, (req, res) => {
   const text = String(req.body?.text || "").slice(0, 500);
   if (!text) return res.status(400).json({ error: "empty" });
