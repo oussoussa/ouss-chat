@@ -3,7 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>OussChat — مراسلة</title>
+<title>OussChat™ — مراسلة</title>
+<link rel="icon" href="/logo.webp">
 <script src="/socket.io/socket.io.js"></script>
 <style>
 :root{--green:#07c160;--bg:#ededed;--card:#fff;--text:#191919;--muted:#888;--border:#e5e5e5}
@@ -44,9 +45,10 @@ body.blurred main{filter:blur(18px)}
 </head>
 <body>
 <div id="watermark"></div>
-<header>💬 OussChat — 🇩🇿 للجزائر فقط</header>
+<header style="background:#101312;color:#e8c873"><img src="/logo.webp" alt="OussChat" style="height:44px;vertical-align:middle;border-radius:10px"> OussChat™ — 🇩🇿 للجزائر فقط</header>
 <main>
   <section id="authView" class="card">
+    <div style="text-align:center"><img src="/logo.webp" alt="OussChat" style="width:180px;border-radius:16px"></div>
     <h3 id="authTitle">تسجيل الدخول</h3>
     <input id="username" placeholder="اسم المستخدم (إنجليزي)">
     <input id="name" placeholder="الاسم الظاهر (للتسجيل الجديد)" style="display:none">
@@ -175,6 +177,24 @@ body.blurred main{filter:blur(18px)}
       <button class="ghost" onclick="unlinkPlatform('google')">فك ربط Google</button>
       <button class="ghost" onclick="unlinkPlatform('facebook')">فك ربط فيسبوك</button>
     </div>
+    <div class="card" id="modCard" style="display:none"><h3>🛡️ لوحة المشرف — إعلانات بانتظار الموافقة</h3>
+      <button class="ghost" onclick="loadPending()">تحديث القائمة</button>
+      <div id="pendingList"></div>
+    </div>
+    <div class="card"><h3>🔒 الخصوصية</h3>
+      <p class="muted">صورة حسابك لا تظهر للعامة إلا بموافقتك</p>
+      <input id="avatarFile" type="file" accept="image/*"><button class="ghost" onclick="uploadAvatar()">رفع صورة الحساب</button>
+      <label class="muted">من يرى صورتي؟</label>
+      <select id="pvAvatar" style="width:100%;padding:10px;border:1px solid var(--border);border-radius:10px"><option value="private">لا أحد</option><option value="contacts">جهات اتصالي فقط</option><option value="public">العامة</option></select>
+      <label class="muted">من يرى اتصالي الآن؟</label>
+      <select id="pvOnline" style="width:100%;padding:10px;border:1px solid var(--border);border-radius:10px"><option value="private">لا أحد</option><option value="contacts">جهات اتصالي فقط</option><option value="public">العامة</option></select>
+      <label class="muted">من يراسلني؟</label>
+      <select id="pvMsgs" style="width:100%;padding:10px;border:1px solid var(--border);border-radius:10px"><option value="contacts">جهات اتصالي فقط</option><option value="everyone">الجميع</option></select>
+      <label style="display:block;margin:6px 0"><input type="checkbox" id="pvDiscover" style="width:auto"> الظهور في البحث</label>
+      <label style="display:block;margin:6px 0"><input type="checkbox" id="pvReceipts" style="width:auto"> إيصالات القراءة</label>
+      <label style="display:block;margin:6px 0"><input type="checkbox" id="pvLocation" style="width:auto"> مشاركة الموقع لترتيب العروض القريبة</label>
+      <button onclick="savePrivacy()">حفظ الخصوصية</button>
+    </div>
     <div class="card"><h3>🛡️ الأمان</h3>
       <button class="ghost" onclick="setupTotp()">تفعيل المصادقة الثنائية (2FA)</button>
       <button class="ghost" onclick="changePassword()">تغيير كلمة المرور</button>
@@ -218,6 +238,15 @@ async function doAuth(){
     const code = prompt("أدخل رمز المصادقة الثنائية:");
     if (code) r = await api("/api/login", { method:"POST", body: JSON.stringify({ ...body, totp: code }) });
   }
+  if (r.error === "banned") {
+    toast(r.ban === "permanent" ? "حسابك محظور نهائيًا بسبب بلاغات مؤكدة" : "حسابك موقوف مؤقتًا بسبب بلاغات مؤكدة");
+    const text = prompt("يمكنك الطعن في الحظر — اكتب تبريرك:");
+    if (text) {
+      const a = await api("/api/appeal",{method:"POST",body:JSON.stringify({username:body.username,password:body.password,text})});
+      toast(a.ok ? "استُلم طعنك وسيُراجَع" : "تعذّر إرسال الطعن");
+    }
+    return;
+  }
   if (!r.token) return toast(r.error==="algeria_only"?"هذا التطبيق متاح في الجزائر فقط 🇩🇿":r.error==="username_taken"?"اسم المستخدم مستعمل":r.error==="bad_credentials"?"بيانات خاطئة":"تحقق من البيانات");
   token = r.token; localStorage.setItem("oc_token", token); me = r.user; enter();
 }
@@ -226,16 +255,19 @@ async function enter(){
   me = r.user;
   document.getElementById("authView").style.display="none";
   document.getElementById("mainNav").style.display="flex";
-  document.getElementById("meCard").innerHTML = `<div class="row"><div class="avatar">${me.avatar}</div><div><b>${esc(me.name)}${me.verified?" ✅":""}</b><div class="muted">@${me.username}</div></div></div>`;
+  document.getElementById("meCard").innerHTML = `<div class="row"><div class="avatar">${me.avatar}</div><div><b>${esc(me.name)}${me.verified?" ✅":""}${me.official?' <span style="color:#07c160">🏅 رسمي</span>':""}</b><div class="muted">@${me.username}</div></div></div><div class="muted" style="text-align:center">OussChat™ علامة محمية — الحسابات الرسمية تحمل شارة 🏅 فقط</div>`;
   const v = me.verif || {};
   document.getElementById("verifStatus").textContent = `البريد: ${v.email?"موثّق ✅":"غير موثّق"} · الهاتف: ${v.phone?"موثّق ✅":"غير موثّق"} · الهوية: ${v.id==="approved"?"موثّقة ✅":v.id==="pending"?"قيد المراجعة ⏳":v.id==="rejected"?"مرفوضة ❌":"غير موثّقة"}`;
   renderLinkStatus(); refreshWatermark(); renderBizStatus();
+  if (me.role === "moderator") { document.getElementById("modCard").style.display = "block"; loadPending(); }
+  loadPrivacy();
   navigator.geolocation?.getCurrentPosition(p => api("/api/location",{method:"POST",body:JSON.stringify({lat:p.coords.latitude,lng:p.coords.longitude})}), () => {});
   const addParam = new URLSearchParams(location.search).get("add");
   if (addParam && addParam !== me.username) { await addContact(addParam); toast("أُضيف " + addParam + " ✅"); history.replaceState({}, "", "/"); }
   socket = io({ auth: { token } });
   socket.on("message", m => { if (peer && (m.from===peer || m.to===peer)) { addBubble(m); if (m.from===peer) socket.emit("read",{peer}); } loadChats(); });
   socket.on("groupMessage", m => { if (currentGroup === m.group) { const d = document.createElement("div"); d.className = "bubble " + (m.from===me.id?"me":""); d.innerHTML = `<b>@${esc(m.from)}</b> ${esc(m.text)}`; document.getElementById("groupMsgs").appendChild(d); } });
+  socket.on("blocked", b => toast(b.note || "محظور"));
   socket.on("read", () => { document.querySelectorAll(".ticks").forEach(t=>t.textContent="✓✓"); });
   socket.on("edited", m => { const el = document.getElementById("msg-"+m.id); if (el) el.querySelector(".mtext").textContent = m.text + " (معدّلة)"; });
   socket.on("deleted", ({id}) => { const el = document.getElementById("msg-"+id); if (el) el.remove(); });
@@ -306,8 +338,8 @@ function addBubble(m){
   let inner = "";
   if (m.replyTo) inner += `<div class="muted" style="font-size:12px">↩ رد على رسالة</div>`;
   if (m.kind==="image" && m.viewOnce && m.from!==me.id) inner += m.viewed ? `<span class="muted">👁️ صورة شوهدت واختفت</span>` : `<button onclick="viewOnceImg('${m.id}',this)">👁️ صورة لمرة واحدة — اضغط للعرض</button>`;
-  else if (m.kind==="image" && m.media) inner += `<img src="/api/media/${m.media}" style="max-width:100%;border-radius:8px">`;
-  else if (m.kind==="voice" && m.media) inner += `<audio controls src="/api/media/${m.media}" style="width:200px"></audio>`;
+  else if (m.kind==="image" && m.media) inner += `<img src="/api/media/${m.media}?t=${token}" style="max-width:100%;border-radius:8px">`;
+  else if (m.kind==="voice" && m.media) inner += `<audio controls src="/api/media/${m.media}?t=${token}" style="width:200px"></audio>`;
   else inner += `<span class="mtext">${esc(m.text)}${m.edited?" (معدّلة)":""}</span>`;
   inner += `<div class="muted" style="font-size:11px;text-align:left">${time} ${m.from===me.id?`<span class="ticks">${m.read?"✓✓":"✓"}</span>`:""}</div>`;
   inner += `<div style="font-size:12px"><a href="#" onclick="setReply('${m.id}');return false">رد</a>${m.from===me.id&&m.kind==="text"?` · <a href="#" onclick="editMsg('${m.id}');return false">تعديل</a> · <a href="#" onclick="delMsg('${m.id}');return false">حذف</a>`:""}</div>`;
@@ -353,7 +385,7 @@ function setCat(cat, btn){
 async function loadMoments(){
   const r = await api("/api/moments" + (currentCat ? "?category=" + currentCat : ""));
   (r.moments||[]).filter(m=>m.category==="commercial").forEach(m=>api("/api/ads/track",{method:"POST",body:JSON.stringify({postId:m.id})}));
-  document.getElementById("momentList").innerHTML = (r.moments||[]).map(m=>`<div class="moment">${m.featured?'<div style="color:#f59e0b;font-weight:bold">⭐ مميّز — تقييم عالٍ</div>':""}<b>${esc(m.user.name)}${m.user.verified?" ✅":""}</b> <span class="muted">★ ${m.authorStars||""} · ${CAT_LABEL[m.category||"entertainment"]} · ${new Date(m.at).toLocaleString("ar")}</span><p>${esc(m.text)}</p>${m.image?`<img src="/api/media/${m.image}" style="max-width:100%;border-radius:10px">`:""}${m.location?`<div class="muted">📍 ${esc(m.location.label||"")}${m.distanceKm!=null?` · على بعد ${m.distanceKm} كم`:""} <a href="https://www.openstreetmap.org/?mlat=${m.location.lat}&mlon=${m.location.lng}#map=15/${m.location.lat}/${m.location.lng}" target="_blank">عرض على الخريطة</a></div><iframe src="https://www.openstreetmap.org/export/embed.html?bbox=${m.location.lng-0.01}%2C${m.location.lat-0.01}%2C${m.location.lng+0.01}%2C${m.location.lat+0.01}&layer=mapnik&marker=${m.location.lat}%2C${m.location.lng}" style="width:100%;height:180px;border:0;border-radius:10px"></iframe>`:""}${m.sellerVerified?`<div class="muted">✅ بائع موثّق الهوية</div><button onclick="orderPost('${m.id}')">🛒 اطلب الآن (دفع محمي)</button>`:""}<span class="like" onclick="likeMoment('${m.id}')">❤️ ${m.likes.length}</span> <span class="like" onclick="sharePost('${m.id}')">🔗 مشاركة</span> <span class="like" onclick="reportPost('${m.id}')">🚩 إبلاغ</span></div>`).join("") || '<p class="muted">لا منشورات في هذا القسم بعد</p>';
+  document.getElementById("momentList").innerHTML = (r.moments||[]).map(m=>`<div class="moment">${m.status==="pending"?'<div style="color:#d97706;font-weight:bold">⏳ بانتظار موافقة المشرفين — لا يظهر للآخرين بعد</div>':""}${m.featured?'<div style="color:#f59e0b;font-weight:bold">⭐ مميّز — تقييم عالٍ</div>':""}<b>${esc(m.user.name)}${m.user.verified?" ✅":""}${m.user.official?" 🏅":""}</b> <span class="muted">★ ${m.authorStars||""} · ${CAT_LABEL[m.category||"entertainment"]} · ${new Date(m.at).toLocaleString("ar")}</span><p>${esc(m.text)}</p>${m.image?`<img src="/api/media/${m.image}?t=${token}" style="max-width:100%;border-radius:10px">`:""}${m.location?`<div class="muted">📍 ${esc(m.location.label||"")}${m.distanceKm!=null?` · على بعد ${m.distanceKm} كم`:""} <a href="https://www.openstreetmap.org/?mlat=${m.location.lat}&mlon=${m.location.lng}#map=15/${m.location.lat}/${m.location.lng}" target="_blank">عرض على الخريطة</a></div><iframe src="https://www.openstreetmap.org/export/embed.html?bbox=${m.location.lng-0.01}%2C${m.location.lat-0.01}%2C${m.location.lng+0.01}%2C${m.location.lat+0.01}&layer=mapnik&marker=${m.location.lat}%2C${m.location.lng}" style="width:100%;height:180px;border:0;border-radius:10px"></iframe>`:""}${m.sellerVerified?`<div class="muted">✅ بائع موثّق الهوية</div><button onclick="orderPost('${m.id}')">🛒 اطلب الآن (دفع محمي)</button>`:""}<span class="like" onclick="likeMoment('${m.id}')">❤️ ${m.likes.length}</span> <span class="like" onclick="sharePost('${m.id}')">🔗 مشاركة</span> <span class="like" onclick="reportPost('${m.id}')">🚩 إبلاغ</span></div>`).join("") || '<p class="muted">لا منشورات في هذا القسم بعد</p>';
 }
 let myLoc = null;
 function useMyLocation(){
@@ -374,7 +406,7 @@ async function postMoment(){
     body.lat = myLoc.lat; body.lng = myLoc.lng; body.placeLabel = document.getElementById("placeLabel").value;
   }
   const r = await api("/api/moments",{method:"POST",body:JSON.stringify(body)});
-  if (r.ok) { t.value=""; loadMoments(); toast("نُشر ✅"); }
+  if (r.ok) { t.value=""; loadMoments(); toast(cat==="commercial" ? "أُرسل الإعلان — يظهر بعد موافقة المشرفين ⏳" : "نُشر ✅"); }
   else toast(r.note || "تعذّر النشر");
 }
 async function likeMoment(id){ await api("/api/moments/"+id+"/like",{method:"POST"}); loadMoments(); }
@@ -608,13 +640,41 @@ async function loadBusinesses(type){
 async function viewOnceImg(id, btn){
   const r = await api(`/api/messages/${id}/view-once`,{method:"POST"});
   if (!r.ok) { btn.textContent = "👁️ اختفت الصورة"; return; }
-  btn.outerHTML = `<img src="/api/media/${r.file}" style="max-width:100%;border-radius:8px"><div class="muted">👁️ ستختفي هذه الصورة</div>`;
+  btn.outerHTML = `<img src="/api/media/${r.file}?t=${token}" style="max-width:100%;border-radius:8px"><div class="muted">👁️ ستختفي هذه الصورة</div>`;
 }
 async function reportPost(id){
   const reason = prompt("سبب الإبلاغ (احتيال، محتوى مسيء، سلعة وهمية...):");
   if (!reason) return;
   const r = await api("/api/reports",{method:"POST",body:JSON.stringify({targetType:"post",targetId:id,reason})});
   toast(r.ok ? "أُرسل الإبلاغ — يُراجَع، والإبلاغ الصحيح يؤثر على تقييم المخالف" : "تعذّر الإبلاغ");
+}
+async function loadPending(){
+  const r = await api("/api/mod/pending");
+  document.getElementById("pendingList").innerHTML = (r.pending||[]).map(m=>`<div class="moment"><b>@${esc(m.from)}</b><p>${esc(m.text)}</p>${m.image?`<img src="/api/media/${m.image}?t=${token}" style="max-width:100%;border-radius:10px">`:""}<div style="display:flex;gap:6px"><button onclick="modDecide('${m.id}',true)">✅ موافقة</button><button class="ghost" onclick="modDecide('${m.id}',false)">❌ رفض</button></div></div>`).join("") || '<p class="muted">لا إعلانات معلّقة</p>';
+}
+async function modDecide(id, approve){
+  const r = await api("/api/mod/decide",{method:"POST",body:JSON.stringify({id,approve})});
+  toast(r.ok ? (approve?"اعتُمد الإعلان ✅":"رُفض الإعلان") : "تعذّر التنفيذ"); loadPending();
+}
+async function loadPrivacy(){
+  const r = await api("/api/privacy"); const p = r.privacy || {};
+  document.getElementById("pvAvatar").value = p.avatar || "contacts";
+  document.getElementById("pvOnline").value = p.online || "contacts";
+  document.getElementById("pvMsgs").value = p.messagesFrom || "contacts";
+  document.getElementById("pvDiscover").checked = p.discoverable !== false;
+  document.getElementById("pvReceipts").checked = p.readReceipts !== false;
+  document.getElementById("pvLocation").checked = p.locationShare !== false;
+}
+async function savePrivacy(){
+  const body = { avatar: document.getElementById("pvAvatar").value, online: document.getElementById("pvOnline").value, messagesFrom: document.getElementById("pvMsgs").value, discoverable: document.getElementById("pvDiscover").checked, readReceipts: document.getElementById("pvReceipts").checked, locationShare: document.getElementById("pvLocation").checked };
+  const r = await api("/api/privacy",{method:"POST",body:JSON.stringify(body)});
+  toast(r.ok ? "حُفظت الخصوصية 🔒" : "تعذّر الحفظ");
+}
+async function uploadAvatar(){
+  const f = document.getElementById("avatarFile").files[0]; if (!f) return toast("اختر صورة");
+  const img = await new Promise(res => { const r = new FileReader(); r.onload = () => res(r.result); r.readAsDataURL(f); });
+  const r = await api("/api/profile/avatar",{method:"POST",body:JSON.stringify({image:img})});
+  toast(r.ok ? "رُفعت الصورة — ظهورها حسب إعداد الخصوصية" : "تعذّر الرفع");
 }
 if (token) enter();
 </script>
