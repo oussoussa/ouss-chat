@@ -225,6 +225,53 @@ app.post("/api/admin/wallet/decide", adminOnly, (req, res) => {
   save(); res.json({ ok: true, entry: e });
 });
 
+// --- Orders & delivery: escrow hold, two-party confirmation, map points ---
+db.orders = db.orders || [];
+app.post("/api/orders", auth, rateLimit(60000, 10), (req, res) => {
+  if (!checkPin(req, res)) return;
+  const post = db.moments.find(m => m.id === String(req.body?.postId || "") && m.category === "commercial");
+  if (!post) return res.status(404).json({ error: "post_not_found" });
+  if (post.from === req.user.id) return res.status(400).json({ error: "own_post" });
+  const amount = Number(req.body?.amount);
+  if (!amount || amount < 100) return res.status(400).json({ error: "invalid_amount" });
+  const lat = Number(req.body?.lat), lng = Number(req.body?.lng);
+  if (!Number.isFinite(lat) || !Number.isFinite(lng) || lat < 18 || lat > 37.5 || lng < -9 || lng > 12) return res.status(400).json({ error: "delivery_point_required" });
+  const w = walletOf(req.user);
+  if (w.balance < amount) return res.status(400).json({ error: "insufficient_balance" });
+  w.balance -= amount; // escrow hold until both parties confirm
+  const order = { id: crypto.randomBytes(6).toString("hex"), postId: post.id, buyer: req.user.id, seller: post.from, amount,
+    productLocation: post.location, deliveryLocation: { lat: Math.round(lat * 1e6) / 1e6, lng: Math.round(lng * 1e6) / 1e6, label: String(req.body?.placeLabel || "").slice(0, 80) },
+    status: "pending_seller", sellerConfirmed: false, buyerConfirmed: false, at: Date.now() };
+  db.orders.push(order);
+  addLedger(req.user, "escrow_hold", -amount, "طلب " + order.id);
+  save(); res.json({ ok: true, order, balance: w.balance });
+});
+app.get("/api/orders", auth, (req, res) => {
+  res.json({ orders: db.orders.filter(o => o.buyer === req.user.id || o.seller === req.user.id).slice(-30).reverse().map(o => ({ ...o, post: db.moments.find(m => m.id === o.postId) || null })) });
+});
+app.post("/api/orders/:id/confirm-seller", auth, (req, res) => {
+  const o = db.orders.find(x => x.id === req.params.id && x.seller === req.user.id);
+  if (!o || o.status !== "pending_seller") return res.status(400).json({ error: "invalid_state" });
+  o.sellerConfirmed = true; o.status = "shipped"; save();
+  res.json({ ok: true, order: o });
+});
+app.post("/api/orders/:id/confirm-buyer", auth, (req, res) => {
+  const o = db.orders.find(x => x.id === req.params.id && x.buyer === req.user.id);
+  if (!o || o.status !== "shipped") return res.status(400).json({ error: "invalid_state" });
+  o.buyerConfirmed = true; o.status = "delivered";
+  walletOf(db.users[o.seller]).balance += o.amount; // release escrow only after both confirmations
+  addLedger(db.users[o.seller], "sale_received", o.amount, "طلب " + o.id);
+  save(); res.json({ ok: true, order: o });
+});
+app.post("/api/orders/:id/cancel", auth, (req, res) => {
+  const o = db.orders.find(x => x.id === req.params.id && (x.buyer === req.user.id || x.seller === req.user.id));
+  if (!o || o.status !== "pending_seller") return res.status(400).json({ error: "invalid_state" });
+  o.status = "cancelled";
+  walletOf(db.users[o.buyer]).balance += o.amount; // refund escrow
+  addLedger(db.users[o.buyer], "escrow_refund", o.amount, "طلب " + o.id);
+  save(); res.json({ ok: true, order: o });
+});
+
 function adminOnly(req, res, next) {
   if (!process.env.ADMIN_KEY || req.headers["x-admin-key"] !== process.env.ADMIN_KEY) return res.status(403).json({ error: "forbidden" });
   next();
