@@ -42,7 +42,21 @@ app.use("/api", (req, res, next) => {
   if (arr.length > 300) return res.status(429).json({ error: "rate_limited" });
   next();
 });
-app.use(express.static(path.join(__dirname, "public")));
+// Performance: gzip compression + long-lived caching for static assets
+const zlib = require("zlib");
+app.use((req, res, next) => {
+  if (!/gzip/.test(req.headers["accept-encoding"] || "") || req.method !== "GET") return next();
+  const origSend = res.send.bind(res);
+  res.send = (body) => {
+    if (typeof body === "string" && body.length > 1024 && /text|json|javascript/.test(res.getHeader("Content-Type") || "")) {
+      res.setHeader("Content-Encoding", "gzip");
+      return origSend(zlib.gzipSync(body));
+    }
+    return origSend(body);
+  };
+  next();
+});
+app.use(express.static(path.join(__dirname, "public"), { maxAge: "7d", etag: true, setHeaders: (res, p) => { if (p.endsWith("index.html") || p.endsWith("sw.js")) res.setHeader("Cache-Control", "no-cache"); } }));
 
 // Rate limiting + brute-force lockout
 const hits = new Map();
@@ -95,6 +109,28 @@ function backupDb() {
 }
 let db = { users: {}, messages: [], moments: [] };
 try { db = JSON.parse(fs.readFileSync(DB_FILE, "utf8")); } catch {}
+// Real database: when DATABASE_URL is set (PostgreSQL), state lives in PG (JSONB) with the
+// local file kept as an instant backup. Without it, the atomic JSON file remains the store.
+let pgPool = null, pgReady = false, pgSaveTimer = null;
+async function initPg() {
+  if (!process.env.DATABASE_URL) return;
+  try {
+    const { Pool } = require("pg");
+    pgPool = new Pool({ connectionString: process.env.DATABASE_URL, ssl: /sslmode=require|neon\.tech|supabase/.test(process.env.DATABASE_URL) ? { rejectUnauthorized: false } : undefined, max: 5 });
+    await pgPool.query("CREATE TABLE IF NOT EXISTS app_state (id INT PRIMARY KEY, data JSONB NOT NULL, updated_at TIMESTAMPTZ DEFAULT now())");
+    const r = await pgPool.query("SELECT data FROM app_state WHERE id = 1");
+    if (r.rows[0]?.data) { db = r.rows[0].data; console.log("Loaded state from PostgreSQL"); }
+    else { await pgPool.query("INSERT INTO app_state (id, data) VALUES (1, $1) ON CONFLICT (id) DO NOTHING", [JSON.stringify(db)]); console.log("Seeded PostgreSQL from local state"); }
+    pgReady = true;
+  } catch (e) { console.error("PostgreSQL unavailable, using file store:", e.message); pgPool = null; }
+}
+function pgSave() {
+  if (!pgReady || !pgPool) return;
+  clearTimeout(pgSaveTimer);
+  pgSaveTimer = setTimeout(() => {
+    pgPool.query("INSERT INTO app_state (id, data, updated_at) VALUES (1, $1, now()) ON CONFLICT (id) DO UPDATE SET data = $1, updated_at = now()", [JSON.stringify(db)]).catch(e => console.error("PG save failed:", e.message));
+  }, 400);
+}
 function save() {
   try {
     fs.mkdirSync(DATA_DIR, { recursive: true });
@@ -103,6 +139,7 @@ function save() {
     fs.renameSync(tmp, DB_FILE); // atomic: a crash mid-write can never corrupt the database
     try { fs.copyFileSync(DB_FILE, DB_FILE + ".bak"); } catch {}
   } catch {}
+  pgSave();
 }
 // Security audit log (append-only)
 function audit(event, detail) {
@@ -842,7 +879,7 @@ function auth(req, res, next) {
   req.user = u; next();
 }
 
-app.get("/health", (req, res) => res.json({ ok: true }));
+app.get("/health", (req, res) => res.json({ ok: true, db: pgReady ? "postgresql" : "file", uptime: Math.round(process.uptime()), users: Object.keys(db.users).length }));
 app.get("/api/config-public", (req, res) => res.json({ googleClientId: process.env.GOOGLE_CLIENT_ID || "", fbAppId: process.env.FB_APP_ID || "" }));
 
 // Social sign-in: Google ID token + Facebook access token (verified server-side)
@@ -1100,7 +1137,7 @@ app.get("/api/search", auth, (req, res) => {
   res.json({ users: found });
 });
 // Product & category search — priority always by the seller's rating
-app.get("/api/search/products", auth, (req, res) => {
+app.get("/api/search/products", auth, rateLimit(60000, 60), (req, res) => {
   const q = String(req.query.q || "").trim().toLowerCase();
   const cat = String(req.query.category || "").trim();
   const viewerLoc = req.user.lastLocation || req.user.business?.location || null;
@@ -1120,6 +1157,34 @@ app.get("/api/search/products", auth, (req, res) => {
   results.sort((a, b) => b.sellerPercent - a.sellerPercent || (a.distanceKm ?? 1e9) - (b.distanceKm ?? 1e9) || b.stock - a.stock);
   const categories = [...new Set(Object.values(db.inventory || {}).flatMap(inv => Object.values(inv).map(p => p.category).filter(Boolean)))];
   res.json({ products: results.slice(0, 60), categories });
+});
+// Chat search, pinned conversations, starred messages
+app.get("/api/search/messages", auth, rateLimit(60000, 60), (req, res) => {
+  const q = String(req.query.q || "").trim().toLowerCase();
+  if (q.length < 2) return res.json({ results: [] });
+  const results = db.messages.filter(m => (m.from === req.user.id || m.to === req.user.id) && m.kind === "text" && m.text.toLowerCase().includes(q))
+    .slice(-40).reverse().map(m => ({ id: m.id, peer: m.from === req.user.id ? m.to : m.from, text: m.text.slice(0, 160), at: m.at, mine: m.from === req.user.id }));
+  res.json({ results });
+});
+app.post("/api/chats/pin", auth, (req, res) => {
+  const peer = String(req.body?.peer || "");
+  if (!db.users[peer]) return res.status(404).json({ error: "not_found" });
+  req.user.pinnedChats = req.user.pinnedChats || [];
+  const i = req.user.pinnedChats.indexOf(peer);
+  if (i >= 0) req.user.pinnedChats.splice(i, 1); else req.user.pinnedChats.unshift(peer);
+  save(); res.json({ ok: true, pinned: req.user.pinnedChats });
+});
+app.post("/api/messages/:id/star", auth, (req, res) => {
+  const m = db.messages.find(x => x.id === req.params.id && (x.from === req.user.id || x.to === req.user.id));
+  if (!m) return res.status(404).json({ error: "not_found" });
+  req.user.starred = req.user.starred || [];
+  const i = req.user.starred.indexOf(m.id);
+  if (i >= 0) req.user.starred.splice(i, 1); else req.user.starred.push(m.id);
+  save(); res.json({ ok: true, starred: i < 0 });
+});
+app.get("/api/messages/starred", auth, (req, res) => {
+  const ids = req.user.starred || [];
+  res.json({ messages: db.messages.filter(m => ids.includes(m.id)).slice(-50).reverse() });
 });
 app.get("/api/by-id/:accountId", auth, (req, res) => {
   const u = Object.values(db.users).find(x => ensureAccountId(x).toLowerCase() === String(req.params.accountId || "").toLowerCase());
@@ -1188,7 +1253,8 @@ app.get("/api/chats", auth, (req, res) => {
   const mine = db.messages.filter(m => m.from === req.user.id || m.to === req.user.id);
   const peers = {};
   for (const m of mine) { const p = m.from === req.user.id ? m.to : m.from; if (!peers[p] || peers[p].at < m.at) peers[p] = m; }
-  res.json({ chats: Object.entries(peers).map(([id, m]) => ({ user: db.users[id] ? publicUser(db.users[id]) : { id, name: id }, last: m.kind === "image" ? "🖼️ صورة" : m.kind === "voice" ? "🎤 رسالة صوتية" : m.text, at: m.at, unread: db.messages.filter(x => x.from === id && x.to === req.user.id && !x.read).length })).sort((a, b) => b.at - a.at) });
+  const pinned = req.user.pinnedChats || [];
+  res.json({ chats: Object.entries(peers).map(([id, m]) => ({ user: db.users[id] ? publicUser(db.users[id]) : { id, name: id }, last: m.kind === "image" ? "🖼️ صورة" : m.kind === "voice" ? "🎤 رسالة صوتية" : m.text, at: m.at, pinned: pinned.includes(id), unread: db.messages.filter(x => x.from === id && x.to === req.user.id && !x.read).length })).sort((a, b) => (b.pinned - a.pinned) || (b.at - a.at)) });
 });
 app.get("/api/messages/:peer", auth, (req, res) => {
   const peer = req.params.peer;
@@ -2373,4 +2439,6 @@ function trustView(u) {
 
 backupDb();
 setInterval(backupDb, 6 * 60 * 60 * 1000);
-server.listen(process.env.PORT || 3000, () => console.log("OussChat listening"));
+process.on("unhandledRejection", e => console.error("Unhandled rejection:", e?.message || e));
+process.on("uncaughtException", e => { console.error("Uncaught exception:", e?.message || e); try { save(); } catch {} });
+initPg().finally(() => server.listen(process.env.PORT || 3000, () => console.log("OussChat listening" + (pgReady ? " (PostgreSQL)" : " (file store)"))));
