@@ -1221,13 +1221,27 @@ async function decideRequest(id, accept){
 }
 async function loadReels(){
   const r = await api("/api/reels");
-  document.getElementById("reelFeed").innerHTML = (r.reels||[]).map(x=>`<div style="scroll-snap-align:start;background:#0c4a6e;border-radius:14px;margin:8px 0;overflow:hidden">
-    <video src="/api/media/${x.media}?t=${token}" style="width:100%;max-height:62vh;object-fit:contain;background:#000" controls playsinline loop onplay="api('/api/reels/${x.id}/view',{method:'POST'})"></video>
-    <div style="padding:10px;color:#e0f2fe"><b>${esc(x.user.name)}${x.user.verified?" "+BADGE:""}</b> <span style="opacity:.8">ثقة ${x.authorPercent}% · 👁️ ${x.views}</span>
-    ${x.caption?`<div>${esc(x.caption)}</div>`:""}
-    <div style="display:flex;gap:8px;margin-top:6px"><button style="width:auto;${x.liked?"background:#0284c7":""}" onclick="reactReel('${x.id}',true)">👍 ${x.likes.length}</button><button style="width:auto;opacity:.8" onclick="reactReel('${x.id}',false)">👎 ${x.dislikes.length}</button><button style="width:auto" onclick="openChat('${x.from}','${esc(x.user.name)}')">💬 مراسلة</button></div></div></div>`).join("") || '<p class="muted">لا ريلز بعد — كن أول من ينشر 🎬</p>';
+  document.getElementById("reelFeed").innerHTML = (r.reels||[]).map(x=>`<div style="scroll-snap-align:start;position:relative;height:calc(100vh - 240px);min-height:420px;background:#000;border-radius:18px;margin:10px 0;overflow:hidden">
+    <video class="reelVid" src="/api/media/${x.media}?t=${token}" style="position:absolute;inset:0;width:100%;height:100%;object-fit:cover" playsinline loop muted onclick="this.muted=!this.muted" ondblclick="reactReel('${x.id}',true);toast('❤️')" onplay="api('/api/reels/${x.id}/view',{method:'POST'})"></video>
+    <div style="position:absolute;inset-inline-end:10px;bottom:90px;display:flex;flex-direction:column;gap:14px;align-items:center">
+      <button style="width:52px;height:52px;min-height:52px;border-radius:50%;background:rgba(255,255,255,.92);font-size:20px;padding:0" onclick="reactReel('${x.id}',true)">👍</button><span style="color:#fff;font-size:12px;margin-top:-10px">${x.likes.length}</span>
+      <button style="width:52px;height:52px;min-height:52px;border-radius:50%;background:rgba(255,255,255,.92);font-size:20px;padding:0" onclick="reactReel('${x.id}',false)">👎</button><span style="color:#fff;font-size:12px;margin-top:-10px">${x.dislikes.length}</span>
+      <button style="width:52px;height:52px;min-height:52px;border-radius:50%;background:rgba(255,255,255,.92);font-size:20px;padding:0" onclick="openChat('${x.from}','${esc(x.user.name)}')">💬</button><span style="color:#fff;font-size:12px;margin-top:-10px">مراسلة</span>
+      <button style="width:52px;height:52px;min-height:52px;border-radius:50%;background:rgba(255,255,255,.92);font-size:20px;padding:0" onclick="shareReel('${x.from}')">↗️</button><span style="color:#fff;font-size:12px;margin-top:-10px">مشاركة</span>
+      <button style="width:auto;min-height:40px;border-radius:999px;background:#0284c7;font-size:13px;padding:6px 14px" onclick="addContact('${x.from}')">➕ متابعة</button>
+      <span style="color:#fff;font-size:12px">👁️ ${x.views}</span>
+    </div>
+    <div style="position:absolute;bottom:0;left:0;right:0;padding:14px;color:#fff;background:linear-gradient(transparent,rgba(0,0,0,.65))">
+      <b>@${esc(x.from)}${x.user.verified?" "+BADGE:""}</b> <span style="background:rgba(255,255,255,.25);border-radius:999px;padding:1px 8px;font-size:12px">الثقة ${x.authorPercent}%</span>
+      ${x.caption?`<div style="margin-top:4px">${esc(x.caption)}</div>`:""}
+      <div style="font-size:12px;opacity:.85;margin-top:2px">اضغط الفيديو للصوت 🔊</div>
+    </div></div>`).join("") || '<p class="muted">لا ريلز بعد — كن أول من ينشر 🎬</p>'; observeReels();
 }
 async function reactReel(id, like){ await api("/api/reels/"+id+"/react",{method:"POST",body:JSON.stringify({like})}); loadReels(); }
+// Short videos autoplay (muted) when scrolled into view; tap a video to toggle sound
+const reelObserver = new IntersectionObserver(es => es.forEach(e => { const v = e.target; if (e.intersectionRatio > 0.6) v.play().catch(()=>{}); else v.pause(); }), { threshold: [0.6] });
+function observeReels(){ document.querySelectorAll(".reelVid").forEach(v => reelObserver.observe(v)); }
+async function shareReel(from){ const url = location.origin + "/?add=" + from; if (navigator.share) { try { await navigator.share({ title: "OussChat", text: "شاهد هذا الريلز على OussChat", url }); } catch {} } else { await navigator.clipboard?.writeText(url).catch(()=>{}); toast("نُسخ رابط المشاركة 🔗"); } }
 async function postReel(input){
   const f = input.files[0]; if (!f) return;
   if (f.size > 50 * 1024 * 1024) { toast("المقطع أكبر من 50MB"); input.value=""; return; }
