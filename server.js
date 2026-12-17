@@ -404,4 +404,80 @@ app.get("/api/media/:file", (req, res) => {
 });
 app.get("/api/presence", auth, (req, res) => res.json({ online: [...online] }));
 
+// --- Precise 5-star ratings per person (Bayesian weighted average, anti-manipulation) ---
+db.ratings = db.ratings || [];
+function ratingSummary(username) {
+  const rs = db.ratings.filter(r => r.to === username);
+  const priorMean = 3.5, priorWeight = 5; // Bayesian prior: stabilizes small samples
+  let sum = priorMean * priorWeight, wsum = priorWeight;
+  const dist = { 1: 0, 2: 0, 3: 0, 4: 0, 5: 0 };
+  for (const r of rs) { sum += r.stars * r.weight; wsum += r.weight; dist[r.stars]++; }
+  return { average: Math.round((sum / wsum) * 10) / 10, count: rs.length, distribution: dist };
+}
+function ratingEligibility(fromId, toId) {
+  const tx = db.ledger.some(e => e.status === "done" && ((e.type === "transfer_out" && e.user === fromId) || (e.type === "transfer_in" && e.user === fromId)));
+  const msgs = db.messages.filter(m => (m.from === fromId && m.to === toId) || (m.from === toId && m.to === fromId)).length;
+  if (tx) return { eligible: true, weight: 3, basis: "transaction" };
+  if (msgs >= 20) return { eligible: true, weight: 1, basis: "conversation" };
+  return { eligible: false, weight: 0, basis: "none" };
+}
+app.post("/api/ratings", auth, rateLimit(60000, 10), (req, res) => {
+  const to = db.users[String(req.body?.to || "")];
+  const stars = Number(req.body?.stars);
+  if (!to || to.id === req.user.id) return res.status(400).json({ error: "invalid_target" });
+  if (!Number.isInteger(stars) || stars < 1 || stars > 5) return res.status(400).json({ error: "invalid_stars" });
+  const elig = ratingEligibility(req.user.id, to.id);
+  if (!elig.eligible) return res.status(403).json({ error: "not_eligible", note: "قيّم بعد معاملة مالية أو 20 رسالة متبادلة" });
+  const existing = db.ratings.find(r => r.from === req.user.id && r.to === to.id);
+  if (existing) { existing.stars = stars; existing.weight = elig.weight; existing.at = Date.now(); }
+  else db.ratings.push({ from: req.user.id, to: to.id, stars, weight: elig.weight, at: Date.now() });
+  save();
+  res.json({ ok: true, summary: ratingSummary(to.id) });
+});
+app.get("/api/ratings/:username", auth, (req, res) => {
+  const target = db.users[String(req.params.username || "")];
+  if (!target) return res.status(404).json({ error: "not_found" });
+  const mine = db.ratings.find(r => r.from === req.user.id && r.to === target.id);
+  res.json({ summary: ratingSummary(target.id), trust: trustView(target), myRating: mine ? mine.stars : null, eligibility: ratingEligibility(req.user.id, target.id) });
+});
+
+// Hidden trust engine: the real rating service. Raw score/formula never leave the server;
+// users only see stars and a tier derived from verified behaviour.
+function computeTrust(u) {
+  let score = 0;
+  const v = u.verif || {};
+  if (v.email) score += 50;
+  if (v.phone) score += 100;
+  if (v.id === "approved") score += 250;
+  const doneTx = db.ledger.filter(e => e.user === u.id && e.status === "done" && (e.type.startsWith("transfer") || e.type === "topup_request" || e.type === "withdraw_request")).length;
+  score += Math.min(doneTx * 10, 200);
+  const rejected = db.ledger.filter(e => e.user === u.id && e.status === "rejected").length;
+  score -= rejected * 20;
+  const s = ratingSummary(u.id);
+  score += (s.average / 5) * 300 * Math.min(s.count / 5, 1);
+  const mine = db.messages.filter(m => m.from === u.id);
+  const days = new Set(mine.map(m => new Date(m.at).toDateString())).size;
+  score += Math.min(days * 5, 50);
+  // responsiveness: median reply gap to incoming messages
+  const gaps = [];
+  const sorted = [...db.messages].sort((a, b) => a.at - b.at);
+  for (let i = 1; i < sorted.length; i++) {
+    if (sorted[i].from === u.id && sorted[i - 1].to === u.id) gaps.push(sorted[i].at - sorted[i - 1].at);
+  }
+  if (gaps.length) {
+    gaps.sort((a, b) => a - b);
+    const med = gaps[Math.floor(gaps.length / 2)];
+    if (med < 5 * 60 * 1000) score += 100; else if (med < 3600 * 1000) score += 60; else if (med < 86400 * 1000) score += 25;
+  }
+  const ageDays = (Date.now() - (u.createdAt || Date.now())) / 86400000;
+  score += Math.min(ageDays * 2, 50);
+  return Math.max(0, Math.min(1000, Math.round(score)));
+}
+function trustView(u) {
+  const score = computeTrust(u);
+  const stars = score >= 800 ? 5 : score >= 600 ? 4.5 : score >= 450 ? 4 : score >= 320 ? 3.5 : score >= 200 ? 3 : score >= 100 ? 2 : 1;
+  const tier = score >= 800 ? "ممتاز" : score >= 600 ? "موثوق جدًا" : score >= 450 ? "موثوق" : score >= 200 ? "جيد" : "جديد";
+  return { stars, tier };
+}
+
 server.listen(process.env.PORT || 3000, () => console.log("OussChat listening"));
