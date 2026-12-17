@@ -1072,7 +1072,7 @@ app.get("/api/moments", auth, (req, res) => {
   const cat = MOMENT_CATEGORIES.includes(req.query.category) ? req.query.category : null;
   const viewerLoc = req.user.lastLocation || req.user.business?.location || null;
   // Offers always start from the viewer's own area, then gradually farther away.
-  const ranked = db.moments.filter(m => visible.has(m.from) && (m.status !== "pending" || m.from === req.user.id) && (!cat || (m.category || "entertainment") === cat)).map(m => {
+  const ranked = db.moments.filter(m => visible.has(m.from) && !(req.user.blocked || []).includes(m.from) && !(db.users[m.from]?.blocked || []).includes(req.user.id) && (m.status !== "pending" || m.from === req.user.id) && (!cat || (m.category || "entertainment") === cat)).map(m => {
     const author = db.users[m.from];
     const trustPercent = author ? trustView(author).percent : 5;
     const ageHours = Math.max(0, (Date.now() - m.at) / 3600000);
@@ -1447,6 +1447,25 @@ app.get("/api/activities", (req, res) => res.json({ activities: ACTIVITIES }));
 // Public wall of banned accounts: only accounts banned on conclusive, admin-confirmed evidence.
 // Factual entries only (username, date, confirmed-violation count, general reasons) — no personal data.
 app.get("/api/banned-wall", (req, res) => res.json({ banned: [...(db.bannedWall || [])].sort((a, b) => b.at - a.at).slice(0, 100) }));
+// User blocking: accounts may block each other. A block backed by evidence of abuse (confirmed reports
+// or profanity offenses against the blocked user) costs nothing; random blocks without evidence
+// lower the blocker's rating (−10 each, cap −50) — blocking must not become a weapon.
+app.post("/api/block", auth, (req, res) => {
+  const target = String(req.body?.username || "");
+  if (!db.users[target] || target === req.user.id) return res.status(400).json({ error: "invalid_target" });
+  req.user.blocked = req.user.blocked || [];
+  if (!req.user.blocked.includes(target)) req.user.blocked.push(target);
+  req.user.contacts = req.user.contacts.filter(c => c !== target);
+  audit("user_block", req.user.id + "->" + target); save();
+  res.json({ ok: true, blocked: req.user.blocked });
+});
+app.post("/api/unblock", auth, (req, res) => {
+  const target = String(req.body?.username || "");
+  req.user.blocked = (req.user.blocked || []).filter(x => x !== target);
+  audit("user_unblock", req.user.id + "->" + target); save();
+  res.json({ ok: true, blocked: req.user.blocked });
+});
+app.get("/api/blocked", auth, (req, res) => res.json({ blocked: (req.user.blocked || []).map(id => db.users[id] ? publicUser(db.users[id], req.user) : { id }) }));
 app.get("/banned", (req, res) => {
   const rows = [...(db.bannedWall || [])].sort((a, b) => b.at - a.at).map(w => `<div class="card"><b>@${String(w.username).replace(/[<>&"]/g, "")}</b> — ${String(w.name || "").replace(/[<>&"]/g, "")}<br><span class="muted">حُظر نهائيًا في ${new Date(w.at).toLocaleDateString("ar-DZ")} بعد ${w.strikes} بلاغات مؤكدة بالأدلة${w.reasons?.length ? " · الأسباب: " + w.reasons.map(r => String(r).replace(/[<>&"]/g, "")).join("، ") : ""}</span></div>`).join("") || '<div class="card">لا حسابات محظورة بعد — بيئة نظيفة ✅</div>';
   res.type("html").send(`<!DOCTYPE html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>الحسابات المحظورة — OussChat</title><style>body{font-family:system-ui;background:#e0f2fe;color:#0c4a6e;padding:20px;line-height:1.9}h1{color:#b91c1c}.card{background:#f0f9ff;border-radius:14px;padding:14px;margin:10px 0}.muted{color:#64748b;font-size:14px}</style></head><body>
@@ -1630,6 +1649,8 @@ io.on("connection", (socket) => {
   io.emit("presence", { user: socket.user.id, online: true });
   // --- Calls (WebRTC): regular accounts need the callee's consent; for commercial accounts the order decides ---
   function callAllowed(fromId, toId) {
+    const f = db.users[fromId], t = db.users[toId];
+    if (f?.blocked?.includes(toId) || t?.blocked?.includes(fromId)) return { ok: false, reason: "blocked" };
     const from = db.users[fromId], to = db.users[toId];
     if (!from || !to || fromId === toId) return { ok: false, reason: "invalid" };
     if (privacyOf(to).allowCalls === "nobody") return { ok: false, reason: "calls_off" };
@@ -1665,6 +1686,7 @@ io.on("connection", (socket) => {
     const target = db.users[String(to || "")];
     if (!target) return;
     if (socket.user.mutedUntil && socket.user.mutedUntil > Date.now()) { socket.emit("blocked", { error: "muted", note: "أنت مقيّد مؤقتًا بسبب ألفاظ مسيئة" }); return; }
+    if (socket.user.blocked?.includes(target.id) || target.blocked?.includes(socket.user.id)) { socket.emit("blocked", { error: "user_blocked", note: "الحظر مفعّل بينكما" }); return; }
     if (privacyOf(target).messagesFrom === "contacts" && !target.contacts.includes(socket.user.id) && !socket.user.contacts.includes(target.id)) { socket.emit("blocked", { error: "contacts_only", note: "هذا المستخدم يقبل الرسائل من جهات اتصاله فقط" }); return; }
     if (text && offenseCheck(socket.user, text)) { socket.emit("blocked", { error: "offensive_language", note: "الألفاظ المسيئة محظورة في OussChat" }); return; }
     const k = ["text", "image", "voice"].includes(kind) ? kind : "text";
@@ -1986,6 +2008,13 @@ function computeTrust(u) {
   const falseReports = (db.reports || []).filter(r => r.status === "rejected" && r.from === u.id).length;
   score -= Math.min(falseReports * 10, 50);
   score -= Math.min((u.offenses || 0) * 20, 100); // offensive language offenses
+  // Random blocking without evidence of abuse lowers the blocker's rating; evidence-backed blocks are free
+  const randomBlocks = (u.blocked || []).filter(id => {
+    const t = db.users[id]; if (!t) return false;
+    const evidence = (db.reports || []).some(r => r.status === "confirmed" && r.reportedUser === id) || (t.offenses || 0) > 0;
+    return !evidence;
+  }).length;
+  score -= Math.min(randomBlocks * 10, 50);
   return Math.max(0, Math.min(1000, Math.round(score)));
 }
 // Account levels: every account carries a level earned slowly with its trust percentage
