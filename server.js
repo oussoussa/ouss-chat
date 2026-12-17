@@ -959,6 +959,9 @@ async function algeriaOnly(req, res, next) {
 }
 
 app.post("/api/register", rateLimit(60000, 10), algeriaOnly, (req, res) => {
+  // Owner decision 2026-12-17: open/random registration is stopped — new accounts
+  // are created only through Google sign-in (verified email). Existing accounts log in normally.
+  return res.status(403).json({ error: "registration_via_google_only", note: "التسجيل المفتوح متوقف — أنشئ حسابك بزر Google" });
   const { username, password, name } = req.body || {};
   if (!/^[a-zA-Z0-9_]{3,20}$/.test(username || "")) return res.status(400).json({ error: "invalid_username" });
   // Brand protection: no impersonation of OussChat or staff identities
