@@ -513,7 +513,7 @@ async function openBubbleChat(id){
 }
 function openAccountHub(){ const b=document.querySelector('button[data-v="meView"]'); showView("meView", b); window.scrollTo({top:0,behavior:"smooth"}); }
 function hubGo(id){ if(id==="walletCard") showWallet(true); const el=document.getElementById(id); if(el) el.scrollIntoView({behavior:"smooth",block:"start"}); }
-function renderHub(){ if(!me) return; const btn=document.getElementById("myAvatarBtn"); btn.style.display="block"; btn.innerHTML = me.avatarPhoto?`<img src="${me.avatarPhoto}" style="width:100%;height:100%;object-fit:cover;border-radius:50%">`:esc((me.name||"🙂")[0]); document.getElementById("hubAvatar").innerHTML = me.avatarPhoto?`<img src="${me.avatarPhoto}" style="width:100%;height:100%;object-fit:cover">`:esc((me.name||"🙂")[0]); document.getElementById("hubName").innerHTML = esc(me.name||"")+(me.official?" 🏅":""); document.getElementById("hubMeta").textContent = "@"+me.username+" · 🆔 "+(me.accountId||""); }
+function renderHub(){ if(!me) return; const btn=document.getElementById("myAvatarBtn"); btn.style.display="block"; btn.innerHTML = me.avatarPhoto?`<img src="${me.avatarPhoto}" style="width:100%;height:100%;object-fit:cover;border-radius:50%">`:esc((me.name||"🙂")[0]); document.getElementById("hubAvatar").innerHTML = me.avatarPhoto?`<img src="${me.avatarPhoto}" style="width:100%;height:100%;object-fit:cover">`:esc((me.name||"🙂")[0]); document.getElementById("hubName").innerHTML = esc(me.name||"")+(me.official?" 🏅":""); document.getElementById("hubMeta").textContent = "@"+me.username+" · 🆔 "+(me.accountId||"")+(me.email?" · 📧 "+me.email:""); }
 async function enter(){
   const r = await api("/api/me"); if (!r.user) return logout();
   me = r.user;
