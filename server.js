@@ -885,7 +885,7 @@ app.get("/health", (req, res) => res.json({ ok: true, db: pgReady ? "postgresql"
 app.get("/api/config-public", (req, res) => res.json({ googleClientId: process.env.GOOGLE_CLIENT_ID || "", fbAppId: process.env.FB_APP_ID || "" }));
 
 // Social sign-in: Google ID token + Facebook access token (verified server-side)
-function socialUser(provider, providerId, email, name) {
+function socialUser(provider, providerId, email, name, picture) {
   let u = Object.values(db.users).find(x => x.social?.[provider] === providerId) || (email && Object.values(db.users).find(x => x.email === email));
   if (!u) {
     let username = (email ? email.split("@")[0] : provider + providerId).replace(/[^a-zA-Z0-9_]/g, "").slice(0, 16) || (provider + providerId);
@@ -896,6 +896,9 @@ function socialUser(provider, providerId, email, name) {
   }
   u.social = u.social || {}; u.social[provider] = providerId;
   if (email) { u.email = email; u.verif = u.verif || {}; u.verif.email = true; }
+  // Import the account's info straight from Google into the app profile
+  if (name && (!u.name || u.name === u.username)) u.name = String(name).slice(0, 40);
+  if (picture && /^https:\/\//.test(picture) && !u.avatarPhoto) u.avatarPhoto = picture;
   save();
   return u;
 }
@@ -908,7 +911,7 @@ app.post("/api/auth/google/redirect", express.urlencoded({ extended: false }), r
     const r = await fetch("https://oauth2.googleapis.com/tokeninfo?id_token=" + encodeURIComponent(idToken), { signal: AbortSignal.timeout(6000) });
     const j = await r.json();
     if (!r.ok || !j.sub || (process.env.GOOGLE_CLIENT_ID && j.aud !== process.env.GOOGLE_CLIENT_ID)) return res.redirect("/#google_error=invalid");
-    const u = socialUser("google", j.sub, j.email, j.name);
+    const u = socialUser("google", j.sub, j.email, j.name, j.picture);
     applyOwner(u); save();
     res.redirect("/#token=" + encodeURIComponent(tokenFor(u)));
   } catch { res.redirect("/#google_error=unreachable"); }
@@ -921,7 +924,7 @@ app.post("/api/auth/google", rateLimit(60000, 20), algeriaOnly, async (req, res)
     const j = await r.json();
     if (!r.ok || !j.sub) return res.status(401).json({ error: "invalid_google_token" });
     if (process.env.GOOGLE_CLIENT_ID && j.aud !== process.env.GOOGLE_CLIENT_ID) return res.status(401).json({ error: "invalid_google_token" });
-    const u = socialUser("google", j.sub, j.email, j.name);
+    const u = socialUser("google", j.sub, j.email, j.name, j.picture);
     applyOwner(u); save();
     res.json({ token: tokenFor(u), user: publicUser(u) });
   } catch { res.status(502).json({ error: "google_unreachable" }); }
