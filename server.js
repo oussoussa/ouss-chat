@@ -863,10 +863,13 @@ app.post("/api/logout", auth, (req, res) => {
   audit("logout", req.user.id); save();
   res.json({ ok: true, note: "سُجّل الخروج — لا يمكن فتح حساب آخر على هذا الجهاز اليوم" });
 });
-// Owner bootstrap: the account named in OWNER_USERNAME is the app owner (official + moderator)
+// Owner bootstrap: the account named in OWNER_USERNAME is the app owner (official + moderator).
+// The owner's identity is already established (Google-verified email + owner-confirmed phone),
+// so half-verification gates must not lock the owner out of groups/posting/ID upload while
+// SMS/email code providers are not configured yet. Full (ID) verification still goes through ID review.
 function applyOwner(u) {
   const owner = String(process.env.OWNER_USERNAME || "").trim();
-  if (owner && u.username === owner) { u.official = true; u.role = "moderator"; u.owner = true; }
+  if (owner && u.username === owner) { u.official = true; u.role = "moderator"; u.owner = true; u.verif = u.verif || {}; u.verif.email = true; u.verif.phone = true; }
 }
 function banState(u) {
   if (u.banned) return "permanent";
@@ -1984,10 +1987,11 @@ app.post("/api/groups", auth, rateLimit(60000, 5), (req, res) => {
   const members = [...new Set((Array.isArray(req.body?.members) ? req.body.members : []).filter(id => req.user.contacts.includes(id)))].slice(0, 50);
   const g = { id: crypto.randomBytes(6).toString("hex"), name, owner: req.user.id, members: [req.user.id, ...members], createdAt: Date.now() };
   db.groups.push(g); audit("group_create", req.user.id); save();
+  for (const [, s] of io.sockets.sockets) if (g.members.includes(s.user?.id)) s.join("g:" + g.id);
   res.json({ ok: true, group: g });
 });
 app.get("/api/groups", auth, (req, res) => {
-  res.json({ groups: db.groups.filter(g => g.members.includes(req.user.id)).map(g => ({ ...g, memberUsers: g.members.map(id => db.users[id] && publicUser(db.users[id])).filter(Boolean) })) });
+  res.json({ groups: db.groups.filter(g => g.members.includes(req.user.id)).map(g => { const gm = db.groupMessages.filter(m => m.group === g.id); const last = gm[gm.length - 1]; return { ...g, memberUsers: g.members.map(id => db.users[id] && publicUser(db.users[id])).filter(Boolean), lastMessage: last ? last.text : "", lastAt: last ? last.at : g.createdAt }; }) });
 });
 app.post("/api/groups/:id/members", auth, (req, res) => {
   if (!halfVerified(req.user)) return res.status(403).json({ error: "verification_required", note: "دعوة الأعضاء للنصف الموثق فأعلى — أكّد بريدك ورقم هاتفك معًا" });
@@ -1996,7 +2000,9 @@ app.post("/api/groups/:id/members", auth, (req, res) => {
   const target = String(req.body?.username || "");
   if (!req.user.contacts.includes(target)) return res.status(400).json({ error: "contacts_only" });
   if (!g.members.includes(target)) g.members.push(target);
-  save(); res.json({ ok: true, group: g });
+  save();
+  for (const [, s] of io.sockets.sockets) if (s.user?.id === target) s.join("g:" + g.id);
+  res.json({ ok: true, group: g });
 });
 app.post("/api/groups/:id/leave", auth, (req, res) => {
   const g = db.groups.find(x => x.id === req.params.id && x.members.includes(req.user.id));
