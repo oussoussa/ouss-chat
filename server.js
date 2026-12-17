@@ -1105,17 +1105,18 @@ app.post("/api/location", auth, (req, res) => {
   res.json({ ok: true });
 });
 app.get("/api/moments", auth, (req, res) => {
+  // Following/contacts never boost visibility — the author's rating decides the order.
+  // Contacts-only posts stay private to contacts; public posts compete on rating alone.
   const visible = new Set([req.user.id, ...req.user.contacts, ...Object.values(db.users).filter(u => privacyOf(u).postsAudience === "public").map(u => u.id)]);
   const cat = MOMENT_CATEGORIES.includes(req.query.category) ? req.query.category : null;
   const viewerLoc = req.user.lastLocation || req.user.business?.location || null;
-  // Offers always start from the viewer's own area, then gradually farther away.
   const ranked = db.moments.filter(m => visible.has(m.from) && !(req.user.blocked || []).includes(m.from) && !(db.users[m.from]?.blocked || []).includes(req.user.id) && (m.status !== "pending" || m.from === req.user.id) && (!cat || (m.category || "entertainment") === cat)).map(m => {
     const author = db.users[m.from];
     const trustPercent = author ? trustView(author).percent : 5;
     const ageHours = Math.max(0, (Date.now() - m.at) / 3600000);
-    const freshness = Math.max(0, 20 - ageHours);
-    let rank = trustPercent + (m.likes?.length || 0) * 3 - (m.dislikes?.length || 0) * 4 + freshness;
-    if (author?.business?.status === "approved") rank += 15;
+    const freshness = Math.max(0, 10 - ageHours * 0.5);
+    // Rating is the ranking: trust percent dominates; likes are a whisper, following adds nothing
+    let rank = trustPercent * 10 + Math.min((m.likes?.length || 0), 20) * 0.1 - (m.dislikes?.length || 0) * 0.5 + freshness;
     const distanceKm = viewerLoc && m.location ? haversineKm(viewerLoc, m.location) : null;
     return { m, rank, trustPercent, distanceKm };
   });
@@ -1506,6 +1507,23 @@ app.post("/api/push/subscribe", auth, (req, res) => {
 // Public wall of banned accounts: only accounts banned on conclusive, admin-confirmed evidence.
 // Factual entries only (username, date, confirmed-violation count, general reasons) — no personal data.
 app.get("/api/banned-wall", (req, res) => res.json({ banned: [...(db.bannedWall || [])].sort((a, b) => b.at - a.at).slice(0, 100) }));
+// Profile likes: liking an account's page carries real (modest) rating weight — unlike post likes
+app.post("/api/profile-like", auth, (req, res) => {
+  const target = db.users[String(req.body?.username || "")];
+  if (!target || target.id === req.user.id) return res.status(400).json({ error: "invalid_target" });
+  target.profileLikes = target.profileLikes || []; target.profileDislikes = target.profileDislikes || [];
+  const like = req.body?.like !== false;
+  const mine = like ? target.profileLikes : target.profileDislikes;
+  const other = like ? target.profileDislikes : target.profileLikes;
+  const i = mine.indexOf(req.user.id);
+  if (i >= 0) mine.splice(i, 1); else { mine.push(req.user.id); const j = other.indexOf(req.user.id); if (j >= 0) other.splice(j, 1); }
+  save(); res.json({ ok: true, likes: target.profileLikes.length, dislikes: target.profileDislikes.length, liked: target.profileLikes.includes(req.user.id), disliked: target.profileDislikes.includes(req.user.id) });
+});
+app.get("/api/profile-like/:username", auth, (req, res) => {
+  const target = db.users[String(req.params.username || "")];
+  if (!target) return res.status(404).json({ error: "not_found" });
+  res.json({ likes: (target.profileLikes || []).length, dislikes: (target.profileDislikes || []).length, liked: (target.profileLikes || []).includes(req.user.id), disliked: (target.profileDislikes || []).includes(req.user.id) });
+});
 // Reels: short vertical videos in their own space, ranked by the hidden trust rating + engagement
 app.post("/api/reels", auth, (req, res) => {
   if (!halfVerified(req.user)) return res.status(403).json({ error: "verification_required", note: "وثّق بريدك وهاتفك أولًا لنشر الريلز" });
@@ -1523,7 +1541,7 @@ app.get("/api/reels", auth, (req, res) => {
     const author = db.users[r.from];
     const trust = author ? trustView(author).percent : 5;
     const ageHours = Math.max(0, (Date.now() - r.at) / 3600000);
-    const rank = trust + (r.likes.length - r.dislikes.length) * 3 + Math.min(r.views, 100) * 0.2 + Math.max(0, 24 - ageHours);
+    const rank = trust * 10 + Math.min(r.likes.length, 20) * 0.1 - r.dislikes.length * 0.5 + Math.max(0, 10 - ageHours * 0.5); // rating orders Reels too — following adds nothing
     return { ...r, rank, authorPercent: trust, user: author ? publicUser(author, req.user) : { name: r.from }, liked: r.likes.includes(req.user.id), disliked: r.dislikes.includes(req.user.id) };
   }).sort((a, b) => b.rank - a.rank).slice(0, 30);
   res.json({ reels: ranked });
@@ -2130,9 +2148,14 @@ function computeTrust(u) {
   score += Math.min(documentedTx * 5, 100); // documented buy/sell records
   const myPosts = db.moments.filter(m => m.from === u.id);
   const commercialLikes = myPosts.filter(m => m.category === "commercial").reduce((n, m) => n + (m.likes?.length || 0) - (m.dislikes?.length || 0), 0);
-  score += Math.min(commercialLikes, 0); // likes/shares never raise the rating — only transactions do
+  // Post likes count at a very low rate only (cap 3); profile likes carry real weight (below)
   const funLikes = myPosts.filter(m => m.category !== "commercial").reduce((n, m) => n + (m.likes?.length || 0) - (m.dislikes?.length || 0), 0);
-  score += Math.min(funLikes, 0);
+  score += Math.max(-3, Math.min(Math.round((commercialLikes + funLikes) * 0.1), 3));
+  // Liking the account page itself matters: verified likers count more, cap 60
+  const profileLikeScore = (u.profileLikes || []).reduce((n, id) => { const liker = db.users[id]; if (!liker) return n; return n + (liker.verif?.id === "approved" ? 3 : halfVerified(liker) ? 2 : 1); }, 0);
+  score += Math.min(profileLikeScore, 60);
+  const profileDislikeScore = (u.profileDislikes || []).reduce((n, id) => { const d = db.users[id]; if (!d) return n; return n + (d.verif?.id === "approved" ? 2 : 1); }, 0);
+  score -= Math.min(profileDislikeScore, 40);
   // Referral popularity: verified invitees raise your rating (signup alone earns nothing)
   score += popularityOf(u);
   // publishing activity does not raise the rating
