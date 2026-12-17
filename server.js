@@ -66,18 +66,32 @@ const DATA_DIR = process.env.DATA_DIR || __dirname;
 const DB_FILE = path.join(DATA_DIR, "data.json");
 let db = { users: {}, messages: [], moments: [] };
 try { db = JSON.parse(fs.readFileSync(DB_FILE, "utf8")); } catch {}
-function save() { try { fs.mkdirSync(DATA_DIR, { recursive: true }); fs.writeFileSync(DB_FILE, JSON.stringify(db)); } catch {} }
+function save() {
+  try {
+    fs.mkdirSync(DATA_DIR, { recursive: true });
+    const tmp = DB_FILE + ".tmp";
+    fs.writeFileSync(tmp, JSON.stringify(db));
+    fs.renameSync(tmp, DB_FILE); // atomic: a crash mid-write can never corrupt the database
+    try { fs.copyFileSync(DB_FILE, DB_FILE + ".bak"); } catch {}
+  } catch {}
+}
 // Security audit log (append-only)
 function audit(event, detail) {
   try { fs.appendFileSync(path.join(DATA_DIR, "audit.log"), JSON.stringify({ at: new Date().toISOString(), event, detail }) + "\n"); } catch {}
 }
 // Encrypt sensitive files at rest (ID images) with AES-256-GCM
-const ENC_KEY = crypto.createHash("sha256").update((process.env.SECRET || "dev") + ":enc").digest();
+const ENC_KEY = crypto.createHash("sha256").update((process.env.SECRET || crypto.randomBytes(32).toString("hex")) + ":enc").digest();
 function encryptBuf(buf) {
   const iv = crypto.randomBytes(12);
   const c = crypto.createCipheriv("aes-256-gcm", ENC_KEY, iv);
   const enc = Buffer.concat([c.update(buf), c.final()]);
   return Buffer.concat([iv, c.getAuthTag(), enc]);
+}
+function decryptBuf(buf) {
+  const iv = buf.subarray(0, 12), tag = buf.subarray(12, 28), enc = buf.subarray(28);
+  const d = crypto.createDecipheriv("aes-256-gcm", ENC_KEY, iv);
+  d.setAuthTag(tag);
+  return Buffer.concat([d.update(enc), d.final()]);
 }
 // TOTP two-factor (RFC 6238)
 function totpCode(secretHex, t = Date.now()) {
@@ -303,7 +317,7 @@ function checkPin(req, res) {
 }
 app.post("/api/wallet/transfer", auth, rateLimit(60000, 20), (req, res) => {
   if (!checkPin(req, res)) return;
-  const amount = Number(req.body?.amount);
+  const amount = Math.round(Number(req.body?.amount));
   const target = db.users[String(req.body?.to || "")];
   if (!target || target.id === req.user.id) return res.status(400).json({ error: "invalid_recipient" });
   if (!amount || amount < 10) return res.status(400).json({ error: "invalid_amount" });
@@ -317,7 +331,7 @@ app.post("/api/wallet/transfer", auth, rateLimit(60000, 20), (req, res) => {
 app.post("/api/wallet/withdraw", auth, rateLimit(60000, 5), (req, res) => {
   if (!checkPin(req, res)) return;
   if (req.user.verif?.id !== "approved") return res.status(403).json({ error: "id_verification_required" });
-  const amount = Number(req.body?.amount);
+  const amount = Math.round(Number(req.body?.amount));
   const ccp = String(req.body?.ccp || "").replace(/\s/g, "");
   if (!amount || amount < 500) return res.status(400).json({ error: "invalid_amount" });
   if (!/^\d{10,20}$/.test(ccp)) return res.status(400).json({ error: "invalid_ccp" });
@@ -578,6 +592,14 @@ app.post("/api/orders/:id/confirm-buyer", auth, (req, res) => {
     const inv = invOf(seller); const p = inv[code];
     if (p && p.stock > 0) { p.stock -= 1; p.sold += 1; recordMove(seller, code, "sold", 1, "طلب " + o.id); }
   }
+  // Referral popularity: an invitee's first completed transaction boosts their inviter
+  for (const partyId of [o.buyer, o.seller]) {
+    const party = db.users[partyId];
+    if (party?.referredBy) {
+      const rec = db.users[party.referredBy]?.referrals?.find(r => r.user === partyId);
+      if (rec && !rec.firstTx) { rec.firstTx = true; audit("referral_first_tx", party.referredBy + "->" + partyId); }
+    }
+  }
   // Document the completed transaction permanently
   const prodInfo = code && seller ? invOf(seller)[code] : null;
   recordTransaction("order_sale", o.buyer, o.seller, { orderId: o.id, productCode: code || null, productName: prodInfo?.name || post?.text?.slice(0, 60) || "منتج", qty: 1, amount: o.amount, currency: "DZD", paymentMethod: o.paymentMethod || "wallet", deliveryLocation: o.deliveryLocation });
@@ -607,8 +629,31 @@ app.post("/api/admin/id/decide", adminOnly, (req, res) => {
   const u = db.users[String(req.body?.username || "")];
   if (!u) return res.status(404).json({ error: "not_found" });
   u.verif.id = req.body?.approve ? "approved" : "rejected";
-  save(); res.json({ ok: true, status: u.verif.id });
+  if (u.verif.id === "approved" && u.referredBy) {
+    const inviter = db.users[u.referredBy];
+    const rec = inviter?.referrals?.find(r => r.user === u.id);
+    if (rec) rec.idApproved = true; // referral popularity counts only for ID-verified invitees
+  }
+  audit("id_" + u.verif.id, u.id); save(); res.json({ ok: true, status: u.verif.id });
 });
+// Admin views the encrypted ID image for review (decrypted in memory only, never written plain)
+app.get("/api/admin/id/image/:username", adminOnly, (req, res) => {
+  const u = db.users[String(req.params.username || "")];
+  if (!u?.idFile) return res.status(404).json({ error: "not_found" });
+  const p = path.join(DATA_DIR, "ids", path.basename(u.idFile));
+  if (!fs.existsSync(p)) return res.status(404).json({ error: "not_found" });
+  try {
+    const plain = decryptBuf(fs.readFileSync(p));
+    audit("id_viewed", u.id);
+    res.setHeader("Cache-Control", "private, no-store");
+    res.type(u.idFile.includes(".png") ? "png" : "jpeg").send(plain);
+  } catch { res.status(500).json({ error: "decrypt_failed" }); }
+});
+// Owner bootstrap: the account named in OWNER_USERNAME is the app owner (official + moderator)
+function applyOwner(u) {
+  const owner = String(process.env.OWNER_USERNAME || "").trim();
+  if (owner && u.username === owner) { u.official = true; u.role = "moderator"; u.owner = true; }
+}
 function banState(u) {
   if (u.banned) return "permanent";
   if (u.bannedUntil && u.bannedUntil > Date.now()) return "suspended";
@@ -695,6 +740,18 @@ app.post("/api/register", rateLimit(60000, 10), algeriaOnly, (req, res) => {
   if (db.users[username]) return res.status(409).json({ error: "username_taken" });
   const salt = crypto.randomBytes(16).toString("hex");
   const u = { id: username, username, name: (name || username).slice(0, 40), salt, pwHash: hash(password, salt), contacts: [], groups: [], createdAt: Date.now() };
+  applyOwner(u);
+  // Referrals: invite link ?ref=<username> — popularity grows as invitees verify and transact
+  const ref = String(req.body?.ref || "").trim();
+  if (ref && ref !== username && db.users[ref]) {
+    u.referredBy = ref;
+    const inviter = db.users[ref];
+    inviter.referrals = inviter.referrals || [];
+    inviter.referrals.push({ user: username, at: Date.now(), idApproved: false, firstTx: false });
+    if (!inviter.contacts.includes(username)) inviter.contacts.push(username);
+    if (!u.contacts.includes(ref)) u.contacts.push(ref);
+    audit("referral_signup", ref + "->" + username);
+  }
   db.users[username] = u; save();
   res.json({ token: tokenFor(u), user: publicUser(u) });
 });
@@ -713,6 +770,7 @@ app.post("/api/login", rateLimit(60000, 10), loginGuard, algeriaOnly, (req, res)
   const b = banState(u);
   if (b) return res.status(403).json({ error: "banned", ban: b, until: u.bannedUntil || null, note: "حسابك محظور بسبب بلاغات مؤكدة — يمكنك الطعن" });
   loginFails.delete(username || "");
+  applyOwner(u);
   audit("login_ok", u.id);
   // Login history + new-device/IP alert for account-privacy protection
   const ip = String(req.headers["cf-connecting-ip"] || req.ip || "").slice(0, 45);
@@ -1373,21 +1431,138 @@ app.get("/api/presence", auth, (req, res) => {
   res.json({ online: visible });
 });
 
+// --- Biometrics (WebAuthn passkeys: fingerprint / face) for registration and login ---
+const waChallenges = new Map(); // challenge -> {username, at}
+function waChallenge(username) {
+  const c = crypto.randomBytes(32).toString("base64url");
+  waChallenges.set(c, { username, at: Date.now() });
+  for (const [k, v] of waChallenges) if (Date.now() - v.at > 300000) waChallenges.delete(k);
+  return c;
+}
+// Minimal CBOR decoder (maps, arrays, ints, byte/text strings, booleans, null)
+function cborDecode(buf, off = 0) {
+  const ib = buf[off]; const major = ib >> 5; let ai = ib & 31; off++;
+  const readLen = () => {
+    if (ai < 24) return ai;
+    if (ai === 24) return buf[off++];
+    if (ai === 25) { const v = buf.readUInt16BE(off); off += 2; return v; }
+    if (ai === 26) { const v = buf.readUInt32BE(off); off += 4; return v; }
+    if (ai === 27) { const v = Number(buf.readBigUInt64BE(off)); off += 8; return v; }
+    throw new Error("cbor_len");
+  };
+  if (major === 0) return [readLen(), off];
+  if (major === 1) return [-1 - readLen(), off];
+  if (major === 2) { const n = readLen(); return [buf.subarray(off, off + n), off + n]; }
+  if (major === 3) { const n = readLen(); return [buf.subarray(off, off + n).toString("utf8"), off + n]; }
+  if (major === 4) { const n = readLen(); const arr = []; for (let i = 0; i < n; i++) { const [v, o2] = cborDecode(buf, off); arr.push(v); off = o2; } return [arr, off]; }
+  if (major === 5) { const n = readLen(); const map = new Map(); for (let i = 0; i < n; i++) { const [k, o2] = cborDecode(buf, off); const [v, o3] = cborDecode(buf, o2); map.set(k, v); off = o3; } return [map, off]; }
+  if (major === 7) { if (ai === 20) return [false, off]; if (ai === 21) return [true, off]; if (ai === 22) return [null, off]; }
+  throw new Error("cbor_major");
+}
+function coseToPublicKey(cose) {
+  const kty = cose.get(1), alg = cose.get(3);
+  if (kty === 2) { // EC2
+    const x = cose.get(-2), y = cose.get(-3);
+    return { alg: alg === -7 ? "ES256" : "ES384", key: crypto.createPublicKey({ key: { kty: "EC", crv: alg === -7 ? "P-256" : "P-384", x: x.toString("base64url"), y: y.toString("base64url") }, format: "jwk" }) };
+  }
+  if (kty === 3) { // RSA
+    const n = cose.get(-1), e = cose.get(-2);
+    return { alg: "RS256", key: crypto.createPublicKey({ key: { kty: "RSA", n: n.toString("base64url"), e: e.toString("base64url") }, format: "jwk" }) };
+  }
+  throw new Error("cose_kty");
+}
+function waVerifyClientData(clientDataJSON, expectedChallenge, req) {
+  const cd = JSON.parse(Buffer.from(clientDataJSON, "base64url").toString());
+  if (cd.challenge !== expectedChallenge) throw new Error("challenge");
+  const host = String(req.headers.host || "");
+  if (!String(cd.origin || "").endsWith(host)) throw new Error("origin");
+  return cd;
+}
+app.post("/api/webauthn/register/options", auth, (req, res) => {
+  res.json({ challenge: waChallenge(req.user.username), rp: { name: "OussChat" }, user: { id: Buffer.from(req.user.username).toString("base64url"), name: req.user.username, displayName: req.user.name }, pubKeyCredParams: [{ type: "public-key", alg: -7 }, { type: "public-key", alg: -257 }], authenticatorSelection: { authenticatorAttachment: "platform", userVerification: "required", residentKey: "preferred" }, timeout: 120000, attestation: "none" });
+});
+app.post("/api/webauthn/register/verify", auth, (req, res) => {
+  try {
+    const { id, response } = req.body || {};
+    const cd = JSON.parse(Buffer.from(response.clientDataJSON, "base64url").toString());
+    const rec = waChallenges.get(cd.challenge);
+    if (!rec || rec.username !== req.user.username) return res.status(400).json({ error: "bad_challenge" });
+    waChallenges.delete(cd.challenge);
+    waVerifyClientData(response.clientDataJSON, cd.challenge, req);
+    const [att] = cborDecode(Buffer.from(response.attestationObject, "base64url"));
+    const authData = att.get("authData");
+    const flags = authData[32];
+    if (!(flags & 0x01)) return res.status(400).json({ error: "no_user_presence" });
+    let off = 37 + 16; // rpIdHash(32)+flags(1)+signCount(4)+AAGUID(16)
+    const credIdLen = authData.readUInt16BE(off); off += 2;
+    const credId = authData.subarray(off, off + credIdLen); off += credIdLen;
+    const [cose] = cborDecode(authData, off);
+    const { alg, key } = coseToPublicKey(cose);
+    req.user.passkeys = req.user.passkeys || [];
+    req.user.passkeys = req.user.passkeys.filter(p => p.id !== credId.toString("base64url"));
+    req.user.passkeys.push({ id: credId.toString("base64url"), alg, jwk: key.export({ format: "jwk" }), signCount: authData.readUInt32BE(33), at: Date.now() });
+    audit("passkey_registered", req.user.id); save();
+    res.json({ ok: true, note: "فُعّلت البصمة/المقاييس الحيوية لحسابك" });
+  } catch (e) { res.status(400).json({ error: "webauthn_failed" }); }
+});
+app.post("/api/webauthn/login/options", rateLimit(60000, 10), (req, res) => {
+  const u = db.users[String(req.body?.username || "")];
+  if (!u?.passkeys?.length) return res.status(400).json({ error: "no_passkey", note: "لا بصمة مسجلة لهذا الحساب" });
+  res.json({ challenge: waChallenge(u.username), allowCredentials: u.passkeys.map(p => ({ type: "public-key", id: p.id })), userVerification: "required", timeout: 120000 });
+});
+app.post("/api/webauthn/login/verify", rateLimit(60000, 10), algeriaOnly, (req, res) => {
+  try {
+    const { id, response } = req.body || {};
+    const cd = JSON.parse(Buffer.from(response.clientDataJSON, "base64url").toString());
+    const rec = waChallenges.get(cd.challenge);
+    if (!rec) return res.status(400).json({ error: "bad_challenge" });
+    waChallenges.delete(cd.challenge);
+    const u = db.users[rec.username];
+    const pk = u?.passkeys?.find(p => p.id === id);
+    if (!pk) return res.status(400).json({ error: "unknown_credential" });
+    waVerifyClientData(response.clientDataJSON, cd.challenge, req);
+    const authData = Buffer.from(response.authenticatorData, "base64url");
+    if (!(authData[32] & 0x01)) return res.status(400).json({ error: "no_user_presence" });
+    const signCount = authData.readUInt32BE(33);
+    if (signCount > 0 && pk.signCount > 0 && signCount <= pk.signCount) return res.status(400).json({ error: "cloned_authenticator" });
+    const signed = Buffer.concat([authData, crypto.createHash("sha256").update(Buffer.from(response.clientDataJSON, "base64url")).digest()]);
+    const key = crypto.createPublicKey({ key: pk.jwk, format: "jwk" });
+    const sig = Buffer.from(response.signature, "base64url");
+    const ok = pk.alg === "RS256"
+      ? crypto.verify("sha256", signed, { key, padding: crypto.constants.RSA_PKCS1_PADDING }, sig)
+      : crypto.verify("sha256", signed, { key, dsaEncoding: "der" }, sig);
+    if (!ok) return res.status(401).json({ error: "bad_signature" });
+    pk.signCount = signCount;
+    const b = banState(u);
+    if (b) return res.status(403).json({ error: "banned", ban: b, until: u.bannedUntil || null });
+    applyOwner(u);
+    audit("login_biometric", u.id); save();
+    res.json({ token: tokenFor(u), user: publicUser(u) });
+  } catch (e) { res.status(400).json({ error: "webauthn_failed" }); }
+});
+
 // --- Precise 5-star ratings per person (Bayesian weighted average, anti-manipulation) ---
 db.ratings = db.ratings || [];
 function ratingSummary(username) {
   const rs = db.ratings.filter(r => r.to === username);
-  const priorMean = 3.5, priorWeight = 5; // Bayesian prior: stabilizes small samples
+  // Strict Bayesian prior (weight 8): a handful of ratings can never swing the average
+  const priorMean = 3.5, priorWeight = 8;
   let sum = priorMean * priorWeight, wsum = priorWeight;
   const dist = { 1: 0, 2: 0, 3: 0, 4: 0, 5: 0 };
   for (const r of rs) { sum += r.stars * r.weight; wsum += r.weight; dist[r.stars]++; }
   return { average: Math.round((sum / wsum) * 10) / 10, count: rs.length, distribution: dist };
 }
 function ratingEligibility(fromId, toId) {
-  const tx = db.ledger.some(e => e.status === "done" && ((e.type === "transfer_out" && e.user === fromId) || (e.type === "transfer_in" && e.user === fromId)));
+  // Strict basis: a real completed transaction BETWEEN these two people
+  const orderTx = (db.orders || []).some(o => o.status === "delivered" && ((o.buyer === fromId && o.seller === toId) || (o.buyer === toId && o.seller === fromId)));
+  const docTx = (db.transactions || []).some(t => (t.buyer === fromId && t.seller === toId) || (t.buyer === toId && t.seller === fromId));
+  const rater = db.users[fromId];
+  // Weight scales with the rater's own trust: careful raters count more, fresh accounts barely count
+  const raterFactor = rater ? Math.round((0.5 + trustView(rater).stars / 10) * 100) / 100 : 0.5;
+  if (orderTx || docTx) return { eligible: true, weight: Math.round(3 * raterFactor * 100) / 100, basis: "transaction" };
+  // Conversation basis is strict: ID-verified rater + at least 50 exchanged messages
   const msgs = db.messages.filter(m => (m.from === fromId && m.to === toId) || (m.from === toId && m.to === fromId)).length;
-  if (tx) return { eligible: true, weight: 3, basis: "transaction" };
-  if (msgs >= 20) return { eligible: true, weight: 1, basis: "conversation" };
+  if (rater?.verif?.id === "approved" && msgs >= 50) return { eligible: true, weight: Math.round(1 * raterFactor * 100) / 100, basis: "conversation" };
   return { eligible: false, weight: 0, basis: "none" };
 }
 app.post("/api/ratings", auth, rateLimit(60000, 10), (req, res) => {
@@ -1396,10 +1571,18 @@ app.post("/api/ratings", auth, rateLimit(60000, 10), (req, res) => {
   if (!to || to.id === req.user.id) return res.status(400).json({ error: "invalid_target" });
   if (!Number.isInteger(stars) || stars < 1 || stars > 5) return res.status(400).json({ error: "invalid_stars" });
   const elig = ratingEligibility(req.user.id, to.id);
-  if (!elig.eligible) return res.status(403).json({ error: "not_eligible", note: "قيّم بعد معاملة مالية أو 20 رسالة متبادلة" });
+  if (!elig.eligible) return res.status(403).json({ error: "not_eligible", note: "التقييم صارم: بعد عملية شراء/بيع مكتملة بينكما، أو حساب موثّق الهوية مع 50 رسالة متبادلة" });
+  // Anti-manipulation: reciprocal ratings within 7 days count half; max 5 new ratings per day
+  let weight = elig.weight;
+  const reciprocal = db.ratings.find(r => r.from === to.id && r.to === req.user.id && Date.now() - r.at < 7 * 86400000);
+  if (reciprocal) weight = Math.round(weight * 0.5 * 100) / 100;
   const existing = db.ratings.find(r => r.from === req.user.id && r.to === to.id);
-  if (existing) { existing.stars = stars; existing.weight = elig.weight; existing.at = Date.now(); }
-  else db.ratings.push({ from: req.user.id, to: to.id, stars, weight: elig.weight, at: Date.now() });
+  if (!existing) {
+    const today = db.ratings.filter(r => r.from === req.user.id && Date.now() - r.at < 86400000).length;
+    if (today >= 5) return res.status(429).json({ error: "rating_limit", note: "حد أقصى 5 تقييمات جديدة في اليوم — التقييم يجب أن يكون متأنيًا" });
+  }
+  if (existing) { existing.stars = stars; existing.weight = weight; existing.at = Date.now(); }
+  else db.ratings.push({ from: req.user.id, to: to.id, stars, weight, basis: elig.basis, at: Date.now() });
   save();
   res.json({ ok: true, summary: ratingSummary(to.id) });
 });
@@ -1412,6 +1595,20 @@ app.get("/api/ratings/:username", auth, (req, res) => {
 
 // Hidden trust engine: the real rating service. Raw score/formula never leave the server;
 // users only see stars and a tier derived from verified behaviour.
+// Popularity from referrals: ID-verified invitee +15, their first transaction +25 (cap 150)
+function popularityOf(u) {
+  const refs = u.referrals || [];
+  let p = 0;
+  for (const r of refs) { if (r.idApproved) p += 15; if (r.firstTx) p += 25; }
+  return Math.min(p, 150);
+}
+app.get("/api/referrals", auth, (req, res) => {
+  const refs = req.user.referrals || [];
+  res.json({ code: req.user.username, link: "/?ref=" + req.user.username, invited: refs.length,
+    verified: refs.filter(r => r.idApproved).length, active: refs.filter(r => r.firstTx).length,
+    popularity: popularityOf(req.user),
+    list: refs.slice(-20).reverse().map(r => ({ user: r.user, at: r.at, idApproved: !!r.idApproved, firstTx: !!r.firstTx })) });
+});
 function computeTrust(u) {
   let score = 0;
   const v = u.verif || {};
@@ -1452,6 +1649,8 @@ function computeTrust(u) {
   score += Math.max(-30, Math.min(commercialLikes, 50)); // net commercial engagement
   const funLikes = myPosts.filter(m => m.category !== "commercial").reduce((n, m) => n + (m.likes?.length || 0) - (m.dislikes?.length || 0), 0);
   score += Math.max(-30, Math.min(funLikes, 50)); // net entertainment/news engagement
+  // Referral popularity: verified invitees raise your rating (signup alone earns nothing)
+  score += popularityOf(u);
   score += Math.min(myPosts.length * 2, 40); // publishing activity
   const adViewers = new Set(myPosts.flatMap(m => m.adViewers || [])).size;
   score += Math.min(adViewers, 50); // unique ad viewers reached
@@ -1473,9 +1672,14 @@ function computeTrust(u) {
 }
 function trustView(u) {
   const score = computeTrust(u);
-  // Deliberately strict: passing 3 stars requires sustained verified behaviour
-  const stars = score >= 900 ? 5 : score >= 800 ? 4.5 : score >= 700 ? 4 : score >= 600 ? 3.5 : score >= 450 ? 3 : score >= 300 ? 2.5 : score >= 150 ? 2 : 1;
-  const tier = score >= 900 ? "ممتاز" : score >= 700 ? "موثوق جدًا" : score >= 600 ? "موثوق" : score >= 450 ? "جيد" : score >= 150 ? "قيد البناء" : "جديد";
+  // Deliberately strict and deterministic — never random: passing 3 stars requires sustained verified behaviour
+  let stars = score >= 900 ? 5 : score >= 800 ? 4.5 : score >= 700 ? 4 : score >= 600 ? 3.5 : score >= 450 ? 3 : score >= 300 ? 2.5 : score >= 150 ? 2 : 1;
+  // Hard gates on top of the score: high stars need broad, real evidence
+  const raters = new Set(db.ratings.filter(r => r.to === u.id).map(r => r.from)).size;
+  const delivered = (db.orders || []).filter(o => (o.seller === u.id || o.buyer === u.id) && o.status === "delivered").length;
+  if (stars >= 4 && raters < 5) stars = 3.5;
+  if (stars >= 5 && !(raters >= 10 && u.verif?.id === "approved" && delivered >= 5)) stars = 4.5;
+  const tier = stars >= 5 ? "ممتاز" : stars >= 4 ? "موثوق جدًا" : stars >= 3.5 ? "موثوق" : stars >= 3 ? "جيد" : stars >= 2 ? "قيد البناء" : "جديد";
   return { stars, tier };
 }
 
