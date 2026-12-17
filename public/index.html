@@ -227,6 +227,13 @@ body.blurred main{filter:blur(18px)}
       <div id="secStatus" class="muted"></div>
     </div>
     <div class="card"><h3>🚚 طلباتي والتوصيل</h3><button class="ghost" onclick="loadOrders()">عرض الطلبات</button><div id="orderList"></div></div>
+    <div class="card"><h3>🛵 عامل توصيل</h3>
+      <p class="muted">يشترط حساب موثّق ووسيلة توصيل موثقة (نوع + لوحة + صورة). كل عملية توثَّق بصورتين: عند البائع وعند المشتري. السعر حسب المسافة والطلب.</p>
+      <input id="vehType" placeholder="نوع الوسيلة (دراجة نارية/سيارة...)"><input id="vehPlate" placeholder="رقم اللوحة"><input id="vehPhoto" type="file" accept="image/*">
+      <button onclick="courierApply()">طلب اعتماد وسيلة التوصيل</button>
+      <button class="ghost" onclick="loadJobs()">📋 مهام توصيل متاحة</button>
+      <div id="jobList"></div>
+    </div>
     <button class="ghost" onclick="logout()">تسجيل الخروج</button>
   </section>
 
@@ -534,7 +541,7 @@ async function orderPost(postId){
     toast(r.ok ? "أُنشئ الطلب — المبلغ محجوز حتى تأكيد الطرفين 🚚" : r.error==="insufficient_balance" ? "رصيد غير كافٍ" : "تعذّر إنشاء الطلب");
   }, () => toast("فعّل GPS لتحديد نقطة التوصيل"));
 }
-const ORDER_STATUS = { pending_seller: "بانتظار تأكيد البائع", shipped: "تم الشحن — جارٍ التجهيز", out_for_delivery: "في الطريق إليك 🚚", delivered: "تم التسليم ✅", cancelled: "ملغي" };
+const ORDER_STATUS = { pending_seller: "بانتظار تأكيد البائع", shipped: "تم الشحن — جارٍ التجهيز", out_for_delivery: "في الطريق إليك 🚚", awaiting_buyer: "وُثّق التسليم — أكّد الاستلام", delivered: "تم التسليم ✅", cancelled: "ملغي" };
 async function loadOrders(){
   const r = await api("/api/orders");
   document.getElementById("orderList").innerHTML = (r.orders||[]).map(o=>{
@@ -548,11 +555,40 @@ async function loadOrders(){
     <div class="muted">تأكيد البائع: ${o.sellerConfirmed?"✅":"⏳"} · تأكيد المشتري: ${o.buyerConfirmed?"✅":"⏳"}</div>
     <div class="muted">${timeline}</div>
     ${o.status==="pending_seller"&&o.seller===me.id?`<button onclick="orderAction('${o.id}','confirm-seller')">✅ تأكيد البيع والشحن</button>`:""}
-    ${o.status==="shipped"&&o.seller===me.id?`<button onclick="orderAction('${o.id}','out-for-delivery')">🚚 خرج للتوصيل</button>`:""}
-    ${["shipped","out_for_delivery"].includes(o.status)&&o.buyer===me.id?`<button onclick="orderAction('${o.id}','confirm-buyer')">✅ تأكيد استلام السلعة</button>`:""}
+    ${o.courier?`<div class="muted">🛵 عامل التوصيل: @${esc(o.courier)}</div>`:""}
+    ${o.pickupPhoto?`<div class="muted">📸 توثيق الاستلام عند البائع:</div><img src="/api/media/${o.pickupPhoto}?t=${token}" style="max-width:160px;border-radius:10px">`:""}
+    ${o.deliveryPhoto?`<div class="muted">📸 توثيق التسليم عند المشتري:</div><img src="/api/media/${o.deliveryPhoto}?t=${token}" style="max-width:160px;border-radius:10px">`:""}
+    ${o.status==="shipped"&&o.seller===me.id&&!o.courier?`<button onclick="orderAction('${o.id}','out-for-delivery')">🚚 خرج للتوصيل</button>`:""}
+    ${o.status==="shipped"&&o.courier===me.id?`<button onclick="proofPhoto('${o.id}','pickup-photo')">📸 توثيق الاستلام عند البائع</button>`:""}
+    ${o.status==="out_for_delivery"&&o.courier===me.id?`<button onclick="proofPhoto('${o.id}','delivery-photo')">📸 توثيق التسليم عند المشتري</button>`:""}
+    ${["shipped","out_for_delivery","awaiting_buyer"].includes(o.status)&&o.buyer===me.id?`<button onclick="orderAction('${o.id}','confirm-buyer')">✅ تأكيد استلام السلعة</button>`:""}
     ${o.status==="pending_seller"?`<button class="ghost" onclick="orderAction('${o.id}','cancel')">إلغاء واسترداد</button>`:""}
     </div>`;
   }).join("") || '<p class="muted">لا طلبات بعد</p>';
+}
+async function courierApply(){
+  const f = document.getElementById("vehPhoto").files[0];
+  const photo = f ? await new Promise(res => { const r = new FileReader(); r.onload = () => res(r.result); r.readAsDataURL(f); }) : "";
+  const r = await api("/api/courier/apply",{method:"POST",body:JSON.stringify({vehicleType:document.getElementById("vehType").value,plate:document.getElementById("vehPlate").value,vehiclePhoto:photo})});
+  toast(r.ok ? "أُرسل طلب الاعتماد — بانتظار المراجعة" : r.note || "تعذّر الإرسال");
+}
+async function loadJobs(){
+  const r = await api("/api/courier/jobs");
+  document.getElementById("jobList").innerHTML = (r.jobs||[]).map(j=>`<div class="row"><div style="flex:1"><b>مهمة ${j.id}</b><div class="muted">${j.deliveryFee} دج · ${j.distanceKm??"—"} كم · ~${j.etaMinutes} دقيقة</div></div><button style="width:auto" onclick="acceptJob('${j.id}')">قبول الجلب</button></div>`).join("") || '<p class="muted">لا مهام متاحة (أو وسيلتك غير معتمدة بعد)</p>';
+}
+async function acceptJob(id){
+  const r = await api(`/api/orders/${id}/courier-accept`,{method:"POST"});
+  toast(r.ok ? "قُبلت المهمة — وثّق الاستلام عند البائع بالصورة 📸" : "تعذّر القبول"); loadOrders(); loadJobs();
+}
+async function proofPhoto(id, kind){
+  const input = document.createElement("input"); input.type = "file"; input.accept = "image/*"; input.capture = "environment";
+  input.onchange = async () => {
+    const f = input.files[0]; if (!f) return;
+    const photo = await new Promise(res => { const r = new FileReader(); r.onload = () => res(r.result); r.readAsDataURL(f); });
+    const r = await api(`/api/orders/${id}/${kind}`,{method:"POST",body:JSON.stringify({photo})});
+    toast(r.ok ? "وُثّقت الصورة 📸" : "تعذّر التوثيق"); loadOrders();
+  };
+  input.click();
 }
 async function orderAction(id, action){
   const r = await api(`/api/orders/${id}/${action}`,{method:"POST"});
