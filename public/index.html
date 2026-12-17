@@ -949,14 +949,23 @@ async function searchProducts(){
   if (!prodCatsLoaded && r.categories) { const sel = document.getElementById("prodCat"); r.categories.forEach(c => { const o = document.createElement("option"); o.value = c; o.textContent = c; sel.appendChild(o); }); prodCatsLoaded = true; }
   document.getElementById("prodResults").innerHTML = (r.products||[]).map(p => `<div class="moment">${p.image?`<img src="/api/media/${p.image}?t=${token}" style="max-width:100%;border-radius:10px">`:""}<div style="font-weight:bold;font-size:17px">🏷️ ${esc(p.name)}</div><div class="muted">${esc(p.category||"")} · 🏪 ${esc(p.sellerName)} · ثقة ${p.sellerPercent}%${p.trustedShop?" 🏆":""}${p.distanceKm!=null?` · ${p.distanceKm} كم`:""}</div><div style="font-weight:bold">💰 ${p.price} دج · متوفر ${p.stock}</div><button onclick="orderCatalog('${p.seller}','${p.code}')">🛒 اطلب الآن (دفع محمي)</button></div>`).join("") || '<p class="muted">لا نتائج — جرّب كلمة أو فئة أخرى</p>';
 }
-let feedPage = 0;
+let feedPage = 0, pickedTopics = new Set();
+function topicChip(t, on){ return `<span onclick="toggleTopic('${t}',this)" style="cursor:pointer;border-radius:999px;padding:6px 14px;font-size:13px;font-weight:700;${on?"background:#0d9488;color:#fff":"background:#ecfeff;color:#0f766e;border:1px solid #99f6e4"}">#${esc(t)}</span>`; }
+function toggleTopic(t, el){ pickedTopics.has(t) ? pickedTopics.delete(t) : pickedTopics.add(t); el.outerHTML = topicChip(t, pickedTopics.has(t)); }
+async function saveInterests(){ await api("/api/feed/interests", { method: "POST", body: JSON.stringify({ topics: [...pickedTopics] }) }); toast("تم — الخوارزمية ستعرض ما يناسب اهتماماتك 🎯"); feedPage = 0; loadFeed(true); }
+function onboardingCard(r){
+  pickedTopics = new Set((r.prefs && r.prefs.topics) || []);
+  return `<div style="background:#f0fdfa;border:1.5px solid #5eead4;border-radius:16px;padding:14px;margin-bottom:10px"><b>🎯 ما الذي يهمّك؟</b><div class="muted" style="font-size:12px;margin:4px 0 8px">اختر مواضيعك وسترتّب الخوارزمية خلاصتك عليها من أول يوم — جرّب أيضًا الوسوم مثل #رياضة في منشوراتك</div><div style="display:flex;gap:6px;flex-wrap:wrap">${(r.topics||[]).map(t=>topicChip(t, pickedTopics.has(t))).join("")}</div><button style="margin-top:10px" onclick="saveInterests()">حفظ اهتماماتي ✨</button></div>`;
+}
 async function loadFeed(reset){
   const r = await api("/api/feed?page=" + feedPage);
   const trends = (r.trends||[]).length ? `<div style="display:flex;gap:6px;overflow-x:auto;padding:4px 0 8px">${r.trends.map(t=>`<span style="background:#fef3c7;color:#92400e;border-radius:999px;padding:4px 12px;font-size:12px;font-weight:700;white-space:nowrap">🔥 ${esc(t.tag)}</span>`).join("")}</div>` : "";
-  const header = `<div style="background:linear-gradient(135deg,#0d9488,#06b6d4);color:#f0fdfa;border-radius:16px;padding:12px 14px;margin-bottom:10px"><b>✨ لأجلك — OussFeed Pro</b><div style="font-size:12px;opacity:.92">خوارزمية متعددة المراحل: RP أولًا، ثم اهتماماتك وتعاملك وسرعة الانتشار والقرب والرواج — والمتابعة لا ترفع الظهور أبدًا. اضغط ⋯ على أي منشور لتدريبها</div></div>${trends}<div id="suggestRail"></div>`;
+  const onboard = (reset && r.needsOnboarding) ? onboardingCard(r) : "";
+  const header = `<div style="background:linear-gradient(135deg,#0d9488,#06b6d4);color:#f0fdfa;border-radius:16px;padding:12px 14px;margin-bottom:10px"><b>✨ لأجلك — OussFeed Pro</b><div style="font-size:12px;opacity:.92">خوارزمية متعددة المراحل: RP أولًا، ثم اهتماماتك وتعاملك وسرعة الانتشار والقرب والرواج — والمتابعة لا ترفع الظهور أبدًا. اضغط ⋯ على أي منشور لتدريبها</div></div>${trends}${onboard}<div id="suggestRail"></div>`;
   const cards = (r.feed||[]).map(momentCard).join("");
   const more = r.hasMore ? `<button class="ghost" onclick="feedPage++;loadFeed(false)">عرض المزيد ⬇️</button>` : "";
-  if (reset) document.getElementById("momentList").innerHTML = header + (cards || '<p class="muted">لا منشورات بعد — انشر أول منشور وستتعلم الخوارزمية ذوقك</p>') + more;
+  const empty = '<div style="text-align:center;padding:18px 10px"><div style="font-size:34px">🌱</div><b>خلاصتك تبدأ من هنا</b><p class="muted">لا منشورات بعد — انشر أول منشور مع وسم مثل #تقنية، وأعجب وعلّق على ما يعجبك، وستتعلم الخوارزمية ذوقك بسرعة</p></div>';
+  if (reset) document.getElementById("momentList").innerHTML = header + (cards || empty) + more;
   else { const btn = document.querySelector("#momentList > button.ghost:last-child"); if (btn) btn.remove(); document.getElementById("momentList").insertAdjacentHTML("beforeend", cards + more); }
   if (reset) loadSuggestions();
 }
