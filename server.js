@@ -130,7 +130,7 @@ function strongPassword(pw) {
   return typeof pw === "string" && pw.length >= 8 && /[a-zA-Z\u0600-\u06FF]/.test(pw) && /\d/.test(pw);
 }
 function privacyOf(u) {
-  return { avatar: "contacts", online: "contacts", discoverable: true, messagesFrom: "contacts", readReceipts: true, locationShare: true, ...(u.privacy || {}) };
+  return { avatar: "contacts", online: "contacts", discoverable: true, messagesFrom: "contacts", readReceipts: true, locationShare: true, allowCalls: "contacts", ...(u.privacy || {}) };
 }
 function publicUser(u, viewer) {
   const v = u.verif || {};
@@ -153,6 +153,7 @@ app.post("/api/privacy", auth, (req, res) => {
   if (["everyone", "contacts"].includes(b.messagesFrom)) p.messagesFrom = b.messagesFrom;
   if (typeof b.readReceipts === "boolean") p.readReceipts = b.readReceipts;
   if (typeof b.locationShare === "boolean") p.locationShare = b.locationShare;
+  if (["contacts", "nobody"].includes(b.allowCalls)) p.allowCalls = b.allowCalls;
   req.user.privacy = p; save();
   res.json({ ok: true, privacy: p });
 });
@@ -226,16 +227,27 @@ function checkCode(u, kind, code) {
   return ok;
 }
 
+async function sendEmailCode(to, code, purpose) {
+  if (!mailer) return false;
+  await mailer.sendMail({ from: process.env.SMTP_FROM || process.env.SMTP_USER, to, subject: "رمز OussChat — " + purpose, text: "رمزك: " + code + "\nصالح لمدة 10 دقائق. لا تشاركه مع أحد." });
+  return true;
+}
+async function sendSmsCode(to, code, purpose) {
+  if (!process.env.SMS_WEBHOOK_URL) return false;
+  await fetch(process.env.SMS_WEBHOOK_URL, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ to, text: "OussChat — " + purpose + ": " + code }) });
+  return true;
+}
+function maskDest(channel, u) {
+  if (channel === "email") { const [a, b] = String(u.email || "").split("@"); return (a || "").slice(0, 2) + "***@" + (b || ""); }
+  return String(u.phone || "").slice(0, 6) + "***" + String(u.phone || "").slice(-2);
+}
 app.post("/api/verify/email/start", auth, rateLimit(60000, 5), async (req, res) => {
   const email = String(req.body?.email || "").trim().toLowerCase();
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return res.status(400).json({ error: "invalid_email" });
   req.user.email = email;
   const code = makeCode(); storeCode(req.user, "email", code);
-  if (mailer) {
-    try { await mailer.sendMail({ from: process.env.SMTP_FROM || process.env.SMTP_USER, to: email, subject: "رمز توثيق OussChat", text: "رمز التوثيق الخاص بك: " + code + "\nصالح لمدة 10 دقائق." }); }
-    catch { return res.status(502).json({ error: "mail_failed" }); }
-    return res.json({ ok: true, sent: true });
-  }
+  try { if (await sendEmailCode(email, code, "توثيق البريد")) return res.json({ ok: true, sent: true }); }
+  catch { return res.status(502).json({ error: "mail_failed" }); }
   res.json({ ok: true, sent: false, note: "email_sending_not_configured" });
 });
 app.post("/api/verify/email/confirm", auth, (req, res) => {
@@ -249,11 +261,8 @@ app.post("/api/verify/phone/start", auth, rateLimit(60000, 5), async (req, res) 
   if (!/^\+213[567]\d{8}$/.test(phone)) return res.status(400).json({ error: "invalid_phone" });
   req.user.phone = phone;
   const code = makeCode(); storeCode(req.user, "phone", code);
-  if (process.env.SMS_WEBHOOK_URL) {
-    try { await fetch(process.env.SMS_WEBHOOK_URL, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ to: phone, text: "رمز توثيق OussChat: " + code }) }); }
-    catch { return res.status(502).json({ error: "sms_failed" }); }
-    return res.json({ ok: true, sent: true });
-  }
+  try { if (await sendSmsCode(phone, code, "توثيق الهاتف")) return res.json({ ok: true, sent: true }); }
+  catch { return res.status(502).json({ error: "sms_failed" }); }
   res.json({ ok: true, sent: false, note: "sms_sending_not_configured" });
 });
 app.post("/api/verify/phone/confirm", auth, (req, res) => {
@@ -389,6 +398,9 @@ app.post("/api/orders", auth, rateLimit(60000, 10), (req, res) => {
   // Delivery price is set by distance AND demand: (200 + 15/km) × demand multiplier (1×–2× by pending jobs)
   const deliveryLocation = { lat: Math.round(lat * 1e6) / 1e6, lng: Math.round(lng * 1e6) / 1e6, label: String(req.body?.placeLabel || "").slice(0, 80) };
   const distanceKm = post.location ? Math.round(haversineKm(post.location, deliveryLocation) * 10) / 10 : null;
+  // Delivery is subject to distance constraints: service radius 50 km from the product location
+  const MAX_DELIVERY_KM = Number(process.env.MAX_DELIVERY_KM || 50);
+  if (distanceKm != null && distanceKm > MAX_DELIVERY_KM) return res.status(400).json({ error: "distance_exceeded", distanceKm, maxKm: MAX_DELIVERY_KM, note: `التوصيل متاح ضمن ${MAX_DELIVERY_KM} كم من مكان السلعة — مسافتك ${distanceKm} كم` });
   const pendingJobs = db.orders.filter(o => ["shipped", "out_for_delivery"].includes(o.status)).length;
   const demandMultiplier = Math.round((1 + Math.min(pendingJobs / 10, 1)) * 100) / 100;
   const deliveryFee = Math.round((distanceKm != null ? 200 + distanceKm * 15 : 300) * demandMultiplier);
@@ -415,8 +427,13 @@ app.post("/api/orders", auth, rateLimit(60000, 10), (req, res) => {
 app.get("/api/orders", auth, (req, res) => {
   // Tracking is private: full order view (timeline, photos, locations) only for seller and buyer.
   // The assigned courier sees only operational essentials for their own job.
+  // Order priority by seniority: queue position among the seller's pending orders, oldest first
+  const pendingBySeller = {};
+  for (const o of [...db.orders].sort((a, b) => a.at - b.at)) {
+    if (["pending_seller", "shipped"].includes(o.status)) { pendingBySeller[o.seller] = (pendingBySeller[o.seller] || 0) + 1; o._queue = pendingBySeller[o.seller]; }
+  }
   const mine = db.orders.filter(o => o.buyer === req.user.id || o.seller === req.user.id)
-    .map(o => ({ ...o, post: db.moments.find(m => m.id === o.postId) || null }));
+    .map(o => ({ ...o, queue: o._queue || null, post: db.moments.find(m => m.id === o.postId) || null }));
   const courierJobs = db.orders.filter(o => o.courier === req.user.id && o.buyer !== req.user.id && o.seller !== req.user.id)
     .map(o => ({ id: o.id, status: o.status, deliveryFee: o.deliveryFee, distanceKm: o.distanceKm, etaMinutes: o.etaMinutes, productLocation: o.productLocation, deliveryLocation: o.deliveryLocation, courier: o.courier, pickupPhoto: o.pickupPhoto || null, deliveryPhoto: o.deliveryPhoto || null, at: o.at }));
   res.json({ orders: [...mine, ...courierJobs].sort((a, b) => b.at - a.at).slice(0, 30) });
@@ -434,14 +451,18 @@ app.post("/api/courier/apply", express.json({ limit: "3mb" }), auth, (req, res) 
   if (req.user.verif?.id !== "approved") return res.status(403).json({ error: "verification_required", note: "عامل التوصيل يجب أن يكون حسابه موثقًا أولًا" });
   const vehicleType = String(req.body?.vehicleType || "").slice(0, 30);
   const plate = String(req.body?.plate || "").trim().toUpperCase().slice(0, 20);
+  // The courier must declare the storage capacity of the vehicle so shop owners know what fits
+  const capacityKg = Math.round(Number(req.body?.capacityKg));
+  const capacityLiters = Math.round(Number(req.body?.capacityLiters));
   const img = String(req.body?.vehiclePhoto || "").match(/^data:image\/(jpeg|png|webp);base64,([A-Za-z0-9+/=]+)$/);
   if (!vehicleType || plate.length < 4 || !img) return res.status(400).json({ error: "vehicle_required", note: "أدخل نوع وسيلة التوصيل ورقم اللوحة وصورتها" });
+  if (!capacityKg || capacityKg < 1 || capacityKg > 5000 || !capacityLiters || capacityLiters < 1 || capacityLiters > 20000) return res.status(400).json({ error: "capacity_required", note: "أعلن مساحة التخزين في وسيلة نقلك: الحمولة بالكيلوغرام والحجم باللتر" });
   const buf = Buffer.from(img[2], "base64");
   if (buf.length > 2 * 1024 * 1024) return res.status(400).json({ error: "image_too_large" });
   const dir = path.join(DATA_DIR, "media"); fs.mkdirSync(dir, { recursive: true });
   const file = "veh-" + crypto.randomBytes(8).toString("hex") + "." + img[1].replace("jpeg", "jpg");
   fs.writeFileSync(path.join(dir, file), buf);
-  req.user.courier = { vehicleType, plate, vehiclePhoto: file, status: "pending", deliveries: 0 };
+  req.user.courier = { vehicleType, plate, vehiclePhoto: file, capacityKg, capacityLiters, status: "pending", deliveries: 0 };
   audit("courier_apply", req.user.id); save();
   res.json({ ok: true, status: "pending", note: "تُراجَع وسيلة التوصيل قبل الاعتماد" });
 });
@@ -461,13 +482,29 @@ function approvedCourier(req, res) {
 }
 app.get("/api/courier/jobs", auth, (req, res) => {
   if (!approvedCourier(req, res)) return;
-  res.json({ jobs: db.orders.filter(o => o.status === "shipped" && !o.courier).slice(-20).reverse().map(o => ({ id: o.id, deliveryFee: o.deliveryFee, distanceKm: o.distanceKm, etaMinutes: o.etaMinutes, productLocation: o.productLocation, deliveryLocation: o.deliveryLocation, at: o.at })) });
+  // Order priority by seniority: the oldest order is served first
+  const jobs = db.orders.filter(o => o.status === "shipped" && !o.courier).sort((a, b) => a.at - b.at).slice(0, 20)
+    .map((o, i) => ({ id: o.id, queue: i + 1, deliveryFee: o.deliveryFee, distanceKm: o.distanceKm, etaMinutes: o.etaMinutes, productLocation: o.productLocation, deliveryLocation: o.deliveryLocation, at: o.at }));
+  res.json({ jobs });
 });
 app.post("/api/orders/:id/courier-accept", auth, (req, res) => {
   if (!approvedCourier(req, res)) return;
   const o = db.orders.find(x => x.id === req.params.id && x.status === "shipped" && !x.courier);
   if (!o) return res.status(400).json({ error: "not_available" });
   if (o.seller === req.user.id || o.buyer === req.user.id) return res.status(400).json({ error: "own_order" });
+  // Distance constraint: the courier must be within 30 km of the pickup point (live location)
+  const cl = req.user.courierLocation;
+  if (cl && o.productLocation) {
+    const pickupKm = Math.round(haversineKm(cl, o.productLocation) * 10) / 10;
+    if (pickupKm > 30) return res.status(400).json({ error: "pickup_too_far", pickupKm, note: `نقطة الجلب بعيدة ${pickupKm} كم — الحد 30 كم` });
+  }
+  // Capacity constraint: the product must fit the courier's declared storage
+  const sellerUser = db.users[o.seller];
+  const prod = o.productCode && sellerUser ? db.inventory?.[sellerUser.username]?.[o.productCode] : null;
+  const cap = req.user.courier || {};
+  if (prod?.weightKg && cap.capacityKg && prod.weightKg > cap.capacityKg) return res.status(400).json({ error: "over_capacity", note: `وزن السلعة ${prod.weightKg} كغ يتجاوز حمولة وسيلتك ${cap.capacityKg} كغ` });
+  if (prod?.volumeLiters && cap.capacityLiters && prod.volumeLiters > cap.capacityLiters) return res.status(400).json({ error: "over_capacity", note: `حجم السلعة ${prod.volumeLiters} لتر يتجاوز مساحة تخزينك ${cap.capacityLiters} لتر` });
+  o.courierCapacity = { vehicleType: cap.vehicleType, capacityKg: cap.capacityKg, capacityLiters: cap.capacityLiters };
   if (o.paymentMethod === "cash" && req.body?.cashConsent !== true) return res.status(400).json({ error: "cash_consent_required", note: "هذا الطلب نقدي — قبولك يعني موافقتك على الدفع نقدًا" });
   if (o.paymentMethod === "cash") { o.cashConsents.courier = true; o.cashConsents.courierDisclaimerAt = Date.now(); pushTimeline(o, "cash_courier_ok", "وافق عامل التوصيل على الدفع نقدًا على مسؤوليته 💵"); }
   o.courier = req.user.id; pushTimeline(o, "courier_assigned", "قبل عامل توصيل موثّق جلب الطلب 🛵"); save();
@@ -649,6 +686,33 @@ app.get("/api/admin/id/image/:username", adminOnly, (req, res) => {
     res.type(u.idFile.includes(".png") ? "png" : "jpeg").send(plain);
   } catch { res.status(500).json({ error: "decrypt_failed" }); }
 });
+// One account per device at a time: a device stays bound to its account until logout
+db.deviceBindings = db.deviceBindings || {};
+db.deviceCooldown = db.deviceCooldown || {}; // after logout, no account may be opened on that device the same day
+function algiersDay() { return new Date().toLocaleDateString("en-CA", { timeZone: "Africa/Algiers" }); }
+function deviceGate(req, res, username) {
+  const d = String(req.body?.deviceId || "").slice(0, 64);
+  if (!d) return true;
+  const cd = db.deviceCooldown[d];
+  if (cd && cd.date === algiersDay() && cd.username !== username) {
+    res.status(403).json({ error: "same_day_cooldown", note: "لا يمكن فتح حساب على هذا الجهاز اليوم بعد تسجيل الخروج — حاول غدًا" });
+    return false;
+  }
+  const bound = db.deviceBindings[d];
+  if (bound && bound !== username) { res.status(403).json({ error: "device_bound", note: "هذا الجهاز مرتبط بحساب آخر — سجّل الخروج منه أولًا" }); return false; }
+  // The account lives on one device: release its other device bindings
+  for (const k of Object.keys(db.deviceBindings)) if (db.deviceBindings[k] === username && k !== d) delete db.deviceBindings[k];
+  db.deviceBindings[d] = username;
+  return true;
+}
+app.post("/api/logout", auth, (req, res) => {
+  const d = String(req.body?.deviceId || "").slice(0, 64);
+  if (d && db.deviceBindings[d] === req.user.id) delete db.deviceBindings[d];
+  if (d) db.deviceCooldown[d] = { date: algiersDay(), username: req.user.id };
+  req.user.tokenVersion = (req.user.tokenVersion || 0) + 1;
+  audit("logout", req.user.id); save();
+  res.json({ ok: true, note: "سُجّل الخروج — لا يمكن فتح حساب آخر على هذا الجهاز اليوم" });
+});
 // Owner bootstrap: the account named in OWNER_USERNAME is the app owner (official + moderator)
 function applyOwner(u) {
   const owner = String(process.env.OWNER_USERNAME || "").trim();
@@ -738,6 +802,7 @@ app.post("/api/register", rateLimit(60000, 10), algeriaOnly, (req, res) => {
   if (reserved.includes(norm) || norm.includes("ousschat") || ["admin", "official", "support", "moderator"].some(w => norm.startsWith(w))) return res.status(403).json({ error: "brand_reserved", note: "هذا الاسم محمي كعلامة OussChat" });
   if (!strongPassword(password)) return res.status(400).json({ error: "weak_password", note: "كلمة المرور: 8 أحرف على الأقل مع حرف ورقم" });
   if (db.users[username]) return res.status(409).json({ error: "username_taken" });
+  if (!deviceGate(req, res, username)) return;
   const salt = crypto.randomBytes(16).toString("hex");
   const u = { id: username, username, name: (name || username).slice(0, 40), salt, pwHash: hash(password, salt), contacts: [], groups: [], createdAt: Date.now() };
   applyOwner(u);
@@ -756,7 +821,7 @@ app.post("/api/register", rateLimit(60000, 10), algeriaOnly, (req, res) => {
   res.json({ token: tokenFor(u), user: publicUser(u) });
 });
 
-app.post("/api/login", rateLimit(60000, 10), loginGuard, algeriaOnly, (req, res) => {
+app.post("/api/login", rateLimit(60000, 10), loginGuard, algeriaOnly, async (req, res) => {
   const { username, password } = req.body || {};
   const u = db.users[username || ""];
   const ok = u && crypto.timingSafeEqual(Buffer.from(hash(password || "", u.salt)), Buffer.from(u.pwHash));
@@ -767,12 +832,30 @@ app.post("/api/login", rateLimit(60000, 10), loginGuard, algeriaOnly, (req, res)
     return res.status(401).json({ error: "bad_credentials" });
   }
   if (u.totpSecret && !totpValid(u.totpSecret, req.body?.totp)) return res.status(401).json({ error: "totp_required" });
+  if (!deviceGate(req, res, u.username)) return;
   const b = banState(u);
   if (b) return res.status(403).json({ error: "banned", ban: b, until: u.bannedUntil || null, note: "حسابك محظور بسبب بلاغات مؤكدة — يمكنك الطعن" });
-  loginFails.delete(username || "");
+  // Two-factor by email or phone: send a code and wait for it before issuing the session
+  const tf = u.twoFactor?.channel;
+  if (tf === "email" || tf === "phone") {
+    const code = makeCode(); storeCode(u, "2fa", code);
+    try {
+      const sent = tf === "email" ? await sendEmailCode(u.email, code, "المصادقة الثنائية") : await sendSmsCode(u.phone, code, "المصادقة الثنائية");
+      if (!sent) return res.status(503).json({ error: "2fa_delivery_unconfigured", note: "إرسال الرموز غير مفعّل بعد — تواصل مع صاحب التطبيق" });
+    } catch { return res.status(502).json({ error: "2fa_send_failed" }); }
+    audit("2fa_code_sent", u.id);
+    return res.json({ twoFactorRequired: true, channel: tf, destination: maskDest(tf, u) });
+  }
+  finishLogin(u, req, res);
+});
+function finishLogin(u, req, res) {
+  loginFails.delete(u.username);
   applyOwner(u);
+  // One device per account: a new login revokes every previous session instantly
+  u.tokenVersion = (u.tokenVersion || 0) + 1;
+  u.activeDevice = String(req.body?.deviceId || "").slice(0, 64) || u.activeDevice || null;
+  for (const [sid, s] of io.sockets.sockets) if (s.user?.id === u.id) { s.emit("session_revoked", { note: "سُجّل الدخول من جهاز آخر — هذا الحساب يعمل على جهاز واحد فقط" }); s.disconnect(true); }
   audit("login_ok", u.id);
-  // Login history + new-device/IP alert for account-privacy protection
   const ip = String(req.headers["cf-connecting-ip"] || req.ip || "").slice(0, 45);
   u.loginHistory = u.loginHistory || [];
   const knownIp = u.loginHistory.some(h => h.ip === ip);
@@ -780,6 +863,41 @@ app.post("/api/login", rateLimit(60000, 10), loginGuard, algeriaOnly, (req, res)
   u.loginHistory = u.loginHistory.slice(-20);
   save();
   res.json({ token: tokenFor(u), user: publicUser(u), securityNotice: !knownIp && u.loginHistory.length > 1 ? "تسجيل دخول من جهاز/عنوان جديد — إن لم تكن أنت، غيّر كلمة المرور فورًا وأنهِ كل الجلسات" : null });
+}
+app.post("/api/login/2fa", rateLimit(60000, 10), algeriaOnly, (req, res) => {
+  const u = db.users[String(req.body?.username || "")];
+  if (!u || !u.twoFactor?.channel) return res.status(400).json({ error: "no_2fa" });
+  if (!checkCode(u, "2fa", req.body?.code)) return res.status(401).json({ error: "bad_code", note: "رمز غير صحيح أو منتهٍ" });
+  if (!deviceGate(req, res, u.username)) return;
+  finishLogin(u, req, res);
+});
+// Enable/disable two-factor authentication (email, phone, or authenticator app)
+app.post("/api/security/2fa/enable", auth, rateLimit(60000, 5), async (req, res) => {
+  const channel = String(req.body?.channel || "");
+  if (channel === "email" && !req.user.verif?.email) return res.status(400).json({ error: "email_not_verified", note: "وثّق بريدك أولًا" });
+  if (channel === "phone" && !req.user.verif?.phone) return res.status(400).json({ error: "phone_not_verified", note: "وثّق رقم هاتفك أولًا" });
+  if (channel !== "email" && channel !== "phone") return res.status(400).json({ error: "bad_channel" });
+  const code = makeCode(); storeCode(req.user, "2fa", code);
+  req.user.twoFactorPending = channel; save();
+  try {
+    const sent = channel === "email" ? await sendEmailCode(req.user.email, code, "تفعيل المصادقة الثنائية") : await sendSmsCode(req.user.phone, code, "تفعيل المصادقة الثنائية");
+    if (!sent) return res.status(503).json({ error: "delivery_unconfigured", note: "إرسال الرموز غير مفعّل بعد على الخادم" });
+  } catch { return res.status(502).json({ error: "send_failed" }); }
+  res.json({ ok: true, sent: true, destination: maskDest(channel, req.user) });
+});
+app.post("/api/security/2fa/confirm", auth, (req, res) => {
+  if (!req.user.twoFactorPending || !checkCode(req.user, "2fa", req.body?.code)) return res.status(400).json({ error: "bad_code" });
+  req.user.twoFactor = { channel: req.user.twoFactorPending, at: Date.now() };
+  delete req.user.twoFactorPending;
+  audit("2fa_enabled_" + req.user.twoFactor.channel, req.user.id); save();
+  res.json({ ok: true, channel: req.user.twoFactor.channel, note: "المصادقة الثنائية مفعّلة" });
+});
+app.post("/api/security/2fa/disable", auth, (req, res) => {
+  const cur = hash(String(req.body?.password || ""), req.user.salt);
+  if (!crypto.timingSafeEqual(Buffer.from(cur), Buffer.from(req.user.pwHash))) return res.status(401).json({ error: "bad_credentials" });
+  delete req.user.twoFactor; delete req.user.totpSecret;
+  audit("2fa_disabled", req.user.id); save();
+  res.json({ ok: true, note: "عُطّلت المصادقة الثنائية" });
 });
 
 // Two-factor setup (TOTP) + password change (old sessions die: token is bound to pwHash)
@@ -990,6 +1108,10 @@ app.post("/api/inventory/add", auth, (req, res) => {
   const cost = Math.round(Number(req.body?.cost) || 0);
   if (cost > 0) p.cost = cost;
   p.category = String(req.body?.category || p.category || "عام").slice(0, 30);
+  // Product size so delivery capacity can be checked against the courier's declared storage
+  const weightKg = Number(req.body?.weightKg), volumeLiters = Number(req.body?.volumeLiters);
+  if (weightKg > 0) p.weightKg = Math.round(weightKg * 10) / 10;
+  if (volumeLiters > 0) p.volumeLiters = Math.round(volumeLiters * 10) / 10;
   const img = String(req.body?.image || "").match(/^data:image\/(jpeg|png|webp);base64,([A-Za-z0-9+/=]+)$/);
   if (img) {
     const buf = Buffer.from(img[2], "base64");
@@ -1341,6 +1463,34 @@ io.on("connection", (socket) => {
   });
   online.add(socket.user.id);
   io.emit("presence", { user: socket.user.id, online: true });
+  // --- Calls (WebRTC): regular accounts need the callee's consent; for commercial accounts the order decides ---
+  function callAllowed(fromId, toId) {
+    const from = db.users[fromId], to = db.users[toId];
+    if (!from || !to || fromId === toId) return { ok: false, reason: "invalid" };
+    if (privacyOf(to).allowCalls === "nobody") return { ok: false, reason: "calls_off" };
+    // Commercial: an active order between buyer and seller opens the call channel
+    const activeOrder = (db.orders || []).some(o => ["pending_seller", "shipped", "out_for_delivery", "awaiting_buyer"].includes(o.status) && ((o.buyer === fromId && o.seller === toId) || (o.buyer === toId && o.seller === fromId)));
+    if (activeOrder) return { ok: true, basis: "order" };
+    if (to.business?.status === "approved" || from.business?.status === "approved") return { ok: false, reason: "order_required" };
+    const contacts = to.contacts.includes(fromId) || from.contacts.includes(toId);
+    if (!contacts) return { ok: false, reason: "contacts_only" };
+    return { ok: true, basis: "consent" };
+  }
+  socket.on("call:invite", ({ to, kind }) => {
+    const target = db.users[String(to || "")];
+    const gate = callAllowed(socket.user.id, target?.id);
+    if (!gate.ok) { socket.emit("call:denied", { reason: gate.reason, note: gate.reason === "order_required" ? "المكالمات التجارية يحددها الطلب — لا طلب نشط بينكما" : gate.reason === "calls_off" ? "هذا الحساب أوقف المكالمات" : "المكالمات بين جهات الاتصال فقط وبموافقة الطرف الآخر" }); return; }
+    if (!online.has(target.id)) { socket.emit("call:denied", { reason: "offline", note: "الطرف الآخر غير متصل" }); return; }
+    io.to("u:" + target.id).emit("call:incoming", { from: socket.user.id, fromName: socket.user.name, kind: kind === "video" ? "video" : "audio", basis: gate.basis });
+    socket.emit("call:ringing", { to: target.id });
+  });
+  socket.on("call:accept", ({ to }) => io.to("u:" + String(to || "")).emit("call:accepted", { from: socket.user.id }));
+  socket.on("call:reject", ({ to }) => io.to("u:" + String(to || "")).emit("call:rejected", { from: socket.user.id }));
+  socket.on("call:signal", ({ to, data }) => {
+    if (!callAllowed(socket.user.id, String(to || "")).ok) return;
+    io.to("u:" + String(to)).emit("call:signal", { from: socket.user.id, data });
+  });
+  socket.on("call:end", ({ to }) => io.to("u:" + String(to || "")).emit("call:ended", { from: socket.user.id }));
   socket.on("disconnect", () => { online.delete(socket.user.id); io.emit("presence", { user: socket.user.id, online: false }); });
   socket.on("send", ({ to, text, kind, media, replyTo, viewOnce }) => {
     const now = Date.now();
@@ -1536,6 +1686,8 @@ app.post("/api/webauthn/login/verify", rateLimit(60000, 10), algeriaOnly, (req, 
     const b = banState(u);
     if (b) return res.status(403).json({ error: "banned", ban: b, until: u.bannedUntil || null });
     applyOwner(u);
+    u.tokenVersion = (u.tokenVersion || 0) + 1; // one device per account
+    for (const [sid, s] of io.sockets.sockets) if (s.user?.id === u.id) { s.emit("session_revoked", { note: "سُجّل الدخول من جهاز آخر — هذا الحساب يعمل على جهاز واحد فقط" }); s.disconnect(true); }
     audit("login_biometric", u.id); save();
     res.json({ token: tokenFor(u), user: publicUser(u) });
   } catch (e) { res.status(400).json({ error: "webauthn_failed" }); }
