@@ -856,7 +856,7 @@ async function initSocial(){
   const cfg = await (await fetch("/api/config-public")).json().catch(()=>({}));
   if (cfg.googleClientId) {
     const s = document.createElement("script"); s.src = "https://accounts.google.com/gsi/client"; s.async = true;
-    s.onload = () => { google.accounts.id.initialize({ client_id: cfg.googleClientId, callback: async (resp) => {
+    s.onload = () => { google.accounts.id.initialize({ client_id: cfg.googleClientId, ux_mode: "redirect", login_uri: location.origin + "/api/auth/google/redirect", callback: async (resp) => {
       if (token) { // linking mode
         const r = await api("/api/link/google",{method:"POST",body:JSON.stringify({idToken: resp.credential})});
         if (r.ok) { me = r.user; renderLinkStatus(); toast("رُبط Google ✅"); } else toast(r.error==="already_linked"?"هذا الحساب مرتبط بمستخدم آخر":"تعذّر الربط");
@@ -1389,6 +1389,9 @@ async function uploadAvatarFrom(input){
   if (r.ok) enter();
 }
 async function uploadAvatar(){ uploadAvatarFrom(document.getElementById("avatarFile")); }
+// Google redirect-mode return: session token arrives in the URL hash
+if (location.hash.startsWith("#token=")) { token = decodeURIComponent(location.hash.slice(7)); localStorage.setItem("oc_token", token); history.replaceState(null, "", location.pathname); }
+if (location.hash.startsWith("#google_error=")) { history.replaceState(null, "", location.pathname); setTimeout(() => toast("فشل دخول Google — جرّب التسجيل اليدوي"), 600); }
 if (token) enter();
 </script>
 </body>
