@@ -118,6 +118,9 @@ body.blurred main{filter:blur(18px)}
     <div class="card"><h3>جهات الاتصال</h3>
       <div style="text-align:center"><b>رمز QR الخاص بي</b><br><img id="myQr" alt="QR" style="width:200px;height:200px"><p class="muted">امسحه من هاتف صديقك لإضافتك</p>
       <button onclick="scanQr()">📷 مسح QR لإضافة صديق</button>
+      <button class="ghost" onclick="document.getElementById('qrImgFile').click()">🖼️ مسح QR من صورة</button>
+      <input id="qrImgFile" type="file" accept="image/*" style="display:none" onchange="scanQrImage(this)">
+      <button class="ghost" onclick="shareMyQr()">↗️ مشاركة رمزي QR</button>
       <video id="scanVideo" style="display:none;width:100%;border-radius:12px;margin-top:8px" playsinline></video></div>
       <input id="searchQ" placeholder="ابحث باسم المستخدم لإضافته"><button onclick="searchUsers()">بحث</button>
       <div id="searchRes"></div><hr><div id="contactList"></div>
@@ -623,29 +626,40 @@ async function searchMessages(){
   box.innerHTML = (r.results||[]).map(m=>`<div class="row" onclick="openChat('${m.peer}','')"><div style="flex:1"><div>${esc(m.text)}</div><div class="muted">${m.mine?"أنت":"@" + esc(m.peer)} · ${new Date(m.at).toLocaleString("ar")}</div></div></div>`).join("") || '<p class="muted">لا نتائج</p>';
 }
 async function starMsg(id){ const r = await api("/api/messages/" + id + "/star",{method:"POST"}); toast(r.starred ? "⭐ حُفظت في المميزة" : "أُزيلت من المميزة"); }
+async function handleQrValue(val){
+  const mid = String(val||"").match(/addid=(ouss-[A-F0-9]{10})/i);
+  const m = String(val||"").match(/add=([a-zA-Z0-9_]{3,20})/);
+  if (mid) { const r = await api("/api/by-id/" + mid[1].toUpperCase()); if (r.user) { await addContact(r.user.username); toast("أُضيف الصديق ✅"); openChat(r.user.username, r.user.name); } else toast("رمز غير صالح"); }
+  else if (m) { await addContact(m[1]); toast("أُضيف الصديق ✅"); } else toast("رمز غير صالح");
+}
 async function scanQr(){
   const video = document.getElementById("scanVideo");
-  if (!("BarcodeDetector" in window)) return toast("المسح غير مدعوم في هذا المتصفح — استخدم البحث بالاسم");
   try {
     const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "environment" } });
     video.srcObject = stream; video.style.display = "block"; await video.play();
-    const detector = new BarcodeDetector({ formats: ["qr_code"] });
+    toast("وجّه الكاميرا نحو رمز QR 📷");
+    const canvas = document.createElement("canvas"); const ctx = canvas.getContext("2d", { willReadFrequently: true });
+    const detector = ("BarcodeDetector" in window) ? new BarcodeDetector({ formats: ["qr_code"] }) : null;
+    if (!detector && !window.jsQR) { await new Promise((res, rej) => { const s = document.createElement("script"); s.src = "https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.js"; s.onload = res; s.onerror = rej; document.head.appendChild(s); }).catch(()=>{}); }
+    const stop = () => { clearInterval(timer); stream.getTracks().forEach(t => t.stop()); video.style.display = "none"; };
     const timer = setInterval(async () => {
       try {
-        const codes = await detector.detect(video);
-        if (codes.length) {
-          clearInterval(timer); stream.getTracks().forEach(t => t.stop()); video.style.display = "none";
-          const val = codes[0].rawValue || "";
-          const m = val.match(/add=([a-zA-Z0-9_]{3,20})/);
-          const mid = val.match(/addid=(ouss-[A-F0-9]{10})/i);
-          if (mid) { const r = await api("/api/by-id/" + mid[1].toUpperCase()); if (r.user) { await addContact(r.user.username); toast("أُضيف الصديق ✅"); } else toast("رمز غير صالح"); }
-          else if (m) { await addContact(m[1]); toast("أُضيف الصديق ✅"); } else toast("رمز غير صالح");
-        }
+        let val = null;
+        if (detector) { const codes = await detector.detect(video); if (codes.length) val = codes[0].rawValue; }
+        else if (window.jsQR && video.videoWidth) { canvas.width = video.videoWidth; canvas.height = video.videoHeight; ctx.drawImage(video, 0, 0); const img = ctx.getImageData(0, 0, canvas.width, canvas.height); const code = jsQR(img.data, img.width, img.height); if (code) val = code.data; }
+        if (val) { stop(); handleQrValue(val); }
       } catch {}
-    }, 400);
-    setTimeout(() => { clearInterval(timer); stream.getTracks().forEach(t => t.stop()); video.style.display = "none"; }, 30000);
-  } catch { toast("تعذّر فتح الكاميرا"); }
+    }, 350);
+    setTimeout(stop, 45000);
+  } catch { toast("تعذّر فتح الكاميرا — اسمح بالكاميرا أو امسح صورة"); document.getElementById("qrImgFile")?.click(); }
 }
+async function scanQrImage(input){
+  const f = input.files[0]; if (!f) return;
+  if (!window.jsQR) await new Promise((res, rej) => { const s = document.createElement("script"); s.src = "https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.js"; s.onload = res; s.onerror = rej; document.head.appendChild(s); }).catch(()=>{});
+  const img = new Image(); img.src = URL.createObjectURL(f);
+  img.onload = () => { const c = document.createElement("canvas"); c.width = img.width; c.height = img.height; const x = c.getContext("2d"); x.drawImage(img, 0, 0); const d = x.getImageData(0, 0, c.width, c.height); const code = window.jsQR && jsQR(d.data, d.width, d.height); if (code) handleQrValue(code.data); else toast("لم أجد رمز QR في الصورة"); };
+}
+async function shareMyQr(){ const url = location.origin + "/?addid=" + (me.accountId || ""); if (navigator.share) { try { await navigator.share({ title: "OussChat", text: "أضفني على OussChat", url }); } catch {} } else { await navigator.clipboard?.writeText(url).catch(()=>{}); toast("نُسخ رابط الإضافة 🔗"); } }
 async function loadContacts(){
   document.getElementById("myQr").src = "/api/qr/" + me.username + "?t=" + token;
   const r = await api("/api/me");
