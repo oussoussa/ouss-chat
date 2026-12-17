@@ -66,6 +66,21 @@ function loginGuard(req, res, next) {
 
 const DATA_DIR = process.env.DATA_DIR || __dirname;
 const DB_FILE = path.join(DATA_DIR, "data.json");
+// Web Push notifications (VAPID): keys persist in DATA_DIR so subscriptions survive redeploys
+const webpush = require("web-push");
+const VAPID_FILE = path.join(DATA_DIR, "vapid.json");
+let vapidKeys;
+try { vapidKeys = JSON.parse(fs.readFileSync(VAPID_FILE, "utf8")); }
+catch { vapidKeys = webpush.generateVAPIDKeys(); try { fs.writeFileSync(VAPID_FILE, JSON.stringify(vapidKeys)); } catch {} }
+webpush.setVapidDetails("mailto:security@ousschat.app", vapidKeys.publicKey, vapidKeys.privateKey);
+function pushTo(userId, title, body, url) {
+  const u = db.users[userId]; if (!u?.pushSubs?.length) return;
+  const payload = JSON.stringify({ title, body: String(body || "").slice(0, 120), url: url || "/" });
+  u.pushSubs = u.pushSubs.filter(sub => {
+    webpush.sendNotification(sub, payload).catch(err => { if (err.statusCode === 404 || err.statusCode === 410) { u.pushSubs = u.pushSubs.filter(s => s !== sub); save(); } });
+    return true;
+  });
+}
 // Private encrypted backups of the user database: daily snapshot in DATA_DIR/backups (keeps 14),
 // ready to move to dedicated private storage (e.g. PostgreSQL/object storage) when the owner decides.
 function backupDb() {
@@ -144,7 +159,8 @@ function strongPassword(pw) {
   return typeof pw === "string" && pw.length >= 8 && /[a-zA-Z\u0600-\u06FF]/.test(pw) && /\d/.test(pw);
 }
 function privacyOf(u) {
-  return { avatar: "contacts", online: "contacts", discoverable: true, messagesFrom: "contacts", readReceipts: true, locationShare: true, allowCalls: "contacts", ...(u.privacy || {}) };
+  return { avatar: "contacts", online: "contacts", discoverable: true, messagesFrom: "contacts", readReceipts: true, locationShare: true, allowCalls: "contacts",
+    showTrust: true, showTyping: true, lastSeen: "contacts", ghostMode: false, postsAudience: "contacts", showBusiness: true, ...(u.privacy || {}) };
 }
 function publicUser(u, viewer) {
   const v = u.verif || {};
@@ -168,6 +184,18 @@ app.post("/api/privacy", auth, (req, res) => {
   if (typeof b.readReceipts === "boolean") p.readReceipts = b.readReceipts;
   if (typeof b.locationShare === "boolean") p.locationShare = b.locationShare;
   if (["contacts", "nobody"].includes(b.allowCalls)) p.allowCalls = b.allowCalls;
+  if (typeof b.showTrust === "boolean") p.showTrust = b.showTrust;
+  if (typeof b.showTyping === "boolean") p.showTyping = b.showTyping;
+  if (["public", "contacts", "private"].includes(b.lastSeen)) p.lastSeen = b.lastSeen;
+  if (["contacts", "public"].includes(b.postsAudience)) p.postsAudience = b.postsAudience;
+  if (typeof b.showBusiness === "boolean") p.showBusiness = b.showBusiness;
+  if (typeof b.ghostMode === "boolean") {
+    p.ghostMode = b.ghostMode;
+    if (b.ghostMode) { // Maximum privacy preset: invisible, silent, undiscoverable
+      p.online = "private"; p.readReceipts = false; p.showTyping = false; p.lastSeen = "private";
+      p.discoverable = false; p.avatar = "contacts"; p.locationShare = false; p.allowCalls = "nobody"; p.messagesFrom = "contacts";
+    }
+  }
   req.user.privacy = p; save();
   res.json({ ok: true, privacy: p });
 });
@@ -1068,7 +1096,7 @@ app.post("/api/location", auth, (req, res) => {
   res.json({ ok: true });
 });
 app.get("/api/moments", auth, (req, res) => {
-  const visible = new Set([req.user.id, ...req.user.contacts]);
+  const visible = new Set([req.user.id, ...req.user.contacts, ...Object.values(db.users).filter(u => privacyOf(u).postsAudience === "public").map(u => u.id)]);
   const cat = MOMENT_CATEGORIES.includes(req.query.category) ? req.query.category : null;
   const viewerLoc = req.user.lastLocation || req.user.business?.location || null;
   // Offers always start from the viewer's own area, then gradually farther away.
@@ -1444,6 +1472,15 @@ app.post("/api/messages/:id/view-once", auth, (req, res) => {
 
 // --- Commercial (business) accounts ---
 app.get("/api/activities", (req, res) => res.json({ activities: ACTIVITIES }));
+app.get("/api/push/key", (req, res) => res.json({ publicKey: vapidKeys.publicKey }));
+app.post("/api/push/subscribe", auth, (req, res) => {
+  const sub = req.body?.subscription;
+  if (!sub?.endpoint) return res.status(400).json({ error: "invalid_subscription" });
+  req.user.pushSubs = req.user.pushSubs || [];
+  if (!req.user.pushSubs.some(s => s.endpoint === sub.endpoint)) req.user.pushSubs.push(sub);
+  req.user.pushSubs = req.user.pushSubs.slice(-5);
+  save(); res.json({ ok: true });
+});
 // Public wall of banned accounts: only accounts banned on conclusive, admin-confirmed evidence.
 // Factual entries only (username, date, confirmed-violation count, general reasons) — no personal data.
 app.get("/api/banned-wall", (req, res) => res.json({ banned: [...(db.bannedWall || [])].sort((a, b) => b.at - a.at).slice(0, 100) }));
@@ -1646,7 +1683,7 @@ io.on("connection", (socket) => {
     io.to("g:" + g.id).emit("groupMessage", msg);
   });
   online.add(socket.user.id);
-  io.emit("presence", { user: socket.user.id, online: true });
+  if (!privacyOf(socket.user).ghostMode) io.emit("presence", { user: socket.user.id, online: true });
   // --- Calls (WebRTC): regular accounts need the callee's consent; for commercial accounts the order decides ---
   function callAllowed(fromId, toId) {
     const f = db.users[fromId], t = db.users[toId];
@@ -1668,6 +1705,7 @@ io.on("connection", (socket) => {
     if (!gate.ok) { socket.emit("call:denied", { reason: gate.reason, note: gate.reason === "order_required" ? "المكالمات التجارية يحددها الطلب — لا طلب نشط بينكما" : gate.reason === "calls_off" ? "هذا الحساب أوقف المكالمات" : "المكالمات بين جهات الاتصال فقط وبموافقة الطرف الآخر" }); return; }
     if (!online.has(target.id)) { socket.emit("call:denied", { reason: "offline", note: "الطرف الآخر غير متصل" }); return; }
     io.to("u:" + target.id).emit("call:incoming", { from: socket.user.id, fromName: socket.user.name, kind: kind === "video" ? "video" : "audio", basis: gate.basis });
+    pushTo(target.id, "📞 مكالمة واردة", socket.user.name + " يتصل بك");
     socket.emit("call:ringing", { to: target.id });
   });
   socket.on("call:accept", ({ to }) => io.to("u:" + String(to || "")).emit("call:accepted", { from: socket.user.id }));
@@ -1677,7 +1715,7 @@ io.on("connection", (socket) => {
     io.to("u:" + String(to)).emit("call:signal", { from: socket.user.id, data });
   });
   socket.on("call:end", ({ to }) => io.to("u:" + String(to || "")).emit("call:ended", { from: socket.user.id }));
-  socket.on("disconnect", () => { online.delete(socket.user.id); io.emit("presence", { user: socket.user.id, online: false }); });
+  socket.on("disconnect", () => { online.delete(socket.user.id); socket.user.lastSeenAt = Date.now(); save(); io.emit("presence", { user: socket.user.id, online: false }); });
   socket.on("send", ({ to, text, kind, media, replyTo, viewOnce }) => {
     const now = Date.now();
     socket.msgTimes = (socket.msgTimes || []).filter(t => now - t < 10000);
@@ -1706,6 +1744,7 @@ io.on("connection", (socket) => {
     db.messages.push(msg); save();
     io.to("u:" + target.id).emit("message", msg);
     socket.emit("message", msg);
+    pushTo(target.id, socket.user.name, k === "text" ? clean : k === "image" ? "📷 صورة" : "🎤 رسالة صوتية");
   });
   socket.on("read", ({ peer }) => {
     let changed = false;
@@ -1724,7 +1763,7 @@ io.on("connection", (socket) => {
     const [m] = db.messages.splice(i, 1); save();
     io.to("u:" + m.to).emit("deleted", { id }); socket.emit("deleted", { id });
   });
-  socket.on("typing", ({ to }) => io.to("u:" + String(to || "")).emit("typing", { from: socket.user.id }));
+  socket.on("typing", ({ to }) => { const p = privacyOf(socket.user); if (p.showTyping && !p.ghostMode) io.to("u:" + String(to || "")).emit("typing", { from: socket.user.id }); });
 });
 
 // Media requires a valid session (no public hotlinking of user content)
@@ -1761,11 +1800,19 @@ app.get("/api/presence", auth, (req, res) => {
     const u = db.users[id]; if (!u) return false;
     const p = privacyOf(u);
     if (id === req.user.id) return true;
-    if (p.online === "private") return false;
+    if (p.ghostMode || p.online === "private") return false;
     if (p.online === "contacts") return req.user.contacts.includes(id) || u.contacts.includes(req.user.id);
     return true;
   });
-  res.json({ online: visible });
+  // Last seen, respecting each user's privacy choice
+  const lastSeen = {};
+  for (const id of req.user.contacts) {
+    const u = db.users[id]; if (!u?.lastSeenAt) continue;
+    const p = privacyOf(u);
+    if (p.ghostMode || p.lastSeen === "private") continue;
+    lastSeen[id] = u.lastSeenAt;
+  }
+  res.json({ online: visible, lastSeen });
 });
 
 // --- Biometrics (WebAuthn passkeys: fingerprint / face) for registration and login ---
@@ -1929,7 +1976,10 @@ app.get("/api/ratings/:username", auth, (req, res) => {
   const target = db.users[String(req.params.username || "")];
   if (!target) return res.status(404).json({ error: "not_found" });
   const mine = db.ratings.find(r => r.from === req.user.id && r.to === target.id);
-  res.json({ summary: ratingSummary(target.id), trust: trustView(target), myRating: mine ? mine.stars : null, eligibility: ratingEligibility(req.user.id, target.id) });
+  const trust = trustView(target);
+  // Privacy: users may hide their trust percentage and level from others
+  const showTrust = target.id === req.user.id || privacyOf(target).showTrust;
+  res.json({ summary: ratingSummary(target.id), trust: showTrust ? trust : { percent: null, tier: "خاص", level: null, levelName: "خاص" }, myRating: mine ? mine.stars : null, eligibility: ratingEligibility(req.user.id, target.id) });
 });
 
 // Hidden trust engine: the real rating service. Raw score/formula never leave the server;
