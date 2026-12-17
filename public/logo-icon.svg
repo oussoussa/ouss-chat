@@ -7,9 +7,11 @@
     </linearGradient>
   </defs>
   <rect x="16" y="16" width="480" height="480" rx="110" fill="url(#turq)"/>
-  <text x="256" y="300" font-family="Segoe UI, Arial, Helvetica, sans-serif" font-size="150" font-weight="800" letter-spacing="-4" fill="#ffffff" text-anchor="middle">ouss</text>
-  <path d="M96 340 q40 -24 80 0 t80 0 t80 0 t80 0" fill="none" stroke="#ffffff" stroke-width="12" stroke-linecap="round" opacity="0.9"/>
-  <text x="396" y="140" font-size="54" opacity="0.55">👍</text>
-  <text x="84" y="452" font-size="54" opacity="0.55">👎</text>
-  <text x="452" y="96" font-family="Arial, sans-serif" font-size="44" font-weight="bold" fill="#ffffff" opacity="0.9">™</text>
+  <text x="256" y="270" font-family="Segoe UI, Arial, Helvetica, sans-serif" font-size="150" font-weight="800" letter-spacing="-4" fill="#ffffff" text-anchor="middle">ouss</text>
+  <path d="M96 310 q40 -24 80 0 t80 0 t80 0 t80 0" fill="none" stroke="#ffffff" stroke-width="12" stroke-linecap="round" opacity="0.95"/>
+  <circle cx="150" cy="405" r="62" fill="#ffffff" opacity="0.95"/>
+  <text x="150" y="438" font-size="84" text-anchor="middle">👍</text>
+  <circle cx="362" cy="405" r="62" fill="#ffffff" opacity="0.95"/>
+  <text x="362" y="438" font-size="84" text-anchor="middle">👎</text>
+  <text x="452" y="96" font-family="Arial, sans-serif" font-size="44" font-weight="bold" fill="#ffffff">™</text>
 </svg>
