@@ -553,7 +553,7 @@ async function enter(){
   const r = await api("/api/me"); if (!r.user) return logout();
   me = r.user;
   document.getElementById("authView").style.display="none";
-  document.getElementById("mainNav").style.display="flex"; document.getElementById("accountBar").style.display="flex";
+  document.getElementById("mainNav").style.display="flex"; document.getElementById("accountBar").style.display="none";
   document.getElementById("meCard").innerHTML = `<div class="row"><div class="avatar">${me.avatar}</div><div><b>${esc(me.name)}${me.verified?" "+BADGE:""}${me.official?' <span style="color:#0284c7">🏅 رسمي</span>':""}</b><div class="muted">@${me.username} · 🆔 ${me.accountId||""}</div></div></div><div class="muted" style="text-align:center">OussChat™ علامة محمية — الحسابات الرسمية تحمل شارة 🏅 فقط</div>`;
   const v = me.verif || {};
   document.getElementById("verifStatus").textContent = `التوثيق: ${me.verifLevel==="full"?"كامل ✅":me.verifLevel==="half"?"نصف موثق ◐":"غير موثق"} · البريد: ${v.email?"موثّق ✅":"غير موثّق"} · الهاتف: ${v.phone?"موثّق ✅":"غير موثّق"} · الهوية: ${v.id==="approved"?"موثّقة ✅":v.id==="pending"?"قيد المراجعة ⏳":v.id==="rejected"?"مرفوضة ❌":"غير موثّقة"}`;
