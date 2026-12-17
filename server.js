@@ -384,7 +384,20 @@ app.post("/api/orders", auth, rateLimit(60000, 10), (req, res) => {
   save(); res.json({ ok: true, order, balance: w.balance });
 });
 app.get("/api/orders", auth, (req, res) => {
-  res.json({ orders: db.orders.filter(o => o.buyer === req.user.id || o.seller === req.user.id).slice(-30).reverse().map(o => ({ ...o, post: db.moments.find(m => m.id === o.postId) || null })) });
+  // Tracking is private: full order view (timeline, photos, locations) only for seller and buyer.
+  // The assigned courier sees only operational essentials for their own job.
+  const mine = db.orders.filter(o => o.buyer === req.user.id || o.seller === req.user.id)
+    .map(o => ({ ...o, post: db.moments.find(m => m.id === o.postId) || null }));
+  const courierJobs = db.orders.filter(o => o.courier === req.user.id && o.buyer !== req.user.id && o.seller !== req.user.id)
+    .map(o => ({ id: o.id, status: o.status, deliveryFee: o.deliveryFee, distanceKm: o.distanceKm, etaMinutes: o.etaMinutes, productLocation: o.productLocation, deliveryLocation: o.deliveryLocation, courier: o.courier, pickupPhoto: o.pickupPhoto || null, deliveryPhoto: o.deliveryPhoto || null, at: o.at }));
+  res.json({ orders: [...mine, ...courierJobs].sort((a, b) => b.at - a.at).slice(0, 30) });
+});
+app.get("/api/orders/:id/track", auth, (req, res) => {
+  const o = db.orders.find(x => x.id === req.params.id);
+  if (!o) return res.status(404).json({ error: "not_found" });
+  // Parcel tracking is available to the seller and buyer ONLY
+  if (o.buyer !== req.user.id && o.seller !== req.user.id) return res.status(403).json({ error: "tracking_private", note: "تتبع الطرد متاح للبائع والمشتري فقط" });
+  res.json({ order: { id: o.id, status: o.status, timeline: o.timeline || [], productLocation: o.productLocation, deliveryLocation: o.deliveryLocation, distanceKm: o.distanceKm, etaMinutes: o.etaMinutes, courier: o.courier || null, courierLocation: o.courierLocation || null, trackingDevice: o.trackingDevice || null, scannedAt: o.scannedAt || null, pickupPhoto: o.pickupPhoto || null, deliveryPhoto: o.deliveryPhoto || null } });
 });
 function pushTimeline(o, status, note) { o.timeline = o.timeline || []; o.timeline.push({ status, at: Date.now(), note }); }
 // Delivery workers: verified account + verified vehicle; two proof photos per operation (pickup at seller, delivery at buyer)
@@ -439,17 +452,37 @@ function proofPhoto(req, res) {
   fs.writeFileSync(path.join(dir, file), buf);
   return file;
 }
+// Courier must keep phone location ON during delivery: live position updates are mandatory
+app.post("/api/courier/location", auth, (req, res) => {
+  const lat = Number(req.body?.lat), lng = Number(req.body?.lng);
+  if (!Number.isFinite(lat) || !Number.isFinite(lng) || lat < 18 || lat > 37.5 || lng < -9 || lng > 12) return res.status(400).json({ error: "invalid_location" });
+  req.user.courierLocation = { lat: Math.round(lat * 1e6) / 1e6, lng: Math.round(lng * 1e6) / 1e6, at: Date.now() };
+  const active = db.orders.find(o => o.courier === req.user.id && ["shipped", "out_for_delivery", "awaiting_buyer"].includes(o.status));
+  if (active) active.courierLocation = req.user.courierLocation;
+  save(); res.json({ ok: true });
+});
+function requireFreshLocation(req, res) {
+  const loc = req.user.courierLocation;
+  if (!loc || Date.now() - loc.at > 180000) { res.status(403).json({ error: "location_required", note: "فعّل خاصية الموقع في هاتفك — التوصيل يتطلب موقعًا حيًا" }); return false; }
+  return true;
+}
 app.post("/api/orders/:id/pickup-photo", express.json({ limit: "3mb" }), auth, (req, res) => {
   const o = db.orders.find(x => x.id === req.params.id && x.courier === req.user.id);
   if (!o || o.status !== "shipped") return res.status(400).json({ error: "invalid_state" });
+  if (!requireFreshLocation(req, res)) return;
+  // The courier scans the product code at pickup — from that moment tracking follows the courier's phone
+  const scanned = String(req.body?.scannedCode || "").trim();
+  if (o.productCode && scanned !== o.productCode) return res.status(400).json({ error: "code_mismatch", note: "امسح رمز السلعة الصحيح عند الاستلام" });
+  o.trackingDevice = req.user.id; o.scannedAt = Date.now();
   const file = proofPhoto(req, res); if (!file) return;
   o.pickupPhoto = file; o.status = "out_for_delivery";
-  pushTimeline(o, "out_for_delivery", "وثّق العامل الاستلام عند البائع بالصورة 📸 — خرج للتوصيل"); save();
+  pushTimeline(o, "out_for_delivery", "مسح العامل رمز السلعة ووثّق الاستلام عند البائع 📸 — التتبع الآن عبر هاتف العامل"); save();
   res.json({ ok: true, order: o });
 });
 app.post("/api/orders/:id/delivery-photo", express.json({ limit: "3mb" }), auth, (req, res) => {
   const o = db.orders.find(x => x.id === req.params.id && x.courier === req.user.id);
   if (!o || o.status !== "out_for_delivery") return res.status(400).json({ error: "invalid_state" });
+  if (!requireFreshLocation(req, res)) return;
   const file = proofPhoto(req, res); if (!file) return;
   o.deliveryPhoto = file; o.status = "awaiting_buyer";
   pushTimeline(o, "awaiting_buyer", "وثّق العامل التسليم عند المشتري بالصورة 📸 — بانتظار تأكيد المشتري"); save();
@@ -1244,8 +1277,14 @@ io.on("connection", (socket) => {
 // Media requires a valid session (no public hotlinking of user content)
 app.get("/api/media/:file", (req, res) => {
   const token = String(req.headers.authorization || "").replace("Bearer ", "") || String(req.query.t || "");
-  if (!verifyToken(token)) return res.status(401).send("unauthorized");
+  const viewer = verifyToken(token);
+  if (!viewer) return res.status(401).send("unauthorized");
   const f = path.basename(String(req.params.file || ""));
+  // Delivery proof photos are private tracking material: seller, buyer, and the assigned courier only
+  if (f.startsWith("proof-")) {
+    const o = db.orders.find(x => x.pickupPhoto === f || x.deliveryPhoto === f);
+    if (!o || ![o.buyer, o.seller, o.courier].includes(viewer.id)) return res.status(403).send("tracking_private");
+  }
   const p = path.join(DATA_DIR, "media", f);
   if (!fs.existsSync(p)) return res.status(404).send("not_found");
   res.setHeader("Cache-Control", "private, max-age=3600");
