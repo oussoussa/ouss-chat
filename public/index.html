@@ -272,8 +272,9 @@ function toast(m){ const t=document.getElementById("toast"); t.textContent=m; t.
 function esc(s){ return String(s||"").replace(/[&<>"']/g, c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c])); }
 async function api(path, opts={}){ const r = await fetch(path, { ...opts, headers:{ "Content-Type":"application/json", ...(token?{Authorization:"Bearer "+token}:{}) } }); return r.json().catch(()=>({})); }
 function toggleAuth(e){ e.preventDefault(); registering=!registering; document.getElementById("authTitle").textContent = registering?"إنشاء حساب":"تسجيل الدخول"; document.getElementById("authBtn").textContent = registering?"إنشاء":"دخول"; document.getElementById("name").style.display = registering?"block":"none"; document.getElementById("toggleLink").textContent = registering?"لديك حساب؟ ادخل":"حساب جديد؟ سجّل"; }
+function deviceId(){ let d = localStorage.getItem("oc_device"); if (!d) { d = Math.random().toString(36).slice(2) + Date.now().toString(36); localStorage.setItem("oc_device", d); } return d; }
 async function doAuth(){
-  const body = { username: document.getElementById("username").value.trim(), password: document.getElementById("password").value, name: document.getElementById("name").value.trim() };
+  const body = { username: document.getElementById("username").value.trim(), password: document.getElementById("password").value, name: document.getElementById("name").value.trim(), deviceId: deviceId() };
   const refParam = new URLSearchParams(location.search).get("ref");
   if (registering && refParam) body.ref = refParam;
   let r = await api(registering?"/api/register":"/api/login", { method:"POST", body: JSON.stringify(body) });
@@ -300,7 +301,7 @@ async function enter(){
   me = r.user;
   document.getElementById("authView").style.display="none";
   document.getElementById("mainNav").style.display="flex";
-  document.getElementById("meCard").innerHTML = `<div class="row"><div class="avatar">${me.avatar}</div><div><b>${esc(me.name)}${me.verified?" ✅":""}${me.official?' <span style="color:#0284c7">🏅 رسمي</span>':""}</b><div class="muted">@${me.username}</div></div></div><div class="muted" style="text-align:center">OussChat™ علامة محمية — الحسابات الرسمية تحمل شارة 🏅 فقط</div>`;
+  document.getElementById("meCard").innerHTML = `<div class="row"><div class="avatar">${me.avatar}</div><div><b>${esc(me.name)}${me.verified?" "+BADGE:""}${me.official?' <span style="color:#0284c7">🏅 رسمي</span>':""}</b><div class="muted">@${me.username}</div></div></div><div class="muted" style="text-align:center">OussChat™ علامة محمية — الحسابات الرسمية تحمل شارة 🏅 فقط</div>`;
   const v = me.verif || {};
   document.getElementById("verifStatus").textContent = `البريد: ${v.email?"موثّق ✅":"غير موثّق"} · الهاتف: ${v.phone?"موثّق ✅":"غير موثّق"} · الهوية: ${v.id==="approved"?"موثّقة ✅":v.id==="pending"?"قيد المراجعة ⏳":v.id==="rejected"?"مرفوضة ❌":"غير موثّقة"}`;
   renderLinkStatus(); refreshWatermark(); renderBizStatus();
@@ -313,6 +314,7 @@ async function enter(){
   socket.on("message", m => { if (peer && (m.from===peer || m.to===peer)) { addBubble(m); if (m.from===peer) socket.emit("read",{peer}); } loadChats(); });
   socket.on("groupMessage", m => { if (currentGroup === m.group) { const d = document.createElement("div"); d.className = "bubble " + (m.from===me.id?"me":""); d.innerHTML = `<b>@${esc(m.from)}</b> ${esc(m.text)}`; document.getElementById("groupMsgs").appendChild(d); } });
   socket.on("blocked", b => toast(b.note || "محظور"));
+  socket.on("session_revoked", b => { toast("⚠️ " + (b.note || "سُجّل الدخول من جهاز آخر")); setTimeout(logout, 1500); });
   socket.on("read", () => { document.querySelectorAll(".ticks").forEach(t=>t.textContent="✓✓"); });
   socket.on("edited", m => { const el = document.getElementById("msg-"+m.id); if (el) el.querySelector(".mtext").textContent = m.text + " (معدّلة)"; });
   socket.on("deleted", ({id}) => { const el = document.getElementById("msg-"+id); if (el) el.remove(); });
@@ -321,7 +323,7 @@ async function enter(){
   document.getElementById("emojiBar").innerHTML = ["😀","😂","❤️","👍","🙏","🔥","😍","😢","😮","🎉","👏","🤔"].map(e=>`<button style="width:auto;background:#fff;border:1px solid var(--border);padding:6px 10px" onclick="addEmoji('${e}')">${e}</button>`).join("");
   showView("chatsView", document.querySelector("nav button"));
 }
-function logout(){ localStorage.removeItem("oc_token"); location.reload(); }
+async function logout(){ try { await api("/api/logout",{method:"POST",body:JSON.stringify({deviceId:deviceId()})}); } catch {} localStorage.removeItem("oc_token"); location.reload(); }
 function showView(id, btn){
   ["chatsView","contactsView","momentsView","meView"].forEach(v=>document.getElementById(v).style.display = v===id?"block":"none");
   document.getElementById("chatView").style.display="none"; peer=null;
@@ -430,7 +432,7 @@ function setCat(cat, btn){
 async function loadMoments(){
   const r = await api("/api/moments" + (currentCat ? "?category=" + currentCat : ""));
   (r.moments||[]).filter(m=>m.category==="commercial").forEach(m=>api("/api/ads/track",{method:"POST",body:JSON.stringify({postId:m.id})}));
-  document.getElementById("momentList").innerHTML = (r.moments||[]).map(m=>`<div class="moment">${m.status==="pending"?'<div style="color:#d97706;font-weight:bold">⏳ بانتظار موافقة المشرفين — لا يظهر للآخرين بعد</div>':""}${m.featured?'<div style="color:#f59e0b;font-weight:bold">⭐ مميّز — تقييم عالٍ</div>':""}<b>${esc(m.user.name)}${m.user.verified?" ✅":""}${m.user.official?" 🏅":""}</b> <span class="muted">★ ${m.authorStars||""} · ${CAT_LABEL[m.category||"entertainment"]} · ${new Date(m.at).toLocaleString("ar")}</span><p>${esc(m.text)}</p>${m.image?`<img src="/api/media/${m.image}?t=${token}" style="max-width:100%;border-radius:10px">`:""}${m.location?`<div class="muted">📍 ${esc(m.location.label||"")}${m.distanceKm!=null?` · على بعد ${m.distanceKm} كم`:""} <a href="https://www.openstreetmap.org/?mlat=${m.location.lat}&mlon=${m.location.lng}#map=15/${m.location.lat}/${m.location.lng}" target="_blank">عرض على الخريطة</a></div><iframe src="https://www.openstreetmap.org/export/embed.html?bbox=${m.location.lng-0.01}%2C${m.location.lat-0.01}%2C${m.location.lng+0.01}%2C${m.location.lat+0.01}&layer=mapnik&marker=${m.location.lat}%2C${m.location.lng}" style="width:100%;height:180px;border:0;border-radius:10px"></iframe>`:""}${m.currentPrice!=null?`<div style="font-weight:bold">💰 ${m.currentPrice} دج ${m.stock>0?`· متوفر ${m.stock}`:"· نفد المخزون"}</div>`:""}${m.sellerVerified?`<div class="muted">✅ بائع موثّق الهوية</div><button onclick="orderPost('${m.id}')">🛒 اطلب الآن (دفع محمي)</button>`:""}<span class="like" onclick="likeMoment('${m.id}')">👍 ${m.likes.length}</span> <span class="like" style="opacity:.55" onclick="dislikeMoment('${m.id}')">👎 ${(m.dislikes||[]).length}</span> <span class="like" onclick="sharePost('${m.id}')">🔗 مشاركة</span> <span class="like" onclick="reportPost('${m.id}')">🚩 إبلاغ</span></div>`).join("") || '<p class="muted">لا منشورات في هذا القسم بعد</p>';
+  document.getElementById("momentList").innerHTML = (r.moments||[]).map(m=>`<div class="moment">${m.status==="pending"?'<div style="color:#d97706;font-weight:bold">⏳ بانتظار موافقة المشرفين — لا يظهر للآخرين بعد</div>':""}${m.featured?'<div style="color:#f59e0b;font-weight:bold">⭐ مميّز — تقييم عالٍ</div>':""}<b>${esc(m.user.name)}${m.user.verified?" "+BADGE:""}${m.user.official?" 🏅":""}</b> <span class="muted">★ ${m.authorStars||""} · ${CAT_LABEL[m.category||"entertainment"]} · ${new Date(m.at).toLocaleString("ar")}</span><p>${esc(m.text)}</p>${m.image?`<img src="/api/media/${m.image}?t=${token}" style="max-width:100%;border-radius:10px">`:""}${m.location?`<div class="muted">📍 ${esc(m.location.label||"")}${m.distanceKm!=null?` · على بعد ${m.distanceKm} كم`:""} <a href="https://www.openstreetmap.org/?mlat=${m.location.lat}&mlon=${m.location.lng}#map=15/${m.location.lat}/${m.location.lng}" target="_blank">عرض على الخريطة</a></div><iframe src="https://www.openstreetmap.org/export/embed.html?bbox=${m.location.lng-0.01}%2C${m.location.lat-0.01}%2C${m.location.lng+0.01}%2C${m.location.lat+0.01}&layer=mapnik&marker=${m.location.lat}%2C${m.location.lng}" style="width:100%;height:180px;border:0;border-radius:10px"></iframe>`:""}${m.currentPrice!=null?`<div style="font-weight:bold">💰 ${m.currentPrice} دج ${m.stock>0?`· متوفر ${m.stock}`:"· نفد المخزون"}</div>`:""}${m.sellerVerified?`<div class="muted">${BADGE} بائع موثّق الهوية</div><button onclick="orderPost('${m.id}')">🛒 اطلب الآن (دفع محمي)</button>`:""}<span class="like" onclick="likeMoment('${m.id}')">👍 ${m.likes.length}</span> <span class="like" style="opacity:.55" onclick="dislikeMoment('${m.id}')">👎 ${(m.dislikes||[]).length}</span> <span class="like" onclick="sharePost('${m.id}')">🔗 مشاركة</span> <span class="like" onclick="reportPost('${m.id}')">🚩 إبلاغ</span></div>`).join("") || '<p class="muted">لا منشورات في هذا القسم بعد</p>';
 }
 let myLoc = null;
 function useMyLocation(){
@@ -652,6 +654,7 @@ async function orderAction(id, action){
   const r = await api(`/api/orders/${id}/${action}`,{method:"POST",body:JSON.stringify(body)});
   toast(r.ok ? (r.note || "تم ✅") : "تعذّر التنفيذ"); loadOrders();
 }
+const BADGE = `<img src="/badge.svg" alt="موثّق" title="حساب موثّق" style="width:13px;height:13px;vertical-align:-2px;margin-inline-start:2px">`;
 const b64uToBuf = s => Uint8Array.from(atob(s.replace(/-/g,"+").replace(/_/g,"/")), c => c.charCodeAt(0));
 const bufToB64u = b => btoa(String.fromCharCode(...new Uint8Array(b))).replace(/\+/g,"-").replace(/\//g,"_").replace(/=+$/,"");
 async function registerBiometric(){
@@ -785,7 +788,7 @@ async function loadBusinesses(type){
   currentBizType = type;
   const q = document.getElementById("bizSearch")?.value || "";
   const r = await api(`/api/business/directory?type=${type}&q=${encodeURIComponent(q)}`);
-  document.getElementById("bizList").innerHTML = (r.businesses||[]).map(b=>`<div class="row"><div class="avatar">${b.business.type==="freelance"?"🧑‍💻":"🏬"}</div><div style="flex:1"><b>${esc(b.business.name)}${b.trustedShop?' <span style="color:#f59e0b">⭐ محل موثوق</span>':""}</b><div class="muted">${esc(b.business.activity)} · ${esc(b.business.wilaya)} · ★ ${b.trust.stars} ${b.trust.tier}${b.business.skills?.length?" · "+esc(b.business.skills.join("، ")):""}${b.business.rate?" · "+esc(b.business.rate):""}</div></div><button style="width:auto" onclick="openChat('${b.user.id}','${esc(b.user.name)}')">مراسلة</button><button style="width:auto" class="ghost" onclick="openCatalog('${b.user.id}')">🛍️ الكتالوج</button><button style="width:auto" class="ghost" onclick="openShop('${b.user.id}')">🏬 صفحة المحل</button></div>`).join("") || '<p class="muted">لا أعمال مسجلة بعد</p>';
+  document.getElementById("bizList").innerHTML = (r.businesses||[]).map(b=>`<div class="row"><div class="avatar">${b.business.type==="freelance"?"🧑‍💻":"🏬"}</div><div style="flex:1"><b>${esc(b.business.name)} ${BADGE}${b.trustedShop?' <span style="color:#f59e0b">⭐ محل موثوق</span>':""}</b><div class="muted">${esc(b.business.activity)} · ${esc(b.business.wilaya)} · ★ ${b.trust.stars} ${b.trust.tier}${b.business.skills?.length?" · "+esc(b.business.skills.join("، ")):""}${b.business.rate?" · "+esc(b.business.rate):""}</div></div><button style="width:auto" onclick="openChat('${b.user.id}','${esc(b.user.name)}')">مراسلة</button><button style="width:auto" class="ghost" onclick="openCatalog('${b.user.id}')">🛍️ الكتالوج</button><button style="width:auto" class="ghost" onclick="openShop('${b.user.id}')">🏬 صفحة المحل</button></div>`).join("") || '<p class="muted">لا أعمال مسجلة بعد</p>';
 }
 async function viewOnceImg(id, btn){
   const r = await api(`/api/messages/${id}/view-once`,{method:"POST"});
