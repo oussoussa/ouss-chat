@@ -865,7 +865,7 @@ async function initSocial(){
       const r = await api("/api/auth/google",{method:"POST",body:JSON.stringify({idToken: resp.credential})});
       if (r.token) { token = r.token; localStorage.setItem("oc_token", token); me = r.user; enter(); } else toast("فشل دخول Google");
     }}); google.accounts.id.renderButton(document.getElementById("googleBtn"), { theme: "outline", size: "large", text: "continue_with", width: 280 }); google.accounts.id.renderButton(document.getElementById("linkGoogleBtn"), { theme: "outline", size: "large", text: "continue_with" });
-      if (!token) google.accounts.id.prompt(); // one-tap approval
+      // One Tap prompt removed: it hangs inside the Android app — the button uses redirect mode instead
     };
     document.head.appendChild(s);
   } else document.getElementById("googleBtn").innerHTML = '<span class="muted">دخول Google يُفعَّل قريبًا</span>';
