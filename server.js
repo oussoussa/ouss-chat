@@ -175,6 +175,8 @@ function publicUser(u, viewer) {
     linked: { google: !!u.social?.google, facebook: !!u.social?.facebook } };
 }
 app.post("/api/privacy", auth, (req, res) => {
+  // Work accounts have no privacy-hiding option: they stay visible and reachable for their customers
+  if (req.user.business?.status === "approved") return res.status(403).json({ error: "business_privacy_locked", note: "حسابات العمل ظاهرة دائمًا لزبائنها — لا خيار خصوصية للإخفاء" });
   const p = privacyOf(req.user);
   const b = req.body || {};
   if (["public", "contacts", "private"].includes(b.avatar)) p.avatar = b.avatar;
@@ -191,10 +193,17 @@ app.post("/api/privacy", auth, (req, res) => {
   if (typeof b.showBusiness === "boolean") p.showBusiness = b.showBusiness;
   if (typeof b.ghostMode === "boolean") {
     p.ghostMode = b.ghostMode;
-    if (b.ghostMode) { // Maximum privacy preset: invisible, silent, undiscoverable
-      p.online = "private"; p.readReceipts = false; p.showTyping = false; p.lastSeen = "private";
-      p.discoverable = false; p.avatar = "contacts"; p.locationShare = false; p.allowCalls = "nobody"; p.messagesFrom = "contacts";
+    if (b.ghostMode) { // High privacy preset — comfortable, NOT full invisibility: still reachable and discoverable
+      p.online = "contacts"; p.readReceipts = false; p.showTyping = false; p.lastSeen = "contacts";
+      p.discoverable = true; p.avatar = "contacts"; p.locationShare = false; p.allowCalls = "contacts"; p.messagesFrom = "contacts";
     }
+  }
+  // Commercial accounts stay visible for business: privacy max applies to regular accounts only
+  if (req.user.business?.status === "approved") {
+    p.discoverable = true; p.showBusiness = true; p.ghostMode = false;
+    if (p.online === "private") p.online = "contacts";
+    if (p.lastSeen === "private") p.lastSeen = "contacts";
+    if (p.allowCalls === "nobody") p.allowCalls = "contacts";
   }
   req.user.privacy = p; save();
   res.json({ ok: true, privacy: p });
@@ -1503,6 +1512,23 @@ app.post("/api/unblock", auth, (req, res) => {
   res.json({ ok: true, blocked: req.user.blocked });
 });
 app.get("/api/blocked", auth, (req, res) => res.json({ blocked: (req.user.blocked || []).map(id => db.users[id] ? publicUser(db.users[id], req.user) : { id }) }));
+// Message requests: accept opens the conversation (mutual contact); decline stops the sender
+app.get("/api/msg-requests", auth, (req, res) => res.json({ requests: (db.msgRequests || []).filter(r => r.to === req.user.id && r.status === "pending").map(r => ({ id: r.id, from: r.from, at: r.at, user: db.users[r.from] ? publicUser(db.users[r.from], req.user) : { id: r.from } })) }));
+app.post("/api/msg-requests/:id/decide", auth, (req, res) => {
+  const r = (db.msgRequests || []).find(x => x.id === req.params.id && x.to === req.user.id);
+  if (!r) return res.status(404).json({ error: "not_found" });
+  const sender = db.users[r.from];
+  if (req.body?.accept) {
+    r.status = "accepted";
+    if (sender) { if (!req.user.contacts.includes(sender.id)) req.user.contacts.push(sender.id); if (!sender.contacts.includes(req.user.id)) sender.contacts.push(req.user.id); }
+    audit("msg_request_accepted", r.from + "->" + r.to);
+    io.to("u:" + r.from).emit("msgRequestAccepted", { by: req.user.id });
+  } else {
+    r.status = "declined";
+    audit("msg_request_declined", r.from + "->" + r.to);
+  }
+  save(); res.json({ ok: true, status: r.status });
+});
 app.get("/banned", (req, res) => {
   const rows = [...(db.bannedWall || [])].sort((a, b) => b.at - a.at).map(w => `<div class="card"><b>@${String(w.username).replace(/[<>&"]/g, "")}</b> — ${String(w.name || "").replace(/[<>&"]/g, "")}<br><span class="muted">حُظر نهائيًا في ${new Date(w.at).toLocaleDateString("ar-DZ")} بعد ${w.strikes} بلاغات مؤكدة بالأدلة${w.reasons?.length ? " · الأسباب: " + w.reasons.map(r => String(r).replace(/[<>&"]/g, "")).join("، ") : ""}</span></div>`).join("") || '<div class="card">لا حسابات محظورة بعد — بيئة نظيفة ✅</div>';
   res.type("html").send(`<!DOCTYPE html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>الحسابات المحظورة — OussChat</title><style>body{font-family:system-ui;background:#e0f2fe;color:#0c4a6e;padding:20px;line-height:1.9}h1{color:#b91c1c}.card{background:#f0f9ff;border-radius:14px;padding:14px;margin:10px 0}.muted{color:#64748b;font-size:14px}</style></head><body>
@@ -1683,7 +1709,7 @@ io.on("connection", (socket) => {
     io.to("g:" + g.id).emit("groupMessage", msg);
   });
   online.add(socket.user.id);
-  if (!privacyOf(socket.user).ghostMode) io.emit("presence", { user: socket.user.id, online: true });
+  io.emit("presence", { user: socket.user.id, online: true });
   // --- Calls (WebRTC): regular accounts need the callee's consent; for commercial accounts the order decides ---
   function callAllowed(fromId, toId) {
     const f = db.users[fromId], t = db.users[toId];
@@ -1725,7 +1751,18 @@ io.on("connection", (socket) => {
     if (!target) return;
     if (socket.user.mutedUntil && socket.user.mutedUntil > Date.now()) { socket.emit("blocked", { error: "muted", note: "أنت مقيّد مؤقتًا بسبب ألفاظ مسيئة" }); return; }
     if (socket.user.blocked?.includes(target.id) || target.blocked?.includes(socket.user.id)) { socket.emit("blocked", { error: "user_blocked", note: "الحظر مفعّل بينكما" }); return; }
-    if (privacyOf(target).messagesFrom === "contacts" && !target.contacts.includes(socket.user.id) && !socket.user.contacts.includes(target.id)) { socket.emit("blocked", { error: "contacts_only", note: "هذا المستخدم يقبل الرسائل من جهات اتصاله فقط" }); return; }
+    // Message requests: messaging must be accepted by the other party. Until acceptance,
+    // the sender may send exactly ONE message (the request) — no more.
+    db.msgRequests = db.msgRequests || [];
+    const mutual = target.contacts.includes(socket.user.id) && socket.user.contacts.includes(target.id);
+    const reqRec = db.msgRequests.find(r => (r.from === socket.user.id && r.to === target.id) || (r.from === target.id && r.to === socket.user.id));
+    const accepted = mutual || reqRec?.status === "accepted" || db.messages.some(m => m.from === target.id && m.to === socket.user.id);
+    if (!accepted) {
+      if (reqRec?.status === "declined") { socket.emit("blocked", { error: "request_declined", note: "رفض الطرف الآخر طلب المراسلة" }); return; }
+      const alreadySent = db.messages.some(m => m.from === socket.user.id && m.to === target.id);
+      if (alreadySent) { socket.emit("blocked", { error: "awaiting_acceptance", note: "أرسلت رسالة الطلب — انتظر قبول الطرف الآخر قبل إرسال المزيد" }); return; }
+      if (!reqRec) { db.msgRequests.push({ id: crypto.randomBytes(6).toString("hex"), from: socket.user.id, to: target.id, status: "pending", at: Date.now() }); save(); io.to("u:" + target.id).emit("msgRequest", { from: socket.user.id, fromName: socket.user.name }); }
+    }
     if (text && offenseCheck(socket.user, text)) { socket.emit("blocked", { error: "offensive_language", note: "الألفاظ المسيئة محظورة في OussChat" }); return; }
     const k = ["text", "image", "voice"].includes(kind) ? kind : "text";
     const clean = String(text || "").slice(0, 2000);
@@ -1763,7 +1800,7 @@ io.on("connection", (socket) => {
     const [m] = db.messages.splice(i, 1); save();
     io.to("u:" + m.to).emit("deleted", { id }); socket.emit("deleted", { id });
   });
-  socket.on("typing", ({ to }) => { const p = privacyOf(socket.user); if (p.showTyping && !p.ghostMode) io.to("u:" + String(to || "")).emit("typing", { from: socket.user.id }); });
+  socket.on("typing", ({ to }) => { if (privacyOf(socket.user).showTyping) io.to("u:" + String(to || "")).emit("typing", { from: socket.user.id }); });
 });
 
 // Media requires a valid session (no public hotlinking of user content)
@@ -1800,7 +1837,7 @@ app.get("/api/presence", auth, (req, res) => {
     const u = db.users[id]; if (!u) return false;
     const p = privacyOf(u);
     if (id === req.user.id) return true;
-    if (p.ghostMode || p.online === "private") return false;
+    if (p.online === "private") return false;
     if (p.online === "contacts") return req.user.contacts.includes(id) || u.contacts.includes(req.user.id);
     return true;
   });
@@ -1809,7 +1846,7 @@ app.get("/api/presence", auth, (req, res) => {
   for (const id of req.user.contacts) {
     const u = db.users[id]; if (!u?.lastSeenAt) continue;
     const p = privacyOf(u);
-    if (p.ghostMode || p.lastSeen === "private") continue;
+    if (p.lastSeen === "private") continue;
     lastSeen[id] = u.lastSeenAt;
   }
   res.json({ online: visible, lastSeen });
