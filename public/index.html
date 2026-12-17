@@ -455,6 +455,7 @@ async function enter(){
   });
   socket.on("groupMessage", m => { if (currentGroup === m.group) { const d = document.createElement("div"); d.className = "bubble " + (m.from===me.id?"me":""); d.innerHTML = `<b>@${esc(m.from)}</b> ${esc(m.text)}`; document.getElementById("groupMsgs").appendChild(d); } });
   socket.on("blocked", b => toast(b.note || "محظور"));
+  socket.on("mention", m => { toast("🔔 @" + m.from + " أشار إليك في " + m.kind); notifyLocal("إشارة إليك", "@" + m.from + " أشار إليك في " + m.kind); });
   socket.on("msgRequest", r => { toast(`📨 طلب مراسلة من ${r.fromName||r.from}`); loadMsgRequests(); });
   socket.on("msgRequestAccepted", r => { toast("✅ قُبل طلب المراسلة — يمكنك المتابعة"); loadChats(); });
   socket.on("session_revoked", b => { toast("⚠️ " + (b.note || "سُجّل الدخول من جهاز آخر")); setTimeout(logout, 1500); });
@@ -589,12 +590,13 @@ function addBubble(m){
   else if (m.kind==="image" && m.media) inner += `<img src="/api/media/${m.media}?t=${token}" style="max-width:100%;border-radius:8px;cursor:zoom-in" onclick="zoomImg(this.src)">`;
   else if (m.kind==="voice" && m.media) inner += `<audio controls src="/api/media/${m.media}?t=${token}" style="width:200px"></audio>`;
   else if (m.kind==="video" && m.media) inner += `<video controls playsinline src="/api/media/${m.media}?t=${token}" style="max-width:100%;border-radius:8px"></video>`;
-  else inner += `<span class="mtext">${esc(m.text)}${m.edited?" (معدّلة)":""}</span>`;
+  else inner += `<span class="mtext">${highlightMentions(m.text)}${m.edited?" (معدّلة)":""}</span>`;
   inner += `<div class="muted" style="font-size:11px;text-align:left">${time} ${m.from===me.id?`<span class="ticks">${m.read?"✓✓":"✓"}</span>`:""}</div>`;
   inner += `<div style="font-size:12px"><a href="#" onclick="setReply('${m.id}');return false">رد</a>${m.from===me.id&&m.kind==="text"?` · <a href="#" onclick="editMsg('${m.id}');return false">تعديل</a> · <a href="#" onclick="delMsg('${m.id}');return false">حذف</a>`:""}</div>`;
   d.innerHTML = inner;
   const box = document.getElementById("msgs"); box.appendChild(d); box.scrollTop = box.scrollHeight;
 }
+function highlightMentions(text){ return esc(text||"").replace(/@([a-zA-Z0-9_-]{3,30})/g, '<b style="color:#0284c7">@$1</b>'); }
 function setReply(id){ replyTo = id; const b = document.getElementById("replyBar"); b.style.display="block"; b.innerHTML = `↩ ترد على رسالة <a href="#" onclick="replyTo=null;document.getElementById('replyBar').style.display='none';return false">إلغاء</a>`; }
 function editMsg(id){ const el = document.getElementById("msg-"+id); const cur = el.querySelector(".mtext").textContent.replace(" (معدّلة)",""); const t = prompt("تعديل الرسالة:", cur); if (t) socket.emit("edit",{id, text:t}); }
 function delMsg(id){ if (confirm("حذف الرسالة؟")) socket.emit("delete",{id}); }
