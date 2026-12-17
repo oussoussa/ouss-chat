@@ -58,6 +58,17 @@ nav button.active{color:#fff;font-weight:800;background:linear-gradient(135deg,v
 #chatView #replyBar{color:#bae6fd!important}
 #chatView #gifPanel{background:rgba(255,255,255,.12)!important;border:1px solid rgba(255,255,255,.25)}
 #chatView #gifPanel .muted{color:#bae6fd!important}
+#groupChatCard{border-radius:24px;overflow:hidden;background:linear-gradient(160deg,#0c4a6e,#075985 45%,#155e75);padding:12px;color:#f0f9ff;box-shadow:0 20px 50px rgba(8,145,178,.30);border:none!important}
+#groupChatCard .bubble.me{background:linear-gradient(135deg,#2dd4bf,#0ea5e9)!important;color:#fff!important;box-shadow:0 8px 22px rgba(14,165,233,.45)!important;border-radius:20px 20px 6px 20px!important}
+#groupChatCard .bubble.them{background:rgba(255,255,255,.94)!important;color:#0f172a!important;box-shadow:0 6px 18px rgba(2,32,71,.25)!important;border-radius:20px 20px 20px 6px!important}
+#groupChatCard .bubble .muted{color:#64748b!important}
+#groupChatCard .bubble.me .muted{color:rgba(255,255,255,.85)!important}
+#groupChatCard .gsendbar{display:flex;gap:6px;background:rgba(255,255,255,.12);border:1px solid rgba(255,255,255,.3);border-radius:999px;padding:5px;backdrop-filter:blur(16px)}
+#groupChatCard #groupInput{flex:1;background:transparent;border:none;color:#f0f9ff;margin:0}
+#groupChatCard #groupInput::placeholder{color:#bae6fd!important}
+#groupsPane .gcreate{display:flex;gap:6px;margin:4px 0 8px}
+#groupsPane #groupName{flex:1;background:rgba(255,255,255,.22);border:1px solid rgba(255,255,255,.35);border-radius:14px;color:#f0fdfa;margin:0}
+#groupsPane #groupName::placeholder{color:#ccfbf1}
 .me{background:linear-gradient(135deg,#7dd3fc,#38bdf8)!important;color:#082f49}
 .them{background:#fff!important}
 .like{cursor:pointer;padding:6px 8px;border-radius:10px;display:inline-block}
@@ -135,19 +146,20 @@ body.blurred main{filter:blur(18px)}
       </div>
       <div id="msgSearchResults"></div>
       <div id="chatList"></div>
-    </div>
-    <div class="card" id="groupsCard" style="display:none"><h3>👥 المجموعات</h3>
-      <p class="muted">مجموعة واحدة فقط لكل حساب</p>
-      <input id="groupName" placeholder="اسم المجموعة">
-      <button onclick="createGroup()">إنشاء مجموعتي</button>
-      <div id="groupList"></div>
+      <div id="groupsPane" style="display:none">
+        <div class="gcreate" id="groupCreateRow"><input id="groupName" placeholder="اسم مجموعتك الجديدة"><button id="groupCreateBtn" style="width:auto;background:linear-gradient(135deg,#2dd4bf,#0ea5e9);color:#fff;border-radius:14px;padding:8px 16px" onclick="createGroup()">إنشاء مجموعتي</button></div>
+        <p id="groupCreateNote" style="color:#ccfbf1;font-size:12.5px;margin:0 0 8px"></p>
+        <div id="groupList"></div>
+      </div>
     </div>
     <div class="card" id="groupChatCard" style="display:none">
-      <h3 id="groupTitle"></h3>
-      <div id="groupMsgs" style="max-height:300px;overflow:auto"></div>
-      <div style="display:flex;gap:6px"><input id="groupInput" placeholder="رسالة للمجموعة..." style="flex:1"><button style="width:auto" onclick="sendGroupMsg()">إرسال</button></div>
-      <button class="ghost" onclick="addToGroup()">➕ إضافة عضو من جهاتي</button>
-      <button class="ghost" onclick="leaveGroup()">مغادرة / حذف</button>
+      <div style="display:flex;align-items:center;gap:10px">
+        <button style="width:auto;background:rgba(255,255,255,.15);color:#f0f9ff;border-radius:50%;padding:6px 12px" onclick="closeGroupChat()">➜</button>
+        <div style="flex:1;min-width:0"><b id="groupTitle" style="font-size:17px"></b><div id="groupMembers" style="color:#bae6fd;font-size:12.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap"></div></div>
+      </div>
+      <div id="groupMsgs" style="max-height:46vh;overflow:auto;padding:8px 2px"></div>
+      <div class="gsendbar"><input id="groupInput" placeholder="رسالة للمجموعة..." onkeydown="if(event.key==='Enter')sendGroupMsg()"><button style="width:auto;background:linear-gradient(135deg,#2dd4bf,#0ea5e9);color:#fff;border-radius:999px;padding:8px 18px" onclick="sendGroupMsg()">إرسال</button></div>
+      <div style="display:flex;gap:6px;margin-top:8px"><button class="ghost" style="flex:1;background:rgba(255,255,255,.12);color:#f0f9ff;border:1px solid rgba(255,255,255,.3)" onclick="addToGroup()">➕ إضافة عضو من جهاتي</button><button class="ghost" style="flex:1;background:rgba(255,255,255,.12);color:#f0f9ff;border:1px solid rgba(255,255,255,.3)" onclick="leaveGroup()">مغادرة / حذف</button></div>
     </div>
   </section>
 
@@ -650,7 +662,7 @@ async function enter(){
     if (m.from !== me.id && m.from !== peer) { notifyLocal("رسالة جديدة", m.kind==="text" ? m.text : "📷 وسائط"); showChatBubble(m.from); }
     loadChats();
   });
-  socket.on("groupMessage", m => { if (currentGroup === m.group) { const d = document.createElement("div"); d.className = "bubble " + (m.from===me.id?"me":""); d.innerHTML = `<b>@${esc(m.from)}</b> ${esc(m.text)}`; document.getElementById("groupMsgs").appendChild(d); } });
+  socket.on("groupMessage", m => { if (currentGroup === m.group) { const box = document.getElementById("groupMsgs"); box.insertAdjacentHTML("beforeend", groupBubble(m)); box.scrollTop = box.scrollHeight; } });
   socket.on("blocked", b => toast(b.note || "محظور"));
   socket.on("mention", m => { toast("🔔 @" + m.from + " أشار إليك في " + m.kind); notifyLocal("إشارة إليك", "@" + m.from + " أشار إليك في " + m.kind); });
   socket.on("msgRequest", r => { toast(`📨 طلب مراسلة من ${r.fromName||r.from}`); loadMsgRequests(); });
@@ -689,9 +701,9 @@ function igFilter(which, btn){
   btn.style.background="rgba(255,255,255,.28)"; btn.style.border="none";
   document.getElementById("msgReqCard").style.display = which==="requests" ? "block" : "none";
   document.getElementById("chatList").style.display = (which==="requests"||which==="groups") ? "none" : "block";
-  document.getElementById("groupsCard").style.display = which==="groups" ? "block" : "none";
+  document.getElementById("groupsPane").style.display = which==="groups" ? "block" : "none";
+  document.getElementById("groupChatCard").style.display = "none";
   if (which==="groups") loadGroups();
-  if (which==="general") toast("المحادثات العامة والمجموعات أسفل القائمة 👇");
 }
 async function loadChats(){
   document.getElementById("igUsername").textContent = me?.username || "";
@@ -1286,22 +1298,57 @@ async function sharePost(id){
   window.open(`https://t.me/share/url?url=${enc}&text=${txt}`, "_blank");
 }
 let currentGroup = null;
+let myGroups = [];
+let currentGroupMembers = {};
 async function createGroup(){
-  const name = document.getElementById("groupName").value.trim(); if (!name) return;
+  const name = document.getElementById("groupName").value.trim(); if (!name) { toast("اكتب اسم المجموعة أولًا"); return; }
   const r = await api("/api/groups",{method:"POST",body:JSON.stringify({name})});
   toast(r.ok ? "أُنشئت المجموعة 👥" : r.note || "تعذّر الإنشاء");
+  if (r.ok) document.getElementById("groupName").value = "";
   loadGroups();
 }
 async function loadGroups(){
   const r = await api("/api/groups");
-  document.getElementById("groupList").innerHTML = (r.groups||[]).map(g=>`<div class="row" onclick="openGroup('${g.id}','${esc(g.name)}')"><div class="avatar">👥</div><div><b>${esc(g.name)}</b><div class="muted">${g.members.length} عضو · المالك: @${g.owner}</div></div></div>`).join("") || '<p class="muted">لا مجموعات بعد</p>';
+  myGroups = r.groups || [];
+  const owns = myGroups.some(g => g.owner === me?.id);
+  const canCreate = !!(me?.verifLevel && me.verifLevel !== "none");
+  document.getElementById("groupCreateRow").style.display = owns ? "none" : "flex";
+  document.getElementById("groupCreateBtn").disabled = !canCreate;
+  document.getElementById("groupCreateNote").textContent = owns ? "هذه مجموعتك — مجموعة واحدة فقط لكل حساب" : (canCreate ? "مجموعة واحدة فقط لكل حساب — الأعضاء من جهات اتصالك" : "إنشاء المجموعات للنصف الموثق فأعلى — أكّد بريدك ورقم هاتفك معًا من نافذة حسابك");
+  document.getElementById("groupList").innerHTML = myGroups.map((g,i)=>{
+    const initials = (g.memberUsers||[]).slice(0,3).map(u=>`<span style="display:inline-flex;width:24px;height:24px;border-radius:50%;background:linear-gradient(135deg,#2dd4bf,#0284c7);color:#fff;align-items:center;justify-content:center;font-size:12px;border:1.5px solid rgba(255,255,255,.6);margin-inline-start:-6px">${esc((u.name||"🙂")[0])}</span>`).join("");
+    return `<div style="display:flex;align-items:center;gap:12px;padding:10px 2px;cursor:pointer" onclick="openGroupByIdx(${i})">
+    <div style="width:56px;height:56px;border-radius:50%;background:linear-gradient(135deg,#2dd4bf,#0284c7);display:flex;align-items:center;justify-content:center;font-size:24px;flex:none">👥</div>
+    <div style="flex:1;min-width:0"><div style="font-weight:700;color:#f0fdfa">${esc(g.name)}${g.owner===me?.id?" · مجموعتي":""}</div><div style="color:#ccfbf1;font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(g.lastMessage||"لا رسائل بعد")}${g.lastAt?" · "+relTime(g.lastAt):""}</div><div style="color:#99f6e4;font-size:12px">${g.members.length} عضو · المالك: @${esc(g.owner)}</div></div>
+    <div style="flex:none">${initials}</div>
+  </div>`;
+  }).join("") || '<p style="color:#ccfbf1">لا مجموعات بعد — أنشئ مجموعتك من الأعلى 👆</p>';
 }
-async function openGroup(id, name){
-  currentGroup = id;
+function groupBubble(m){
+  const mine = m.from === me?.id;
+  const u = currentGroupMembers[m.from];
+  const who = mine ? "" : `<b style="color:#0e7490">${esc(u ? u.name : "@"+m.from)}</b> `;
+  return `<div class="bubble ${mine?"me":"them"}">${who}${esc(m.text)}<div class="muted" style="font-size:11px">${relTime(m.at)}</div></div>`;
+}
+async function openGroupByIdx(i){
+  const g = myGroups[i]; if (!g) return;
+  currentGroup = g.id;
+  currentGroupMembers = {};
+  (g.memberUsers||[]).forEach(u => currentGroupMembers[u.id] = u);
+  document.getElementById("groupsPane").style.display = "none";
   document.getElementById("groupChatCard").style.display = "block";
-  document.getElementById("groupTitle").textContent = "👥 " + name;
-  const r = await api(`/api/groups/${id}/messages`);
-  document.getElementById("groupMsgs").innerHTML = (r.messages||[]).map(m=>`<div class="bubble ${m.from===me.id?"me":""}"><b>@${esc(m.from)}</b> ${esc(m.text)}</div>`).join("");
+  document.getElementById("groupTitle").textContent = "👥 " + g.name;
+  document.getElementById("groupMembers").textContent = (g.memberUsers||[]).map(u=>u.name).join("، ") || (g.members.length + " عضو");
+  const r = await api(`/api/groups/${g.id}/messages`);
+  const box = document.getElementById("groupMsgs");
+  box.innerHTML = (r.messages||[]).map(groupBubble).join("") || '<p style="color:#bae6fd;text-align:center">لا رسائل بعد — ابدأ المحادثة 👇</p>';
+  box.scrollTop = box.scrollHeight;
+}
+function closeGroupChat(){
+  document.getElementById("groupChatCard").style.display = "none";
+  document.getElementById("groupsPane").style.display = "block";
+  currentGroup = null;
+  loadGroups();
 }
 function sendGroupMsg(){
   const i = document.getElementById("groupInput"); if (!i.value.trim() || !currentGroup) return;
@@ -1314,10 +1361,10 @@ async function addToGroup(){
 }
 async function leaveGroup(){
   const r = await api(`/api/groups/${currentGroup}/leave`,{method:"POST"});
-  if (r.ok) { toast("غادرت المجموعة"); document.getElementById("groupChatCard").style.display="none"; loadGroups(); return; }
+  if (r.ok) { toast("غادرت المجموعة"); closeGroupChat(); return; }
   if (r.error === "owner_cannot_leave" && confirm("أنت المالك — حذف المجموعة نهائيًا؟")) {
     await api(`/api/groups/${currentGroup}`,{method:"DELETE"});
-    document.getElementById("groupChatCard").style.display="none"; loadGroups(); toast("حُذفت المجموعة");
+    closeGroupChat(); toast("حُذفت المجموعة");
   }
 }
 // Chat capture protection: blur on focus loss, block copy/save/print, traceable watermark
