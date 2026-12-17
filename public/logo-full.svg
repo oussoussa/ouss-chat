@@ -1,7 +1,22 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 420 200">
-  <text x="10" y="130" font-family="Arial, Helvetica, sans-serif" font-size="120" font-weight="bold" fill="#07c160">ouss</text>
-  <g opacity="0.4" fill="#07c160">
-    <path d="M250 52 v-18 c0-2 1-4 3-5 l7-8 c1-1 3 0 3 2 v6 h8 c2 0 3 2 3 4 l-1 7 c0 2-2 3-4 3 h-10 l-2 10 z"/>
-    <path d="M322 148 v18 c0 2-1 4-3 5 l-7 8 c-1 1-3 0-3-2 v-6 h-8 c-2 0-3-2-3-4 l1-7 c0-2 2-3 4-3 h10 l2-10 z"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 480 240">
+  <defs>
+    <linearGradient id="turq" x1="0" y1="0" x2="0.9" y2="1">
+      <stop offset="0" stop-color="#5eead4"/>
+      <stop offset="0.45" stop-color="#14b8a6"/>
+      <stop offset="0.8" stop-color="#0d9488"/>
+      <stop offset="1" stop-color="#0f766e"/>
+    </linearGradient>
+    <filter id="soft" x="-20%" y="-20%" width="140%" height="160%">
+      <feDropShadow dx="0" dy="4" stdDeviation="5" flood-color="#0f766e" flood-opacity="0.25"/>
+    </filter>
+  </defs>
+  <text x="14" y="132" font-family="Segoe UI, Arial, Helvetica, sans-serif" font-size="124" font-weight="800" letter-spacing="-3" fill="url(#turq)" filter="url(#soft)">ouss</text>
+  <path d="M16 164 q30 -18 60 0 t60 0 t60 0 t60 0 t60 0 t60 0" fill="none" stroke="url(#turq)" stroke-width="8" stroke-linecap="round"/>
+  <path d="M16 182 q30 -14 60 0 t60 0 t60 0 t60 0 t60 0 t60 0" fill="none" stroke="url(#turq)" stroke-width="4" stroke-linecap="round" opacity="0.35"/>
+  <g opacity="0.5">
+    <circle cx="322" cy="46" r="26" fill="#ccfbf1"/>
+    <text x="322" y="60" font-size="30" text-anchor="middle">👍</text>
+    <circle cx="408" cy="188" r="26" fill="#ccfbf1"/>
+    <text x="408" y="202" font-size="30" text-anchor="middle">👎</text>
   </g>
 </svg>

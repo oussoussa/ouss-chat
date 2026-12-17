@@ -7,7 +7,7 @@
 <link rel="icon" href="/logo.svg">
 <script src="/socket.io/socket.io.js"></script>
 <style>
-:root{--green:#07c160;--bg:#ededed;--card:#fff;--text:#191919;--muted:#888;--border:#e5e5e5}
+:root{--green:#00b4a2;--bg:#ededed;--card:#fff;--text:#191919;--muted:#888;--border:#e5e5e5}
 *{box-sizing:border-box}
 body{margin:0;font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;background:var(--bg);color:var(--text)}
 header{background:#f7f7f7;border-bottom:1px solid var(--border);padding:14px;text-align:center;font-weight:700;position:sticky;top:0;z-index:5}
@@ -255,7 +255,7 @@ async function enter(){
   me = r.user;
   document.getElementById("authView").style.display="none";
   document.getElementById("mainNav").style.display="flex";
-  document.getElementById("meCard").innerHTML = `<div class="row"><div class="avatar">${me.avatar}</div><div><b>${esc(me.name)}${me.verified?" ✅":""}${me.official?' <span style="color:#07c160">🏅 رسمي</span>':""}</b><div class="muted">@${me.username}</div></div></div><div class="muted" style="text-align:center">OussChat™ علامة محمية — الحسابات الرسمية تحمل شارة 🏅 فقط</div>`;
+  document.getElementById("meCard").innerHTML = `<div class="row"><div class="avatar">${me.avatar}</div><div><b>${esc(me.name)}${me.verified?" ✅":""}${me.official?' <span style="color:#00b4a2">🏅 رسمي</span>':""}</b><div class="muted">@${me.username}</div></div></div><div class="muted" style="text-align:center">OussChat™ علامة محمية — الحسابات الرسمية تحمل شارة 🏅 فقط</div>`;
   const v = me.verif || {};
   document.getElementById("verifStatus").textContent = `البريد: ${v.email?"موثّق ✅":"غير موثّق"} · الهاتف: ${v.phone?"موثّق ✅":"غير موثّق"} · الهوية: ${v.id==="approved"?"موثّقة ✅":v.id==="pending"?"قيد المراجعة ⏳":v.id==="rejected"?"مرفوضة ❌":"غير موثّقة"}`;
   renderLinkStatus(); refreshWatermark(); renderBizStatus();
