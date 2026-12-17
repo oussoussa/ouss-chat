@@ -95,21 +95,25 @@ function hash(pw, salt) { return crypto.scryptSync(pw, salt, 64, { N: 32768, r: 
 const SECRET = process.env.SECRET || crypto.randomBytes(32).toString("hex");
 function tokenFor(u) {
   const exp = Date.now() + 7 * 24 * 3600 * 1000;
-  const payload = Buffer.from(JSON.stringify({ id: u.id, exp })).toString("base64url");
+  const payload = Buffer.from(JSON.stringify({ id: u.id, exp, tv: u.tokenVersion || 0 })).toString("base64url");
   const sig = crypto.createHmac("sha256", SECRET).update(payload + ":" + u.pwHash).digest("base64url");
   return payload + "." + sig;
 }
 function verifyToken(t) {
   try {
     const [payload, sig] = String(t || "").split(".");
-    const { id, exp } = JSON.parse(Buffer.from(payload, "base64url").toString());
+    const { id, exp, tv } = JSON.parse(Buffer.from(payload, "base64url").toString());
     if (Date.now() > exp) return null;
     const u = db.users[id];
     if (!u) return null;
+    if ((tv || 0) !== (u.tokenVersion || 0)) return null; // revoked sessions die instantly
     const expected = crypto.createHmac("sha256", SECRET).update(payload + ":" + u.pwHash).digest("base64url");
     if (!crypto.timingSafeEqual(Buffer.from(sig), Buffer.from(expected))) return null;
     return u;
   } catch { return null; }
+}
+function strongPassword(pw) {
+  return typeof pw === "string" && pw.length >= 8 && /[a-zA-Z\u0600-\u06FF]/.test(pw) && /\d/.test(pw);
 }
 function privacyOf(u) {
   return { avatar: "contacts", online: "contacts", discoverable: true, messagesFrom: "contacts", readReceipts: true, locationShare: true, ...(u.privacy || {}) };
@@ -359,31 +363,47 @@ app.post("/api/orders", auth, rateLimit(60000, 10), (req, res) => {
   if (!amount || amount < 100) return res.status(400).json({ error: "invalid_amount" });
   const lat = Number(req.body?.lat), lng = Number(req.body?.lng);
   if (!Number.isFinite(lat) || !Number.isFinite(lng) || lat < 18 || lat > 37.5 || lng < -9 || lng > 12) return res.status(400).json({ error: "delivery_point_required" });
+  // Delivery fee by distance from product location: 200 DZD base + 15 DZD/km; ETA ~30 min + 2 min/km
+  const deliveryLocation = { lat: Math.round(lat * 1e6) / 1e6, lng: Math.round(lng * 1e6) / 1e6, label: String(req.body?.placeLabel || "").slice(0, 80) };
+  const distanceKm = post.location ? Math.round(haversineKm(post.location, deliveryLocation) * 10) / 10 : null;
+  const deliveryFee = distanceKm != null ? Math.round(200 + distanceKm * 15) : 300;
+  const etaMinutes = distanceKm != null ? Math.round(30 + distanceKm * 2) : 120;
+  const total = amount + deliveryFee;
   const w = walletOf(req.user);
-  if (w.balance < amount) return res.status(400).json({ error: "insufficient_balance" });
-  w.balance -= amount; // escrow hold until both parties confirm
+  if (w.balance < total) return res.status(400).json({ error: "insufficient_balance", total, deliveryFee });
+  w.balance -= total; // escrow hold (product + delivery) until both parties confirm
   const order = { id: crypto.randomBytes(6).toString("hex"), postId: post.id, productCode: post.productCode || null, buyer: req.user.id, seller: post.from, amount,
-    productLocation: post.location, deliveryLocation: { lat: Math.round(lat * 1e6) / 1e6, lng: Math.round(lng * 1e6) / 1e6, label: String(req.body?.placeLabel || "").slice(0, 80) },
-    status: "pending_seller", sellerConfirmed: false, buyerConfirmed: false, at: Date.now() };
+    deliveryFee, total, distanceKm, etaMinutes,
+    productLocation: post.location, deliveryLocation,
+    status: "pending_seller", sellerConfirmed: false, buyerConfirmed: false, at: Date.now(),
+    timeline: [{ status: "pending_seller", at: Date.now(), note: "أُنشئ الطلب — بانتظار تأكيد البائع" }] };
   db.orders.push(order);
-  addLedger(req.user, "escrow_hold", -amount, "طلب " + order.id);
+  addLedger(req.user, "escrow_hold", -total, "طلب " + order.id);
   save(); res.json({ ok: true, order, balance: w.balance });
 });
 app.get("/api/orders", auth, (req, res) => {
   res.json({ orders: db.orders.filter(o => o.buyer === req.user.id || o.seller === req.user.id).slice(-30).reverse().map(o => ({ ...o, post: db.moments.find(m => m.id === o.postId) || null })) });
 });
+function pushTimeline(o, status, note) { o.timeline = o.timeline || []; o.timeline.push({ status, at: Date.now(), note }); }
 app.post("/api/orders/:id/confirm-seller", auth, (req, res) => {
   const o = db.orders.find(x => x.id === req.params.id && x.seller === req.user.id);
   if (!o || o.status !== "pending_seller") return res.status(400).json({ error: "invalid_state" });
-  o.sellerConfirmed = true; o.status = "shipped"; save();
+  o.sellerConfirmed = true; o.status = "shipped"; pushTimeline(o, "shipped", "أكّد البائع البيع — جارٍ التجهيز"); save();
+  res.json({ ok: true, order: o });
+});
+app.post("/api/orders/:id/out-for-delivery", auth, (req, res) => {
+  const o = db.orders.find(x => x.id === req.params.id && x.seller === req.user.id);
+  if (!o || o.status !== "shipped") return res.status(400).json({ error: "invalid_state" });
+  o.status = "out_for_delivery"; pushTimeline(o, "out_for_delivery", "خرج الطلب للتوصيل 🚚"); save();
   res.json({ ok: true, order: o });
 });
 app.post("/api/orders/:id/confirm-buyer", auth, (req, res) => {
   const o = db.orders.find(x => x.id === req.params.id && x.buyer === req.user.id);
-  if (!o || o.status !== "shipped") return res.status(400).json({ error: "invalid_state" });
-  o.buyerConfirmed = true; o.status = "delivered";
-  walletOf(db.users[o.seller]).balance += o.amount; // release escrow only after both confirmations
-  addLedger(db.users[o.seller], "sale_received", o.amount, "طلب " + o.id);
+  if (!o || !["shipped", "out_for_delivery"].includes(o.status)) return res.status(400).json({ error: "invalid_state" });
+  o.buyerConfirmed = true; o.status = "delivered"; pushTimeline(o, "delivered", "أكّد المشتري الاستلام ✅");
+  walletOf(db.users[o.seller]).balance += o.amount; // product amount to seller; delivery fee released with it
+  walletOf(db.users[o.seller]).balance += (o.deliveryFee || 0);
+  addLedger(db.users[o.seller], "sale_received", o.amount + (o.deliveryFee || 0), "طلب " + o.id);
   // Storekeeper: auto-record the sale in the seller's inventory by product code
   const post = db.moments.find(m => m.id === o.postId);
   const seller = db.users[o.seller];
@@ -400,9 +420,10 @@ app.post("/api/orders/:id/confirm-buyer", auth, (req, res) => {
 app.post("/api/orders/:id/cancel", auth, (req, res) => {
   const o = db.orders.find(x => x.id === req.params.id && (x.buyer === req.user.id || x.seller === req.user.id));
   if (!o || o.status !== "pending_seller") return res.status(400).json({ error: "invalid_state" });
-  o.status = "cancelled";
-  walletOf(db.users[o.buyer]).balance += o.amount; // refund escrow
-  addLedger(db.users[o.buyer], "escrow_refund", o.amount, "طلب " + o.id);
+  o.status = "cancelled"; pushTimeline(o, "cancelled", "أُلغي الطلب واستُرد المبلغ");
+  const refund = o.total || o.amount;
+  walletOf(db.users[o.buyer]).balance += refund; // refund full escrow incl. delivery fee
+  addLedger(db.users[o.buyer], "escrow_refund", refund, "طلب " + o.id);
   save(); res.json({ ok: true, order: o });
 });
 
@@ -504,7 +525,7 @@ app.post("/api/register", rateLimit(60000, 10), algeriaOnly, (req, res) => {
   const norm = String(username).toLowerCase().replace(/[^a-z0-9]/g, "").replace(/0/g, "o").replace(/1/g, "i");
   const reserved = ["ousschat", "ouss", "admin", "administrator", "official", "support", "moderator", "mod", "system", "security", "helpdesk", "ousschatdz", "ousschatapp"];
   if (reserved.includes(norm) || norm.includes("ousschat") || ["admin", "official", "support", "moderator"].some(w => norm.startsWith(w))) return res.status(403).json({ error: "brand_reserved", note: "هذا الاسم محمي كعلامة OussChat" });
-  if (!password || password.length < 6) return res.status(400).json({ error: "weak_password" });
+  if (!strongPassword(password)) return res.status(400).json({ error: "weak_password", note: "كلمة المرور: 8 أحرف على الأقل مع حرف ورقم" });
   if (db.users[username]) return res.status(409).json({ error: "username_taken" });
   const salt = crypto.randomBytes(16).toString("hex");
   const u = { id: username, username, name: (name || username).slice(0, 40), salt, pwHash: hash(password, salt), contacts: [], groups: [], createdAt: Date.now() };
@@ -512,7 +533,7 @@ app.post("/api/register", rateLimit(60000, 10), algeriaOnly, (req, res) => {
   res.json({ token: tokenFor(u), user: publicUser(u) });
 });
 
-app.post("/api/login", rateLimit(60000, 20), loginGuard, algeriaOnly, (req, res) => {
+app.post("/api/login", rateLimit(60000, 10), loginGuard, algeriaOnly, (req, res) => {
   const { username, password } = req.body || {};
   const u = db.users[username || ""];
   const ok = u && crypto.timingSafeEqual(Buffer.from(hash(password || "", u.salt)), Buffer.from(u.pwHash));
@@ -527,7 +548,14 @@ app.post("/api/login", rateLimit(60000, 20), loginGuard, algeriaOnly, (req, res)
   if (b) return res.status(403).json({ error: "banned", ban: b, until: u.bannedUntil || null, note: "حسابك محظور بسبب بلاغات مؤكدة — يمكنك الطعن" });
   loginFails.delete(username || "");
   audit("login_ok", u.id);
-  res.json({ token: tokenFor(u), user: publicUser(u) });
+  // Login history + new-device/IP alert for account-privacy protection
+  const ip = String(req.headers["cf-connecting-ip"] || req.ip || "").slice(0, 45);
+  u.loginHistory = u.loginHistory || [];
+  const knownIp = u.loginHistory.some(h => h.ip === ip);
+  u.loginHistory.push({ ip, at: Date.now(), ua: String(req.headers["user-agent"] || "").slice(0, 80) });
+  u.loginHistory = u.loginHistory.slice(-20);
+  save();
+  res.json({ token: tokenFor(u), user: publicUser(u), securityNotice: !knownIp && u.loginHistory.length > 1 ? "تسجيل دخول من جهاز/عنوان جديد — إن لم تكن أنت، غيّر كلمة المرور فورًا وأنهِ كل الجلسات" : null });
 });
 
 // Two-factor setup (TOTP) + password change (old sessions die: token is bound to pwHash)
@@ -540,11 +568,17 @@ app.post("/api/security/totp/confirm", auth, (req, res) => {
   req.user.totpSecret = req.user.totpPending; delete req.user.totpPending;
   audit("totp_enabled", req.user.id); save(); res.json({ ok: true });
 });
+app.post("/api/security/revoke-sessions", auth, (req, res) => {
+  req.user.tokenVersion = (req.user.tokenVersion || 0) + 1; // kills every existing session instantly
+  audit("sessions_revoked", req.user.id); save();
+  res.json({ ok: true, token: tokenFor(req.user), note: "أُنهيت كل الجلسات الأخرى" });
+});
+app.get("/api/security/logins", auth, (req, res) => res.json({ logins: (req.user.loginHistory || []).slice().reverse(), totpEnabled: !!req.user.totpSecret }));
 app.post("/api/security/password", auth, (req, res) => {
   const cur = hash(String(req.body?.current || ""), req.user.salt);
   if (!crypto.timingSafeEqual(Buffer.from(cur), Buffer.from(req.user.pwHash))) return res.status(401).json({ error: "bad_credentials" });
   const next = String(req.body?.next || "");
-  if (next.length < 8) return res.status(400).json({ error: "weak_password" });
+  if (!strongPassword(next)) return res.status(400).json({ error: "weak_password", note: "كلمة المرور: 8 أحرف على الأقل مع حرف ورقم" });
   req.user.salt = crypto.randomBytes(16).toString("hex");
   req.user.pwHash = hash(next, req.user.salt);
   audit("password_change", req.user.id); save();
@@ -587,6 +621,8 @@ function offenseCheck(user, text) {
   return true;
 }
 app.post("/api/contacts/add", auth, (req, res) => {
+  // Unverified accounts may not send invitations (contact adds / QR invites)
+  if (req.user.verif?.id !== "approved") return res.status(403).json({ error: "verification_required", note: "إرسال الدعوات متاح للحسابات الموثقة فقط — وثّق هويتك أولًا" });
   const target = db.users[String(req.body?.username || "")];
   if (!target) return res.status(404).json({ error: "not_found" });
   if (!req.user.contacts.includes(target.id)) req.user.contacts.push(target.id);
@@ -649,6 +685,8 @@ app.post("/api/moments", express.json({ limit: "3mb" }), auth, (req, res) => {
   if (!text) return res.status(400).json({ error: "empty" });
   if (req.user.mutedUntil && req.user.mutedUntil > Date.now()) return res.status(403).json({ error: "muted", note: "أنت مقيّد مؤقتًا بسبب ألفاظ مسيئة" });
   if (offenseCheck(req.user, text)) return res.status(400).json({ error: "offensive_language", note: "الألفاظ المسيئة محظورة في OussChat" });
+  // Unverified accounts may not post at all
+  if (req.user.verif?.id !== "approved") return res.status(403).json({ error: "verification_required", note: "النشر متاح للحسابات الموثقة فقط — وثّق هويتك أولًا" });
   const category = MOMENT_CATEGORIES.includes(req.body?.category) ? req.body.category : "entertainment";
   // Pop-up ads are strictly banned: commercial posts may not carry external links or popup/redirect bait
   if (category === "commercial" && /(https?:\/\/|www\.|bit\.ly|t\.me\/|wa\.me)/i.test(text)) return res.status(400).json({ error: "popup_ads_banned", note: "الإعلانات المنبثقة والروابط الخارجية ممنوعة منعًا باتًا في OussChat" });
@@ -1007,6 +1045,7 @@ app.get("/api/business/:username", auth, (req, res) => {
 db.groups = db.groups || [];
 db.groupMessages = db.groupMessages || [];
 app.post("/api/groups", auth, rateLimit(60000, 5), (req, res) => {
+  if (req.user.verif?.id !== "approved") return res.status(403).json({ error: "verification_required", note: "إنشاء المجموعات والدعوات متاح للحسابات الموثقة فقط" });
   if (db.groups.some(g => g.owner === req.user.id)) return res.status(409).json({ error: "one_group_only", note: "لا يُسمح بأكثر من مجموعة واحدة لكل حساب" });
   const name = String(req.body?.name || "").trim().slice(0, 40);
   if (!name) return res.status(400).json({ error: "name_required" });
@@ -1019,6 +1058,7 @@ app.get("/api/groups", auth, (req, res) => {
   res.json({ groups: db.groups.filter(g => g.members.includes(req.user.id)).map(g => ({ ...g, memberUsers: g.members.map(id => db.users[id] && publicUser(db.users[id])).filter(Boolean) })) });
 });
 app.post("/api/groups/:id/members", auth, (req, res) => {
+  if (req.user.verif?.id !== "approved") return res.status(403).json({ error: "verification_required", note: "دعوة الأعضاء متاحة للحسابات الموثقة فقط" });
   const g = db.groups.find(x => x.id === req.params.id && x.owner === req.user.id);
   if (!g) return res.status(403).json({ error: "owner_only" });
   const target = String(req.body?.username || "");
