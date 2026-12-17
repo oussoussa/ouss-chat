@@ -1510,6 +1510,31 @@ app.get("/api/catalog/:username", auth, (req, res) => {
   const categories = [...new Set(Object.values(db.inventory?.[seller.username] || {}).map(p => p.category || "عام"))];
   res.json({ seller: publicUser(seller, req.user), business: { name: seller.business.name, type: seller.business.type || "shop", wilaya: seller.business.wilaya, location: seller.business.location || null }, items, categories });
 });
+// --- Commercial space: ad space for verified shops (ads link directly to the shop) ---
+db.ads = db.ads || [];
+app.post("/api/ads", express.json({ limit: "12mb" }), auth, (req, res) => {
+  const u = req.user;
+  if (u.business?.type !== "shop" || u.business?.status !== "approved" || u.verif?.id !== "approved") return res.status(403).json({ error: "verified_shops_only", note: "المساحة الإعلانية للمتاجر الموثقة فقط" });
+  const text = String(req.body?.text || "").trim().slice(0, 300);
+  if (!text) return res.status(400).json({ error: "text_required" });
+  const ad = { id: crypto.randomBytes(6).toString("hex"), from: u.id, text, media: null, status: "pending", at: Date.now() };
+  if (req.body?.imageData) { const m = String(req.body.imageData).match(/^data:image\/(jpeg|png|webp);base64,([A-Za-z0-9+/=]+)$/); if (!m) return res.status(400).json({ error: "bad_image" }); const dir = path.join(DATA_DIR, "media"); fs.mkdirSync(dir, { recursive: true }); ad.media = crypto.randomBytes(8).toString("hex") + "." + m[1].replace("jpeg", "jpg"); fs.writeFileSync(path.join(dir, ad.media), Buffer.from(m[2], "base64")); }
+  db.ads.push(ad); save();
+  res.json({ ok: true, ad: { id: ad.id, status: ad.status }, note: "أُرسل الإعلان لمراجعة المشرفين" });
+});
+app.get("/api/ads", auth, (req, res) => {
+  const ads = db.ads.filter(a => a.status === "approved").sort((a, b) => b.at - a.at).slice(0, 50).map(a => {
+    const u = db.users[a.from];
+    return { id: a.id, from: a.from, text: a.text, media: a.media, at: a.at, shopName: u?.business?.name || u?.name || a.from, shopLink: a.from, trust: u ? trustView(u).percent : null };
+  });
+  res.json({ ads });
+});
+app.post("/api/admin/ads/decide", (req, res) => {
+  if (!adminOk(req)) return res.status(403).json({ error: "forbidden" });
+  const ad = db.ads.find(a => a.id === req.body?.id); if (!ad) return res.status(404).json({ error: "not_found" });
+  ad.status = req.body?.approve ? "approved" : "rejected"; save(); audit(req, "ad_decide", ad.id + " " + ad.status);
+  res.json({ ok: true, status: ad.status });
+});
 app.get("/api/shop/:username", auth, (req, res) => {
   const seller = db.users[req.params.username];
   if (!seller?.business || seller.business.status !== "approved") return res.status(404).json({ error: "no_shop" });
