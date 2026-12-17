@@ -555,11 +555,11 @@ async function loadOrders(){
     <div class="muted">تأكيد البائع: ${o.sellerConfirmed?"✅":"⏳"} · تأكيد المشتري: ${o.buyerConfirmed?"✅":"⏳"}</div>
     <div class="muted">${timeline}</div>
     ${o.status==="pending_seller"&&o.seller===me.id?`<button onclick="orderAction('${o.id}','confirm-seller')">✅ تأكيد البيع والشحن</button>`:""}
-    ${o.courier?`<div class="muted">🛵 عامل التوصيل: @${esc(o.courier)}</div>`:""}
+    ${o.courier?`<div class="muted">🛵 عامل التوصيل: @${esc(o.courier)}${o.courierLocation?` · موقعه الحي: <a href="https://www.openstreetmap.org/?mlat=${o.courierLocation.lat}&mlon=${o.courierLocation.lng}#map=15/${o.courierLocation.lat}/${o.courierLocation.lng}" target="_blank">📍 على الخريطة</a>`:""}</div>`:""}
     ${o.pickupPhoto?`<div class="muted">📸 توثيق الاستلام عند البائع:</div><img src="/api/media/${o.pickupPhoto}?t=${token}" style="max-width:160px;border-radius:10px">`:""}
     ${o.deliveryPhoto?`<div class="muted">📸 توثيق التسليم عند المشتري:</div><img src="/api/media/${o.deliveryPhoto}?t=${token}" style="max-width:160px;border-radius:10px">`:""}
     ${o.status==="shipped"&&o.seller===me.id&&!o.courier?`<button onclick="orderAction('${o.id}','out-for-delivery')">🚚 خرج للتوصيل</button>`:""}
-    ${o.status==="shipped"&&o.courier===me.id?`<button onclick="proofPhoto('${o.id}','pickup-photo')">📸 توثيق الاستلام عند البائع</button>`:""}
+    ${o.status==="shipped"&&o.courier===me.id?`<button onclick="proofPhoto('${o.id}','pickup-photo')">📷 مسح رمز السلعة + توثيق الاستلام</button>`:""}
     ${o.status==="out_for_delivery"&&o.courier===me.id?`<button onclick="proofPhoto('${o.id}','delivery-photo')">📸 توثيق التسليم عند المشتري</button>`:""}
     ${["shipped","out_for_delivery","awaiting_buyer"].includes(o.status)&&o.buyer===me.id?`<button onclick="orderAction('${o.id}','confirm-buyer')">✅ تأكيد استلام السلعة</button>`:""}
     ${o.status==="pending_seller"?`<button class="ghost" onclick="orderAction('${o.id}','cancel')">إلغاء واسترداد</button>`:""}
@@ -576,17 +576,46 @@ async function loadJobs(){
   const r = await api("/api/courier/jobs");
   document.getElementById("jobList").innerHTML = (r.jobs||[]).map(j=>`<div class="row"><div style="flex:1"><b>مهمة ${j.id}</b><div class="muted">${j.deliveryFee} دج · ${j.distanceKm??"—"} كم · ~${j.etaMinutes} دقيقة</div></div><button style="width:auto" onclick="acceptJob('${j.id}')">قبول الجلب</button></div>`).join("") || '<p class="muted">لا مهام متاحة (أو وسيلتك غير معتمدة بعد)</p>';
 }
+let courierWatch = null;
+function startCourierTracking(){
+  if (courierWatch !== null || !navigator.geolocation) return;
+  courierWatch = navigator.geolocation.watchPosition(
+    p => api("/api/courier/location",{method:"POST",body:JSON.stringify({lat:p.coords.latitude,lng:p.coords.longitude})}),
+    () => toast("⚠️ فعّل خاصية الموقع في هاتفك — التوصيل يتطلب موقعًا حيًا"),
+    { enableHighAccuracy: true, maximumAge: 10000 }
+  );
+}
 async function acceptJob(id){
+  startCourierTracking();
   const r = await api(`/api/orders/${id}/courier-accept`,{method:"POST"});
-  toast(r.ok ? "قُبلت المهمة — وثّق الاستلام عند البائع بالصورة 📸" : "تعذّر القبول"); loadOrders(); loadJobs();
+  toast(r.ok ? "قُبلت المهمة — أبقِ الموقع مفعّلًا ووثّق الاستلام عند البائع بالصورة 📸" : "تعذّر القبول"); loadOrders(); loadJobs();
+}
+async function scanProductCode(){
+  try {
+    const stream = await navigator.mediaDevices.getUserMedia({video:{facingMode:"environment"}});
+    const video = document.createElement("video"); video.srcObject = stream; await video.play();
+    const det = new BarcodeDetector();
+    return await new Promise(resolve => {
+      const tick = async () => {
+        const codes = await det.detect(video).catch(()=>[]);
+        if (codes.length) { stream.getTracks().forEach(t=>t.stop()); resolve(codes[0].rawValue); return; }
+        requestAnimationFrame(tick);
+      }; tick();
+    });
+  } catch { return prompt("اكتب رمز السلعة:") || ""; }
 }
 async function proofPhoto(id, kind){
+  let scannedCode = "";
+  if (kind === "pickup-photo") {
+    scannedCode = await scanProductCode();
+    if (!scannedCode) return toast("مسح رمز السلعة إلزامي — التتبع عبر هاتفك");
+  }
   const input = document.createElement("input"); input.type = "file"; input.accept = "image/*"; input.capture = "environment";
   input.onchange = async () => {
     const f = input.files[0]; if (!f) return;
     const photo = await new Promise(res => { const r = new FileReader(); r.onload = () => res(r.result); r.readAsDataURL(f); });
-    const r = await api(`/api/orders/${id}/${kind}`,{method:"POST",body:JSON.stringify({photo})});
-    toast(r.ok ? "وُثّقت الصورة 📸" : "تعذّر التوثيق"); loadOrders();
+    const r = await api(`/api/orders/${id}/${kind}`,{method:"POST",body:JSON.stringify({photo,scannedCode})});
+    toast(r.ok ? "وُثّقت الصورة 📸" : r.note || "تعذّر التوثيق"); loadOrders();
   };
   input.click();
 }
