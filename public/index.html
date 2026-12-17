@@ -287,12 +287,20 @@ body.blurred main{filter:blur(18px)}
       </div>
     </div>
     <div id="msgs"></div>
+    <div id="gifPanel" style="display:none;background:#f0f9ff;border-radius:12px;padding:10px;margin:6px 0">
+      <div style="display:flex;gap:6px"><input id="gifQuery" placeholder="ابحث عن GIF..." style="flex:1"><button style="width:auto" onclick="searchGif()">بحث</button></div>
+      <div id="gifGrid" style="display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin-top:8px"></div>
+      <p class="muted">أو أرسل ملف GIF من جهازك بزر 🖼️ — تُرسل بأعلى جودة دون ضغط</p>
+    </div>
     <div id="replyBar" class="muted" style="display:none"></div>
     <div style="display:flex;gap:4px;flex-wrap:wrap;margin:6px 0" id="emojiBar"></div>
     <div class="sendbar">
       <button style="width:auto;background:#fff;color:var(--green);border:1px solid var(--green)" onclick="document.getElementById('imgFile').click()">🖼️</button>
       <input id="imgFile" type="file" accept="image/*" style="display:none" onchange="sendImage(this)">
+      <button style="width:auto;background:#fff;color:var(--green);border:1px solid var(--green)" onclick="document.getElementById('vidFile').click()">🎬</button>
+      <input id="vidFile" type="file" accept="video/*" style="display:none" onchange="sendVideo(this)">
       <button id="micBtn" style="width:auto;background:#fff;color:var(--green);border:1px solid var(--green)" onclick="toggleVoice()">🎤</button>
+      <button style="width:auto;background:#fff;color:var(--green);border:1px solid var(--green);font-weight:bold" onclick="toggleGif()">GIF</button>
       <input id="msgInput" placeholder="اكتب رسالة..." onkeydown="if(event.key==='Enter')sendMsg()" oninput="onTyping()">
       <button onclick="sendMsg()">إرسال</button>
     </div>
@@ -552,8 +560,10 @@ function addBubble(m){
   let inner = "";
   if (m.replyTo) inner += `<div class="muted" style="font-size:12px">↩ رد على رسالة</div>`;
   if (m.kind==="image" && m.viewOnce && m.from!==me.id) inner += m.viewed ? `<span class="muted">👁️ صورة شوهدت واختفت</span>` : `<button onclick="viewOnceImg('${m.id}',this)">👁️ صورة لمرة واحدة — اضغط للعرض</button>`;
+  else if (m.kind==="image" && m.mediaUrl) inner += `<img src="${esc(m.mediaUrl)}" style="max-width:100%;border-radius:8px">`;
   else if (m.kind==="image" && m.media) inner += `<img src="/api/media/${m.media}?t=${token}" style="max-width:100%;border-radius:8px">`;
   else if (m.kind==="voice" && m.media) inner += `<audio controls src="/api/media/${m.media}?t=${token}" style="width:200px"></audio>`;
+  else if (m.kind==="video" && m.media) inner += `<video controls playsinline src="/api/media/${m.media}?t=${token}" style="max-width:100%;border-radius:8px"></video>`;
   else inner += `<span class="mtext">${esc(m.text)}${m.edited?" (معدّلة)":""}</span>`;
   inner += `<div class="muted" style="font-size:11px;text-align:left">${time} ${m.from===me.id?`<span class="ticks">${m.read?"✓✓":"✓"}</span>`:""}</div>`;
   inner += `<div style="font-size:12px"><a href="#" onclick="setReply('${m.id}');return false">رد</a>${m.from===me.id&&m.kind==="text"?` · <a href="#" onclick="editMsg('${m.id}');return false">تعديل</a> · <a href="#" onclick="delMsg('${m.id}');return false">حذف</a>`:""}</div>`;
@@ -573,12 +583,32 @@ async function sendImage(input){
   const once = confirm("إرسال كصورة لمرة واحدة؟ (تختفي بعد المشاهدة)");
   socket.emit("send",{to:peer, kind:"image", media:img, viewOnce: once}); input.value="";
 }
+function toggleGif(){ const p = document.getElementById("gifPanel"); p.style.display = p.style.display === "none" ? "block" : "none"; if (p.style.display === "block") searchGif("trending"); }
+async function searchGif(q){
+  const query = q === "trending" ? "" : (document.getElementById("gifQuery").value.trim() || "funny");
+  const grid = document.getElementById("gifGrid"); grid.innerHTML = '<p class="muted">جارٍ البحث...</p>';
+  try {
+    const url = query ? `https://api.giphy.com/v1/gifs/search?api_key=dc6zaTOxFJmzC&q=${encodeURIComponent(query)}&limit=12&rating=g` : `https://api.giphy.com/v1/gifs/trending?api_key=dc6zaTOxFJmzC&limit=12&rating=g`;
+    const r = await (await fetch(url)).json();
+    grid.innerHTML = (r.data||[]).map(g => `<img src="${g.images.fixed_width_small.url}" style="width:100%;border-radius:8px;cursor:pointer" onclick="sendGif('${g.images.original.url}')">`).join("") || '<p class="muted">لا نتائج — جرّب كلمة أخرى أو أرسل ملف GIF</p>';
+  } catch { grid.innerHTML = '<p class="muted">تعذّر البحث — أرسل ملف GIF من جهازك بزر 🖼️</p>'; }
+}
+function sendGif(url){ if (!peer) return; socket.emit("send",{to:peer, kind:"image", mediaUrl:url}); document.getElementById("gifPanel").style.display = "none"; }
+async function sendVideo(input){
+  const f = input.files[0]; if (!f || !peer) return;
+  if (f.size > 25 * 1024 * 1024) { toast("مقطع الفيديو أكبر من 25MB"); input.value=""; return; }
+  const data = await new Promise(res => { const r = new FileReader(); r.onload = () => res(r.result); r.readAsDataURL(f); });
+  toast("جارٍ رفع الفيديو 🎬");
+  const r = await api("/api/media/upload",{method:"POST",body:JSON.stringify({dataUrl:data})});
+  if (r.ok) socket.emit("send",{to:peer, kind:"video", mediaFile:r.file}); else toast(r.note || "تعذّر رفع الفيديو");
+  input.value="";
+}
 async function toggleVoice(){
   const btn = document.getElementById("micBtn");
   if (recorder && recorder.state === "recording") { recorder.stop(); return; }
   try {
     const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-    recorder = new MediaRecorder(stream); recChunks = [];
+    recorder = new MediaRecorder(stream, { audioBitsPerSecond: 128000 }); recChunks = [];
     recorder.ondataavailable = e => recChunks.push(e.data);
     recorder.onstop = async () => {
       stream.getTracks().forEach(t=>t.stop()); btn.textContent = "🎤";
