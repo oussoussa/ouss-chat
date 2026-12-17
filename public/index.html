@@ -280,7 +280,7 @@ body.blurred main{filter:blur(18px)}
   </section>
 
   <section id="chatView">
-    <div class="card" style="display:flex;justify-content:space-between;align-items:center"><div><b id="peerName"></b> <span id="peerStatus" class="muted"></span><div id="peerRating" class="muted"></div><div id="rateStars"></div></div><div style="display:flex;gap:6px"><button style="width:auto" onclick="startCall('audio')">📞</button><button style="width:auto" onclick="startCall('video')">🎥</button><button style="width:auto;background:#b91c1c" onclick="blockPeer()">🚫 حظر</button><button style="width:auto" onclick="closeChat()">رجوع</button></div></div>
+    <div class="card" style="display:flex;justify-content:space-between;align-items:center"><div><b id="peerName"></b> <span id="peerStatus" class="muted"></span><div id="peerRating" class="muted"></div><div id="profileLike"></div><div id="rateStars"></div></div><div style="display:flex;gap:6px"><button style="width:auto" onclick="startCall('audio')">📞</button><button style="width:auto" onclick="startCall('video')">🎥</button><button style="width:auto;background:#b91c1c" onclick="blockPeer()">🚫 حظر</button><button style="width:auto" onclick="closeChat()">رجوع</button></div></div>
     <div id="callPanel" class="card" style="display:none;text-align:center">
       <b id="callTitle">مكالمة</b>
       <div style="display:flex;gap:8px;justify-content:center;margin:8px 0">
@@ -731,7 +731,15 @@ async function wWithdraw(){
   toast(r.ok ? "أُرسل طلب السحب ⏳" : r.error==="id_verification_required" ? "وثّق هويتك أولًا ✅" : "تحقق من البيانات"); showWallet();
 }
 function starStr(avg){ const full = Math.round(avg); return "★".repeat(full) + "☆".repeat(5-full); }
+async function toggleProfileLike(username, like){
+  const r = await api("/api/profile-like",{method:"POST",body:JSON.stringify({username, like})});
+  if (r.ok) renderProfileLike(username, r);
+}
+function renderProfileLike(username, r){
+  document.getElementById("profileLike").innerHTML = `<button style="width:auto;${r.liked?"background:#0284c7":""}" onclick="toggleProfileLike('${username}',true)">👍 ${r.likes}</button> <button style="width:auto;opacity:.85;${r.disliked?"background:#b91c1c":""}" onclick="toggleProfileLike('${username}',false)">👎 ${r.dislikes||0}</button> <span class="muted">تقييم صفحة الحساب</span>`;
+}
 async function loadRating(username){
+  api("/api/profile-like/"+username).then(r => renderProfileLike(username, r));
   const r = await api("/api/ratings/"+username);
   if (!r.summary) return;
   document.getElementById("peerRating").innerHTML = r.trust.percent==null ? `الثقة والمستوى: خاص 🔒 · تقييمات المستخدمين: ${Math.round(r.summary.average*20)}% (${r.summary.count})` : `الثقة: ${r.trust.percent}% · <span style="background:#e0f2fe;border-radius:8px;padding:1px 8px">المستوى ${r.trust.level} — ${esc(r.trust.levelName)}</span>${r.trust.nextLevelAt?` · المستوى التالي عند ${r.trust.nextLevelAt}%`:""} · تقييمات المستخدمين: ${Math.round(r.summary.average*20)}% (${r.summary.count})`;
@@ -1176,6 +1184,7 @@ async function openShop(username){
   el.innerHTML = `<div class="card" style="text-align:center">
     <div style="font-size:44px">${b.type==="freelance"?"🧑‍💻":"🏬"}</div>
     <h3 style="margin:4px">${esc(b.name)} ${r.trustedShop?'<span style="background:#fef3c7;color:#92400e;border-radius:8px;padding:2px 8px;font-size:13px">🏆 محل موثوق</span>':""}</h3>
+    <button style="width:auto" onclick="toggleProfileLike('${r.seller.id}',true)">👍</button> <button style="width:auto;opacity:.85" onclick="toggleProfileLike('${r.seller.id}',false)">👎</button> <span class="muted">تقييم صفحة الحساب</span>
     <div class="muted">${esc(b.activity)} · ${esc(b.wilaya)}${b.since?` · منذ ${new Date(b.since).toLocaleDateString("ar")}`:""}</div>
     ${b.bio?`<p>${esc(b.bio)}</p>`:""}
     <div style="display:flex;gap:8px;justify-content:center;flex-wrap:wrap;margin:8px 0">
