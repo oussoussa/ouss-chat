@@ -878,10 +878,33 @@ async function loadOrders(){
     ${o.status==="shipped"&&o.courier===me.id?`<button onclick="proofPhoto('${o.id}','pickup-photo')">📷 مسح رمز السلعة + توثيق الاستلام</button>`:""}
     ${o.status==="out_for_delivery"&&o.courier===me.id?`<button onclick="proofPhoto('${o.id}','delivery-photo')">📸 توثيق التسليم عند المشتري</button>`:""}
     ${["shipped","out_for_delivery","awaiting_buyer"].includes(o.status)&&o.buyer===me.id?`<button onclick="buyerScan('${o.id}')">📷 مسح رمز السلعة لإتمام المهمة</button>`:""}
+    <button onclick="trackOnMap('${o.id}')">🗺️ تتبع الطلب على الخريطة</button>
     ${o.status==="pending_seller"?`<button class="ghost" onclick="orderAction('${o.id}','cancel')">إلغاء واسترداد</button>`:""}
     </div>`;
   }).join("") || '<p class="muted">لا طلبات بعد</p>';
 }
+let trackTimer = null;
+async function trackOnMap(id){
+  const box = document.getElementById("orderList");
+  const render = async () => {
+    const r = await api("/api/orders/" + id + "/track");
+    if (!r.order) return toast(r.note || "التتبع للبائع والمشتري فقط");
+    const o = r.order, pl = o.productLocation, dl = o.deliveryLocation, cl = o.courierLocation;
+    const pts = [pl, dl, ...(cl ? [cl] : [])];
+    const lats = pts.map(p => p.lat), lngs = pts.map(p => p.lng);
+    const bbox = `${Math.min(...lngs)-0.04}%2C${Math.min(...lats)-0.04}%2C${Math.max(...lngs)+0.04}%2C${Math.max(...lats)+0.04}`;
+    const focus = cl || pl;
+    const eta = o.etaMinutes ? (o.etaMinutes>=60 ? Math.round(o.etaMinutes/60*10)/10+" ساعة" : o.etaMinutes+" دقيقة") : "";
+    box.innerHTML = `<div class="moment"><b>🗺️ تتبع الطلب ${o.id}</b> · ${ORDER_STATUS[o.status]||o.status}${o.distanceKm!=null?` · ${o.distanceKm} كم · الوصول ~${eta}`:""}
+    <iframe src="https://www.openstreetmap.org/export/embed.html?bbox=${bbox}&layer=mapnik&marker=${focus.lat}%2C${focus.lng}" style="width:100%;height:320px;border:0;border-radius:12px"></iframe>
+    <div class="muted">📦 مكان السلعة: ${esc(pl.label||"")} · 🚚 نقطة التوصيل: ${esc(dl.label||"")}${cl?` · 🛵 موقع عامل التوصيل الحي يتحدّث كل 5 ثوانٍ`:" · ⏳ بانتظار انطلاق التوصيل"}</div>
+    <div class="muted">${(o.timeline||[]).map(t=>`• ${esc(t.note)} <span>${new Date(t.at).toLocaleString("ar")}</span>`).join("<br>")}</div>
+    <button class="ghost" onclick="stopTrack()">إيقاف التتبع الحي</button> <button onclick="loadOrders()">عودة لطلباتي</button></div>`;
+    if (o.status === "delivered" || o.status === "cancelled") stopTrack();
+  };
+  stopTrack(); await render(); trackTimer = setInterval(render, 5000);
+}
+function stopTrack(){ if (trackTimer) { clearInterval(trackTimer); trackTimer = null; } }
 async function loadReferrals(){
   const r = await api("/api/referrals");
   document.getElementById("refLink").value = location.origin + r.link;
