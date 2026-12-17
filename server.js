@@ -1196,6 +1196,19 @@ app.post("/api/chats/pin", auth, (req, res) => {
   if (i >= 0) req.user.pinnedChats.splice(i, 1); else req.user.pinnedChats.unshift(peer);
   save(); res.json({ ok: true, pinned: req.user.pinnedChats });
 });
+// Instagram-style message reactions: double-tap or long-press to react
+app.post("/api/messages/:id/react", auth, (req, res) => {
+  const m = db.messages.find(x => x.id === req.params.id);
+  if (!m || (m.from !== req.user.id && m.to !== req.user.id)) return res.status(404).json({ error: "not_found" });
+  const emoji = String(req.body?.emoji || "❤️").slice(0, 8);
+  m.reactions = m.reactions || {};
+  if (m.reactions[req.user.id] === emoji) delete m.reactions[req.user.id]; else m.reactions[req.user.id] = emoji;
+  save();
+  const other = m.from === req.user.id ? m.to : m.from;
+  io.to("u:" + other).emit("msgReaction", { id: m.id, reactions: m.reactions });
+  io.to("u:" + req.user.id).emit("msgReaction", { id: m.id, reactions: m.reactions });
+  res.json({ ok: true, reactions: m.reactions });
+});
 app.post("/api/messages/:id/star", auth, (req, res) => {
   const m = db.messages.find(x => x.id === req.params.id && (x.from === req.user.id || x.to === req.user.id));
   if (!m) return res.status(404).json({ error: "not_found" });
