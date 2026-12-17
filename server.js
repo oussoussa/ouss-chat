@@ -1100,7 +1100,7 @@ app.get("/api/search", auth, (req, res) => {
   res.json({ users: found });
 });
 app.get("/api/by-id/:accountId", auth, (req, res) => {
-  const u = Object.values(db.users).find(x => ensureAccountId(x) === String(req.params.accountId || "").toUpperCase());
+  const u = Object.values(db.users).find(x => ensureAccountId(x).toLowerCase() === String(req.params.accountId || "").toLowerCase());
   if (!u) return res.status(404).json({ error: "not_found" });
   res.json({ user: publicUser(u, req.user) });
 });
