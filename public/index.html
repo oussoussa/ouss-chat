@@ -125,6 +125,24 @@ body.blurred main{filter:blur(18px)}
   </section>
 
   <section id="momentsView" style="display:none">
+    <div class="card">
+      <div style="display:flex;justify-content:space-between;align-items:center"><h3 style="margin:0">🛍️ المساحة التجارية</h3><button style="width:auto;border-radius:999px" onclick="commercialTab('delivery')">5 · 🚚 خدمة التوصيل</button></div>
+      <div id="adSpace" style="margin-top:10px">
+        <p class="muted" style="margin:4px 0">4 · 📢 المساحة الإعلانية — متاجر موثقة فقط، والضغط يأخذك مباشرة إلى المتجر</p>
+        <div id="adList" style="max-height:52vh;overflow-y:auto;scroll-snap-type:y mandatory"></div>
+        <div id="adComposer" style="display:none;margin-top:8px">
+          <textarea id="adText" placeholder="نص إعلان متجرك…"></textarea>
+          <input id="adFile" type="file" accept="image/*">
+          <button onclick="postAd()">نشر الإعلان (يخضع لمراجعة المشرفين)</button>
+        </div>
+      </div>
+      <div id="commercialPanel" style="margin-top:10px"></div>
+      <div style="display:flex;gap:8px;margin-top:12px">
+        <button class="comTab" onclick="commercialTab('offers')" style="flex:1;border-radius:14px">1 · 🏷️ عروض</button>
+        <button class="comTab ghost" onclick="commercialTab('shops')" style="flex:1;border-radius:14px">2 · 🏬 متاجر</button>
+        <button class="comTab ghost" onclick="commercialTab('freelance')" style="flex:1;border-radius:14px">3 · 🧑‍💻 أعمال حرة</button>
+      </div>
+    </div>
     <div class="card"><h3>المنشورات</h3>
       <div style="display:flex;gap:6px;margin-bottom:10px">
         <button class="catTab" data-cat="" onclick="setCat('',this)">الكل</button>
@@ -591,7 +609,7 @@ function showView(id, btn){ const m = document.querySelector('main'); if (m) { m
   ["chatsView","contactsView","momentsView","meView"].forEach(v=>document.getElementById(v).style.display = v===id?"block":"none");
   document.getElementById("chatView").style.display="none"; peer=null;
   document.querySelectorAll("nav button").forEach(b=>b.classList.toggle("active", b.dataset.v===id));
-  if (id==="chatsView") { loadChats(); loadGroups(); } if (id==="contactsView") loadContacts(); if (id==="momentsView") { loadMoments(); loadBusinesses(currentBizType); }
+  if (id==="chatsView") { loadChats(); loadGroups(); } if (id==="contactsView") loadContacts(); if (id==="momentsView") { loadMoments(); loadBusinesses(currentBizType); loadAds(); }
 }
 async function loadChats(){
   const r = await api("/api/chats");
@@ -1193,6 +1211,40 @@ async function upgradeBusiness(){
 function renderBizStatus(){
   const b = me?.business;
   document.getElementById("bizStatus").textContent = b ? `${b.type==="freelance"?"🧑‍💻 أعمال حرة":"🏬 محل"}: ${b.name} · ${b.activity} · ${b.wilaya} · ${b.status==="approved"?"معتمد ✅":b.status==="pending"?"قيد مراجعة السجل التجاري ⏳":"مرفوض ❌"}` : "حساب شخصي — رقِّه لحساب تجاري (هوية + سجل تجاري)";
+}
+// Commercial space per owner sketch: 1 offers · 2 shops · 3 freelance (bottom), 4 ad space (center, verified shops), 5 delivery (top)
+async function commercialTab(which){
+  const panel = document.getElementById("commercialPanel");
+  document.getElementById("adSpace").style.display = which === "offers" ? "none" : "block";
+  if (which === "offers") { panel.innerHTML = ""; setCat("commercial", document.querySelector('.catTab[data-cat="commercial"]')); panel.scrollIntoView({behavior:"smooth"}); return; }
+  if (which === "shops" || which === "freelance") {
+    const r = await api("/api/business/directory?type=" + (which === "shops" ? "shop" : "freelance"));
+    panel.innerHTML = `<h3>${which === "shops" ? "🏬 المتاجر" : "🧑‍💻 الأعمال الحرة"}</h3>` + ((r.businesses||[]).map(b=>`<div class="row"><div class="avatar">${b.business.type==="freelance"?"🧑‍💻":"🏬"}</div><div style="flex:1"><b>${esc(b.business.name)} ${BADGE}${b.trustedShop?' <span style="color:#f59e0b">🏆 محل موثوق</span>':""}</b><div class="muted">${esc(b.business.activity)} · ${esc(b.business.wilaya)} · ثقة ${b.trust.percent}%${b.business.skills?.length?" · "+esc(b.business.skills.join("، ")):""}${b.business.rate?" · "+esc(b.business.rate):""}</div></div><button style="width:auto" onclick="openChat('${b.user.id}','${esc(b.user.name)}')">مراسلة</button><button style="width:auto" class="ghost" onclick="openCatalog('${b.user.id}')">🛍️ الكتالوج</button><button style="width:auto" class="ghost" onclick="openShop('${b.user.id}')">🏬 صفحة المحل</button></div>`).join("") || '<p class="muted">لا شيء مسجل بعد</p>');
+    return;
+  }
+  if (which === "delivery") {
+    panel.innerHTML = `<h3>🚚 خدمة التوصيل</h3><p class="muted">موصّلون موثّقون بوسائل نقل معتمدة — التتبع مباشر على الخريطة، والدفع محمي حتى مسح رمز السلعة.</p>
+    <button onclick="showView('meView',document.querySelector('[data-v=meView]'));loadJobs()">📋 مهام توصيل متاحة</button>
+    <button class="ghost" onclick="showView('meView',document.querySelector('[data-v=meView]'))">🚚 طلب اعتماد كموصّل (من حسابي)</button>
+    <button class="ghost" onclick="showView('meView',document.querySelector('[data-v=meView]'))">📦 طلباتي وتتبعها (من حسابي)</button>`;
+    return;
+  }
+}
+async function loadAds(){
+  const r = await api("/api/ads");
+  document.getElementById("adList").innerHTML = (r.ads||[]).map(a=>`<div style="scroll-snap-align:start;background:linear-gradient(135deg,#fff7ed,#ffedd5);border:1.5px solid #fdba74;border-radius:16px;padding:12px;margin:8px 0;cursor:pointer" onclick="openShop('${a.from}')">
+    ${a.media?`<img src="/api/media/${a.media}?t=${token}" style="width:100%;border-radius:12px;max-height:240px;object-fit:cover">`:""}
+    <div style="font-weight:700;margin-top:6px">🏬 ${esc(a.shopName)} ${BADGE} <span class="muted">الثقة ${a.trust ?? "—"}%</span></div>
+    <div>${esc(a.text)}</div>
+    <div style="color:#ea580c;font-weight:700;margin-top:4px">زيارة المتجر مباشرة ←</div></div>`).join("") || '<p class="muted">لا إعلانات بعد — المساحة للمتاجر الموثقة فقط</p>';
+  if (me?.business?.type === "shop" && me.business.status === "approved") document.getElementById("adComposer").style.display = "block";
+}
+async function postAd(){
+  const text = document.getElementById("adText").value.trim(); if (!text) return toast("اكتب نص الإعلان");
+  const f = document.getElementById("adFile").files[0]; let imageData = null;
+  if (f) imageData = await new Promise(res => { const rd = new FileReader(); rd.onload = () => res(rd.result); rd.readAsDataURL(f); });
+  const r = await api("/api/ads",{method:"POST",body:JSON.stringify({text,imageData})});
+  toast(r.ok ? "أُرسل إعلانك لمراجعة المشرفين ⏳" : r.note || "تعذّر النشر"); document.getElementById("adText").value=""; loadAds();
 }
 async function loadBusinesses(type){
   currentBizType = type;
