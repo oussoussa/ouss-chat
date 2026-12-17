@@ -897,11 +897,25 @@ function socialUser(provider, providerId, email, name) {
   save();
   return u;
 }
+// Google redirect-mode login (works where popups hang, e.g. inside the Android app):
+// Google POSTs the credential here; we verify it and bounce back with the session token.
+app.post("/api/auth/google/redirect", express.urlencoded({ extended: false }), rateLimit(60000, 20), algeriaOnly, async (req, res) => {
+  const idToken = String(req.body?.credential || "");
+  if (!idToken) return res.redirect("/#google_error=missing");
+  try {
+    const r = await fetch("https://oauth2.googleapis.com/tokeninfo?id_token=" + encodeURIComponent(idToken), { signal: AbortSignal.timeout(6000) });
+    const j = await r.json();
+    if (!r.ok || !j.sub || (process.env.GOOGLE_CLIENT_ID && j.aud !== process.env.GOOGLE_CLIENT_ID)) return res.redirect("/#google_error=invalid");
+    const u = socialUser("google", j.sub, j.email, j.name);
+    applyOwner(u); save();
+    res.redirect("/#token=" + encodeURIComponent(tokenFor(u)));
+  } catch { res.redirect("/#google_error=unreachable"); }
+});
 app.post("/api/auth/google", rateLimit(60000, 20), algeriaOnly, async (req, res) => {
   const idToken = String(req.body?.idToken || "");
   if (!idToken) return res.status(400).json({ error: "missing_token" });
   try {
-    const r = await fetch("https://oauth2.googleapis.com/tokeninfo?id_token=" + encodeURIComponent(idToken));
+    const r = await fetch("https://oauth2.googleapis.com/tokeninfo?id_token=" + encodeURIComponent(idToken), { signal: AbortSignal.timeout(6000) });
     const j = await r.json();
     if (!r.ok || !j.sub) return res.status(401).json({ error: "invalid_google_token" });
     if (process.env.GOOGLE_CLIENT_ID && j.aud !== process.env.GOOGLE_CLIENT_ID) return res.status(401).json({ error: "invalid_google_token" });
@@ -931,7 +945,7 @@ async function isAlgeria(req) {
   if (!ip || ip === "127.0.0.1" || ip.startsWith("192.168.") || ip.startsWith("10.")) return true;
   if (geoCache[ip] !== undefined) return geoCache[ip];
   try {
-    const r = await fetch("http://ip-api.com/json/" + ip + "?fields=countryCode");
+    const r = await fetch("http://ip-api.com/json/" + ip + "?fields=countryCode", { signal: AbortSignal.timeout(3000) });
     const j = await r.json();
     geoCache[ip] = j.countryCode === "DZ";
     return geoCache[ip];
