@@ -121,6 +121,14 @@ body.blurred main{filter:blur(18px)}
     </div>
   </section>
 
+  <section id="reelsView" style="display:none">
+    <div class="card"><h3>🎬 الريلز</h3>
+      <p class="muted">مقاطع قصيرة مرتبة بتقييم الثقة — النشر يتطلب توثيق البريد والهاتف</p>
+      <input id="reelFile" type="file" accept="video/*" style="display:none" onchange="postReel(this)">
+      <button onclick="document.getElementById('reelFile').click()">➕ انشر ريلز (حتى 50MB — جودة أصلية)</button>
+    </div>
+    <div id="reelFeed" style="scroll-snap-type:y mandatory;overflow-y:auto;max-height:75vh;border-radius:14px"></div>
+  </section>
   <section id="meView" style="display:none">
     <div class="card" id="meCard"></div>
     <div class="card"><h3>🎁 الإحالة والشعبية</h3>
@@ -310,6 +318,7 @@ body.blurred main{filter:blur(18px)}
   <button data-v="chatsView" class="active" onclick="showView('chatsView',this)">💬<br>محادثات</button>
   <button data-v="contactsView" onclick="showView('contactsView',this)">👥<br>جهات اتصال</button>
   <button data-v="momentsView" onclick="showView('momentsView',this)">🌐<br>اكتشف</button>
+  <button data-v="reelsView" onclick="showView('reelsView',this);loadReels()">🎬<br>ريلز</button>
   <button data-v="meView" onclick="showView('meView',this)">🙂<br>أنا</button>
 </nav>
 <div id="toast"></div>
@@ -523,10 +532,19 @@ async function startCall(kind){
   socket.emit("call:invite", { to: peer, kind });
 }
 async function setupPeer(isCaller){
-  localStream = await navigator.mediaDevices.getUserMedia({ audio: true, video: callKind === "video" });
+  localStream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, sampleRate: 48000 }, video: callKind === "video" ? { width: { ideal: 1920 }, height: { ideal: 1080 }, frameRate: { ideal: 30 } } : false });
   document.getElementById("localVideo").srcObject = localStream;
   pc = new RTCPeerConnection({ iceServers: [{ urls: "stun:stun.l.google.com:19302" }] });
   localStream.getTracks().forEach(t => pc.addTrack(t, localStream));
+  // Maximum call quality: high bitrate ceilings (video 4 Mbps, audio 128 kbps)
+  pc.getSenders().forEach(sender => {
+    try {
+      const p = sender.getParameters();
+      if (!p.encodings?.length) p.encodings = [{}];
+      p.encodings[0].maxBitrate = sender.track?.kind === "video" ? 4000000 : 128000;
+      sender.setParameters(p);
+    } catch {}
+  });
   pc.ontrack = e => { document.getElementById("remoteVideo").srcObject = e.streams[0]; };
   pc.onicecandidate = e => { if (e.candidate) socket.emit("call:signal", { to: callPeer, data: { ice: e.candidate } }); };
   showCallPanel("📞 مكالمة جارية", false);
@@ -561,7 +579,7 @@ function addBubble(m){
   if (m.replyTo) inner += `<div class="muted" style="font-size:12px">↩ رد على رسالة</div>`;
   if (m.kind==="image" && m.viewOnce && m.from!==me.id) inner += m.viewed ? `<span class="muted">👁️ صورة شوهدت واختفت</span>` : `<button onclick="viewOnceImg('${m.id}',this)">👁️ صورة لمرة واحدة — اضغط للعرض</button>`;
   else if (m.kind==="image" && m.mediaUrl) inner += `<img src="${esc(m.mediaUrl)}" style="max-width:100%;border-radius:8px">`;
-  else if (m.kind==="image" && m.media) inner += `<img src="/api/media/${m.media}?t=${token}" style="max-width:100%;border-radius:8px">`;
+  else if (m.kind==="image" && m.media) inner += `<img src="/api/media/${m.media}?t=${token}" style="max-width:100%;border-radius:8px;cursor:zoom-in" onclick="zoomImg(this.src)">`;
   else if (m.kind==="voice" && m.media) inner += `<audio controls src="/api/media/${m.media}?t=${token}" style="width:200px"></audio>`;
   else if (m.kind==="video" && m.media) inner += `<video controls playsinline src="/api/media/${m.media}?t=${token}" style="max-width:100%;border-radius:8px"></video>`;
   else inner += `<span class="mtext">${esc(m.text)}${m.edited?" (معدّلة)":""}</span>`;
@@ -583,6 +601,13 @@ async function sendImage(input){
   const once = confirm("إرسال كصورة لمرة واحدة؟ (تختفي بعد المشاهدة)");
   socket.emit("send",{to:peer, kind:"image", media:img, viewOnce: once}); input.value="";
 }
+function zoomImg(src){
+  const ov = document.createElement("div");
+  ov.style.cssText = "position:fixed;inset:0;background:rgba(0,0,0,.92);z-index:200;display:flex;align-items:center;justify-content:center;cursor:zoom-out";
+  ov.innerHTML = `<img src="${src}" style="max-width:100%;max-height:100%;object-fit:contain">`;
+  ov.onclick = () => ov.remove();
+  document.body.appendChild(ov);
+}
 function toggleGif(){ const p = document.getElementById("gifPanel"); p.style.display = p.style.display === "none" ? "block" : "none"; if (p.style.display === "block") searchGif("trending"); }
 async function searchGif(q){
   const query = q === "trending" ? "" : (document.getElementById("gifQuery").value.trim() || "funny");
@@ -596,7 +621,7 @@ async function searchGif(q){
 function sendGif(url){ if (!peer) return; socket.emit("send",{to:peer, kind:"image", mediaUrl:url}); document.getElementById("gifPanel").style.display = "none"; }
 async function sendVideo(input){
   const f = input.files[0]; if (!f || !peer) return;
-  if (f.size > 25 * 1024 * 1024) { toast("مقطع الفيديو أكبر من 25MB"); input.value=""; return; }
+  if (f.size > 50 * 1024 * 1024) { toast("مقطع الفيديو أكبر من 50MB"); input.value=""; return; }
   const data = await new Promise(res => { const r = new FileReader(); r.onload = () => res(r.result); r.readAsDataURL(f); });
   toast("جارٍ رفع الفيديو 🎬");
   const r = await api("/api/media/upload",{method:"POST",body:JSON.stringify({dataUrl:data})});
@@ -608,7 +633,7 @@ async function toggleVoice(){
   if (recorder && recorder.state === "recording") { recorder.stop(); return; }
   try {
     const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-    recorder = new MediaRecorder(stream, { audioBitsPerSecond: 128000 }); recChunks = [];
+    recorder = new MediaRecorder(stream, { audioBitsPerSecond: 256000 }); recChunks = [];
     recorder.ondataavailable = e => recChunks.push(e.data);
     recorder.onstop = async () => {
       stream.getTracks().forEach(t=>t.stop()); btn.textContent = "🎤";
@@ -1032,6 +1057,26 @@ async function decideRequest(id, accept){
   const r = await api("/api/msg-requests/"+id+"/decide",{method:"POST",body:JSON.stringify({accept})});
   toast(r.ok ? (accept?"قُبل الطلب — فُتحت المحادثة ✅":"رُفض الطلب") : "تعذّر");
   loadMsgRequests(); loadChats();
+}
+async function loadReels(){
+  const r = await api("/api/reels");
+  document.getElementById("reelFeed").innerHTML = (r.reels||[]).map(x=>`<div style="scroll-snap-align:start;background:#0c4a6e;border-radius:14px;margin:8px 0;overflow:hidden">
+    <video src="/api/media/${x.media}?t=${token}" style="width:100%;max-height:62vh;object-fit:contain;background:#000" controls playsinline loop onplay="api('/api/reels/${x.id}/view',{method:'POST'})"></video>
+    <div style="padding:10px;color:#e0f2fe"><b>${esc(x.user.name)}${x.user.verified?" "+BADGE:""}</b> <span style="opacity:.8">ثقة ${x.authorPercent}% · 👁️ ${x.views}</span>
+    ${x.caption?`<div>${esc(x.caption)}</div>`:""}
+    <div style="display:flex;gap:8px;margin-top:6px"><button style="width:auto;${x.liked?"background:#0284c7":""}" onclick="reactReel('${x.id}',true)">👍 ${x.likes.length}</button><button style="width:auto;opacity:.8" onclick="reactReel('${x.id}',false)">👎 ${x.dislikes.length}</button><button style="width:auto" onclick="openChat('${x.from}','${esc(x.user.name)}')">💬 مراسلة</button></div></div></div>`).join("") || '<p class="muted">لا ريلز بعد — كن أول من ينشر 🎬</p>';
+}
+async function reactReel(id, like){ await api("/api/reels/"+id+"/react",{method:"POST",body:JSON.stringify({like})}); loadReels(); }
+async function postReel(input){
+  const f = input.files[0]; if (!f) return;
+  if (f.size > 50 * 1024 * 1024) { toast("المقطع أكبر من 50MB"); input.value=""; return; }
+  const caption = prompt("وصف الريلز (اختياري):") || "";
+  const data = await new Promise(res => { const r = new FileReader(); r.onload = () => res(r.result); r.readAsDataURL(f); });
+  toast("جارٍ رفع الريلز 🎬");
+  const up = await api("/api/media/upload",{method:"POST",body:JSON.stringify({dataUrl:data})});
+  if (!up.ok) { toast(up.note || "تعذّر الرفع"); input.value=""; return; }
+  const r = await api("/api/reels",{method:"POST",body:JSON.stringify({mediaFile:up.file, caption})});
+  toast(r.ok ? "نُشر الريلز 🎬" : r.note || "تعذّر النشر"); input.value=""; loadReels();
 }
 async function loadBannedWall(){
   const r = await api("/api/banned-wall");
