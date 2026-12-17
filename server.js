@@ -1347,8 +1347,19 @@ app.get("/api/moments", auth, (req, res) => {
 // commercial proximity, negative feedback (not-interested / mutes / dislikes), trend boost.
 const FEED_W = { rp: 10, interest: 1, affinity: 1, recency: 1, quality: 1, velocity: 1, proximity: 1, trend: 1, consistency: 1 };
 function feedPrefs(viewer) {
-  viewer.feedPrefs = viewer.feedPrefs || { mutedAuthors: [], mutedCats: [], notInterested: [] };
+  viewer.feedPrefs = viewer.feedPrefs || { mutedAuthors: [], mutedCats: [], notInterested: [], topics: [] };
+  if (!Array.isArray(viewer.feedPrefs.topics)) viewer.feedPrefs.topics = [];
   return viewer.feedPrefs;
+}
+// Cold-start topics a new user can pick to seed the algorithm before any engagement history.
+const FEED_TOPICS = ["رياضة", "تقنية", "طبخ", "سيارات", "عقارات", "وظائف", "دراسة", "فن", "أزياء", "سفر", "صحة", "أعمال"];
+function topicBoost(viewer, m) {
+  const topics = feedPrefs(viewer).topics;
+  if (!topics.length) return 0;
+  const text = String(m.text || "");
+  let hit = 0;
+  for (const t of topics) { if (text.includes("#" + t) || text.includes(t)) hit++; }
+  return Math.min(50, hit * 25);
 }
 function interestGraph(viewer) {
   const now = Date.now(); const cats = {}; const authors = {};
@@ -1403,8 +1414,10 @@ function algoScore(viewer, m, graph, trends) {
   for (const t of (String(m.text || "").match(/#[\p{L}\p{N}_]+/gu) || [])) {
     const hit = trends.find(x => x.tag === t); if (hit) trend = Math.max(trend, Math.min(40, hit.heat));
   }
-  const score = rp * FEED_W.rp + interest * FEED_W.interest + affinity * FEED_W.affinity + recency * FEED_W.recency + quality * FEED_W.quality + velocity * FEED_W.velocity + proximity * FEED_W.proximity + trend * FEED_W.trend + consistency * FEED_W.consistency;
+  const topics = topicBoost(viewer, m);
+  const score = rp * FEED_W.rp + interest * FEED_W.interest + affinity * FEED_W.affinity + recency * FEED_W.recency + quality * FEED_W.quality + velocity * FEED_W.velocity + proximity * FEED_W.proximity + trend * FEED_W.trend + consistency * FEED_W.consistency + topics;
   const reasons = [];
+  if (topics > 0) reasons.push("من اهتماماتك 🎯");
   if (rp >= 70) reasons.push("RP مرتفع");
   if (interest >= 30) reasons.push("لأنك تتفاعل مع هذا النوع");
   if (affinity >= 20) reasons.push("تعاملت مع هذا الحساب من قبل");
@@ -1449,7 +1462,9 @@ app.get("/api/feed", auth, (req, res) => {
       return { ...m, algoScore: Math.round(score), authorPercent: rp, reasons, productName: sellerInv ? sellerInv.name : null, productImage: sellerInv ? sellerInv.image : null, currentPrice: sellerInv ? sellerInv.price : null, stock: sellerInv ? sellerInv.stock : null, user: db.users[m.from] ? publicUser(db.users[m.from]) : { name: m.from } };
     }),
     page, hasMore: ranked.length > (page + 1) * PAGE, total: ranked.length, trends,
-    prefs: { mutedAuthors: prefs.mutedAuthors.length, mutedCats: prefs.mutedCats },
+    topics: FEED_TOPICS,
+    needsOnboarding: !prefs.topics.length && !db.moments.some(x => (x.likes || []).includes(viewer.id) || (x.comments || []).some(c => c.from === viewer.id)),
+    prefs: { mutedAuthors: prefs.mutedAuthors.length, mutedCats: prefs.mutedCats, topics: prefs.topics },
   });
 });
 app.post("/api/feed/feedback", auth, (req, res) => {
@@ -1479,6 +1494,12 @@ app.get("/api/feed/suggestions", auth, (req, res) => {
   res.json({ suggestions });
 });
 app.get("/api/feed/trending", auth, (req, res) => res.json({ trends: trendingTags() }));
+app.post("/api/feed/interests", auth, (req, res) => {
+  const prefs = feedPrefs(req.user);
+  const wanted = Array.isArray(req.body?.topics) ? req.body.topics : [];
+  prefs.topics = [...new Set(wanted.map(t => String(t).replace(/^#/, "").trim()).filter(t => FEED_TOPICS.includes(t)))].slice(0, 8);
+  saveDb(); res.json({ ok: true, topics: prefs.topics });
+});
 
 app.post("/api/moments", express.json({ limit: "3mb" }), auth, (req, res) => {
   const text = String(req.body?.text || "").slice(0, 500);
