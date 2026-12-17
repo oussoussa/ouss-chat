@@ -94,7 +94,7 @@ body.blurred main{filter:blur(18px)}
 
   <section id="chatsView" style="display:none">
     <div class="card" id="msgReqCard" style="display:none"><h3>📨 طلبات المراسلة</h3><p class="muted">رسالة واحدة فقط من المرسل حتى تقبل</p><div id="msgReqList"></div></div>
-    <div class="card"><h3>المحادثات</h3><div id="chatList"></div></div>
+    <div class="card"><h3>المحادثات</h3><input id="msgSearch" placeholder="🔎 بحث في الرسائل…" oninput="searchMessages()"><div id="msgSearchResults"></div><div id="chatList"></div></div>
     <div class="card"><h3>👥 المجموعات</h3>
       <p class="muted">مجموعة واحدة فقط لكل حساب</p>
       <input id="groupName" placeholder="اسم المجموعة">
@@ -556,8 +556,17 @@ function showView(id, btn){ const m = document.querySelector('main'); if (m) { m
 }
 async function loadChats(){
   const r = await api("/api/chats");
-  document.getElementById("chatList").innerHTML = (r.chats||[]).map(c=>`<div class="row" onclick="openChat('${c.user.id}','${esc(c.user.name)}')"><div class="avatar">${c.user.avatar||"🙂"}</div><div style="flex:1"><b>${esc(c.user.name)}</b><div class="muted">${esc(c.last||"")}</div></div>${c.unread?`<span style="background:#fa5151;color:#fff;border-radius:999px;padding:2px 8px;font-size:12px">${c.unread}</span>`:""}</div>`).join("") || '<p class="muted">لا محادثات بعد — أضف جهات اتصال</p>';
+  document.getElementById("chatList").innerHTML = (r.chats||[]).map(c=>`<div class="row" onclick="openChat('${c.user.id}','${esc(c.user.name)}')"><div class="avatar">${c.user.avatar||"🙂"}</div><div style="flex:1"><b>${c.pinned?"📌 ":""}${esc(c.user.name)}</b><div class="muted">${esc(c.last||"")}</div></div>${c.unread?`<span style="background:#fa5151;color:#fff;border-radius:999px;padding:2px 8px;font-size:12px">${c.unread}</span>`:""}<button class="ghost" style="width:auto;padding:6px 10px;min-height:36px" onclick="event.stopPropagation();pinChat('${c.user.id}')" title="تثبيت">📌</button></div>`).join("") || '<p class="muted">لا محادثات بعد — أضف جهات اتصال</p>';
 }
+async function pinChat(peer){ await api("/api/chats/pin",{method:"POST",body:JSON.stringify({peer})}); loadChats(); }
+async function searchMessages(){
+  const q = document.getElementById("msgSearch").value.trim();
+  const box = document.getElementById("msgSearchResults");
+  if (q.length < 2) { box.innerHTML = ""; return; }
+  const r = await api("/api/search/messages?q=" + encodeURIComponent(q));
+  box.innerHTML = (r.results||[]).map(m=>`<div class="row" onclick="openChat('${m.peer}','')"><div style="flex:1"><div>${esc(m.text)}</div><div class="muted">${m.mine?"أنت":"@" + esc(m.peer)} · ${new Date(m.at).toLocaleString("ar")}</div></div></div>`).join("") || '<p class="muted">لا نتائج</p>';
+}
+async function starMsg(id){ const r = await api("/api/messages/" + id + "/star",{method:"POST"}); toast(r.starred ? "⭐ حُفظت في المميزة" : "أُزيلت من المميزة"); }
 async function scanQr(){
   const video = document.getElementById("scanVideo");
   if (!("BarcodeDetector" in window)) return toast("المسح غير مدعوم في هذا المتصفح — استخدم البحث بالاسم");
@@ -661,7 +670,7 @@ function addBubble(m){
   else if (m.kind==="video" && m.media) inner += `<video controls playsinline src="/api/media/${m.media}?t=${token}" style="max-width:100%;border-radius:8px"></video>`;
   else inner += `<span class="mtext">${highlightMentions(m.text)}${m.edited?" (معدّلة)":""}</span>`;
   inner += `<div class="muted" style="font-size:11px;text-align:left">${time} ${m.from===me.id?`<span class="ticks">${m.read?"✓✓":"✓"}</span>`:""}</div>`;
-  inner += `<div style="font-size:12px"><a href="#" onclick="setReply('${m.id}');return false">رد</a>${m.from===me.id&&m.kind==="text"?` · <a href="#" onclick="editMsg('${m.id}');return false">تعديل</a> · <a href="#" onclick="delMsg('${m.id}');return false">حذف</a>`:""}</div>`;
+  inner += `<div style="font-size:12px"><a href="#" onclick="setReply('${m.id}');return false">رد</a> · <a href="#" onclick="starMsg('${m.id}');return false">⭐</a>${m.from===me.id&&m.kind==="text"?` · <a href="#" onclick="editMsg('${m.id}');return false">تعديل</a> · <a href="#" onclick="delMsg('${m.id}');return false">حذف</a>`:""}</div>`;
   d.innerHTML = inner;
   const box = document.getElementById("msgs"); box.appendChild(d); box.scrollTop = box.scrollHeight;
 }
