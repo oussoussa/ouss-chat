@@ -73,7 +73,8 @@ body.blurred main{filter:blur(18px)}
 <body>
 <div id="splash"><img src="/logo-icon-512.png" alt="ouss"><div class="tag">OussChat™</div><div class="wave"></div><div class="sub">مراسلة وتجارة موثوقة — للجزائر 🇩🇿</div><div class="sub">👍 التقييم يقرّر 👍👎</div></div>
 <div id="watermark"></div>
-<header><img src="/logo-full.svg" alt="ouss" style="height:40px;vertical-align:middle"> <span class="muted">🇩🇿 للجزائر فقط</span></header>
+<header><img src="/logo-full.svg" alt="ouss" style="height:40px;vertical-align:middle"> <span class="muted">🇩🇿 للجزائر فقط</span>
+<button id="myAvatarBtn" onclick="openAccountHub()" title="حسابي" style="position:absolute;inset-inline-end:12px;top:50%;transform:translateY(-50%);width:44px;height:44px;min-height:44px;border-radius:50%;border:2px solid #fff;background:linear-gradient(135deg,#2dd4bf,#0284c7);color:#fff;font-weight:800;font-size:18px;padding:0;display:none">🙂</button></header>
 <main>
   <section id="authView" class="card">
     <div style="text-align:center"><img src="/logo-full.svg" alt="ouss" style="width:230px"></div>
@@ -161,14 +162,31 @@ body.blurred main{filter:blur(18px)}
     <div id="reelFeed" style="scroll-snap-type:y mandatory;overflow-y:auto;max-height:75vh;border-radius:14px"></div>
   </section>
   <section id="meView" style="display:none">
+    <div class="card" id="accountHub" style="text-align:center">
+      <div id="hubAvatar" style="width:96px;height:96px;border-radius:50%;margin:6px auto;background:linear-gradient(135deg,#2dd4bf,#0284c7);color:#fff;display:flex;align-items:center;justify-content:center;font-size:40px;font-weight:800;overflow:hidden">🙂</div>
+      <div id="hubName" style="font-weight:800;font-size:19px"></div>
+      <div id="hubMeta" class="muted" style="margin:4px 0 10px"></div>
+      <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:8px">
+        <button class="ghost" onclick="hubGo('meCard')">👤 حسابي</button>
+        <button class="ghost" onclick="hubGo('verifCard')">🛡️ التوثيق</button>
+        <button class="ghost" onclick="hubGo('securityCard')">🔐 الأمان</button>
+        <button class="ghost" onclick="hubGo('walletCard')">💳 المحفظة</button>
+        <button class="ghost" onclick="hubGo('privacyCard')">🔒 الخصوصية</button>
+        <button class="ghost" onclick="hubGo('businessCard')">🏢 عملي</button>
+        <button class="ghost" onclick="hubGo('refCard')">🎁 الإحالة</button>
+        <button class="ghost" onclick="hubGo('linkCard')">🔗 الربط</button>
+        <button class="ghost" onclick="hubGo('qrCard')">📷 رمز QR</button>
+      </div>
+      <p class="muted" style="margin-top:8px">كل ما يتعلق بالحساب والتسجيل في مكان واحد — اضغط صورتك في الأعلى للوصول إليه</p>
+    </div>
     <div class="card" id="meCard"></div>
-    <div class="card"><h3>🎁 الإحالة والشعبية</h3>
+    <div class="card" id="refCard"><h3>🎁 الإحالة والشعبية</h3>
       <p class="muted">ادعُ أصدقاءك: كل صديق يوثّق هويته يرفع شعبيتك وتقييمك، وأول عملية شراء له ترفعه أكثر.</p>
       <input id="refLink" readonly><button onclick="copyRef()">نسخ رابط الدعوة</button>
       <button class="ghost" onclick="loadReferrals()">إحصاءات إحالاتي</button>
       <div id="refStats"></div>
     </div>
-    <div class="card"><h3>🛡️ توثيق الحساب</h3>
+    <div class="card" id="verifCard"><h3>🛡️ توثيق الحساب</h3>
       <p class="muted" id="verifStatus"></p>
       <p id="myLevel"></p>
       <div id="dobBox"></div><div class="langbar"><button class="ghost" onclick="setLang('ar')">العربية</button><button class="ghost" onclick="setLang('en')">English</button><button class="ghost" onclick="setLang('fr')">Français</button><button class="ghost" onclick="toggleAmbient()">🎵 الصوت الانسيابي</button></div>
@@ -213,7 +231,7 @@ body.blurred main{filter:blur(18px)}
       <input id="wCcp" placeholder="رقم CCP"><input id="wWAmount" type="number" placeholder="المبلغ (دج)"><input id="wPin2" type="password" inputmode="numeric" placeholder="رمز المحفظة"><button class="ghost" onclick="wWithdraw()">طلب سحب</button>
       <h4>آخر العمليات</h4><div id="wLedger"></div>
     </div>
-    <div class="card"><h3>🏢 الحساب التجاري</h3>
+    <div class="card" id="businessCard"><h3>🏢 الحساب التجاري</h3>
       <div id="bizStatus" class="muted"></div>
       <select id="bizType" onchange="document.getElementById('bizSkills').style.display=this.value==='freelance'?'block':'none';document.getElementById('bizActivity').style.display=this.value==='freelance'?'none':'block';document.getElementById('bizActivityFree').style.display=this.value==='freelance'?'block':'none'" style="width:100%;padding:10px;border:1px solid var(--border);border-radius:10px;margin:6px 0">
         <option value="freelance">🧑‍💻 أعمال حرة (خدمات ومهارات)</option>
@@ -230,7 +248,7 @@ body.blurred main{filter:blur(18px)}
       <button onclick="upgradeBusiness()">ترقية لحساب تجاري</button>
       <p class="muted">🏢 حسابات الشركات: طرق فتح خاصة بالشركات ستتوفر لاحقًا</p>
     </div>
-    <div class="card"><h3>🔗 المنصات المرتبطة</h3>
+    <div class="card" id="linkCard"><h3>🔗 المنصات المرتبطة</h3>
       <div id="linkStatus" class="muted"></div>
       <div id="linkGoogleBtn" style="display:flex;justify-content:center;margin:8px 0"></div>
       <button style="background:#1877f2" onclick="linkFacebook()">ربط فيسبوك</button>
@@ -290,7 +308,7 @@ body.blurred main{filter:blur(18px)}
       <button onclick="savePrivacy()">حفظ الخصوصية</button>
       <button class="ghost" onclick="enableNotifications()">🔔 تفعيل الإشعارات</button>
     </div>
-    <div class="card"><h3>🛡️ الأمان</h3>
+    <div class="card" id="securityCard"><h3>🛡️ الأمان</h3>
       <button class="ghost" onclick="revokeSessions()">🚪 إنهاء كل الجلسات الأخرى</button>
       <button class="ghost" onclick="showLogins()">📋 سجل تسجيلات الدخول</button>
       <div id="loginHistory" class="muted"></div>
@@ -419,7 +437,7 @@ let token = localStorage.getItem("oc_token") || "", me = null, socket = null, pe
 function toast(m){ const t=document.getElementById("toast"); t.textContent=m; t.style.display="block"; setTimeout(()=>t.style.display="none",2600); }
 function esc(s){ return String(s||"").replace(/[&<>"']/g, c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c])); }
 async function api(path, opts={}){ const r = await fetch(path, { ...opts, headers:{ "Content-Type":"application/json", ...(token?{Authorization:"Bearer "+token}:{}) } }); return r.json().catch(()=>({})); }
-function toggleAuth(e){ e.preventDefault(); registering=!registering; document.getElementById("authTitle").textContent = registering?"إنشاء حساب":"تسجيل الدخول"; document.getElementById("authBtn").textContent = registering?"إنشاء":"دخول"; document.getElementById("name").style.display = registering?"block":"none"; document.getElementById("termsRow").style.display = registering?"block":"none"; document.getElementById("dobRow").style.display = registering?"block":"none"; document.getElementById("toggleLink").textContent = registering?"لديك حساب؟ ادخل":"حساب جديد؟ سجّل"; }
+function toggleAuth(e){ e.preventDefault(); toast("الحسابات الوهمية ممنوعة — التسجيل المفتوح متوقف، أنشئ حسابك بزر Google"); return; registering=!registering; document.getElementById("authTitle").textContent = registering?"إنشاء حساب":"تسجيل الدخول"; document.getElementById("authBtn").textContent = registering?"إنشاء":"دخول"; document.getElementById("name").style.display = registering?"block":"none"; document.getElementById("termsRow").style.display = registering?"block":"none"; document.getElementById("dobRow").style.display = registering?"block":"none"; document.getElementById("toggleLink").textContent = registering?"لديك حساب؟ ادخل":"حساب جديد؟ سجّل"; }
 let ACTIVITIES = {};
 async function loadActivities(){
   const r = await (await fetch("/api/activities")).json().catch(()=>({}));
@@ -493,6 +511,9 @@ async function openBubbleChat(id){
   bubbleHeads.delete(id); renderBubbles();
   openChat(id, id);
 }
+function openAccountHub(){ const b=document.querySelector('button[data-v="meView"]'); showView("meView", b); window.scrollTo({top:0,behavior:"smooth"}); }
+function hubGo(id){ if(id==="walletCard") showWallet(true); const el=document.getElementById(id); if(el) el.scrollIntoView({behavior:"smooth",block:"start"}); }
+function renderHub(){ if(!me) return; const btn=document.getElementById("myAvatarBtn"); btn.style.display="block"; btn.innerHTML = me.avatarPhoto?`<img src="${me.avatarPhoto}" style="width:100%;height:100%;object-fit:cover;border-radius:50%">`:esc((me.name||"🙂")[0]); document.getElementById("hubAvatar").innerHTML = me.avatarPhoto?`<img src="${me.avatarPhoto}" style="width:100%;height:100%;object-fit:cover">`:esc((me.name||"🙂")[0]); document.getElementById("hubName").innerHTML = esc(me.name||"")+(me.official?" 🏅":""); document.getElementById("hubMeta").textContent = "@"+me.username+" · 🆔 "+(me.accountId||""); }
 async function enter(){
   const r = await api("/api/me"); if (!r.user) return logout();
   me = r.user;
@@ -502,7 +523,7 @@ async function enter(){
   const v = me.verif || {};
   document.getElementById("verifStatus").textContent = `التوثيق: ${me.verifLevel==="full"?"كامل ✅":me.verifLevel==="half"?"نصف موثق ◐":"غير موثق"} · البريد: ${v.email?"موثّق ✅":"غير موثّق"} · الهاتف: ${v.phone?"موثّق ✅":"غير موثّق"} · الهوية: ${v.id==="approved"?"موثّقة ✅":v.id==="pending"?"قيد المراجعة ⏳":v.id==="rejected"?"مرفوضة ❌":"غير موثّقة"}`;
   api("/api/ratings/"+me.username).then(r => { if (r.trust) document.getElementById("myLevel").innerHTML = `<span style="background:#e0f2fe;border-radius:10px;padding:6px 12px;display:inline-block">🏅 المستوى ${r.trust.level} — ${esc(r.trust.levelName)} · الثقة ${r.trust.percent}%${r.trust.nextLevelAt?` · التالي عند ${r.trust.nextLevelAt}%`:""}</span>`; });
-  renderLinkStatus(); refreshWatermark(); renderBizStatus();
+  renderLinkStatus(); refreshWatermark(); renderBizStatus(); renderHub();
   if (LANG !== "ar") setTimeout(applyLang, 300);
   document.getElementById("dobBox").innerHTML = me.dob ? `<p class="muted">تاريخ الميلاد مسجّل 🎂</p>` : `<label class="muted">تاريخ ميلادك (لازم للتجارة والشراء — دون 18 حساب عادي فقط)</label><input id="dobMe" type="date" style="width:100%"><button class="ghost" onclick="saveDob()">حفظ تاريخ الميلاد</button>`;
   if (me.role === "moderator") { document.getElementById("modCard").style.display = "block"; loadPending(); }
@@ -802,8 +823,8 @@ async function vUploadId(){
   const r = await api("/api/verify/id/upload", {method:"POST", body: JSON.stringify({image: await read(f), selfie: await read(sf)})});
   toast(r.ok ? "رُفعت الصورتان — قيد مراجعة المسؤولين ⏳" : (r.note || "تعذّر الرفع (صورة حتى 2MB)"));
 }
-async function showWallet(){
-  const c = document.getElementById("walletCard"); c.style.display = c.style.display==="none" ? "block" : "none";
+async function showWallet(force){
+  const c = document.getElementById("walletCard"); c.style.display = force ? "block" : (c.style.display==="none" ? "block" : "none");
   if (c.style.display==="none") return;
   const r = await api("/api/wallet");
   document.getElementById("wBal").textContent = r.balance;
