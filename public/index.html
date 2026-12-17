@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>OussChat™ — مراسلة</title>
-<link rel="icon" href="/logo.svg">
+<link rel="icon" href="/logo-icon.svg">
 <script src="/socket.io/socket.io.js"></script>
 <style>
 :root{--green:#0284c7;--bg:#e0f2fe;--card:#f0f9ff;--text:#0c2d48;--muted:#5b7a94;--border:#bae6fd}
@@ -56,6 +56,7 @@ body.blurred main{filter:blur(18px)}
     <input id="name" placeholder="الاسم الظاهر (للتسجيل الجديد)" style="display:none">
     <input id="password" type="password" placeholder="كلمة المرور">
     <button id="authBtn" onclick="doAuth()">دخول</button>
+    <button class="ghost" onclick="biometricLogin()">👆 الدخول بالبصمة / الوجه</button>
     <p class="muted" style="text-align:center"><a href="#" onclick="toggleAuth(event)" id="toggleLink">حساب جديد؟ سجّل</a></p>
     <hr><p class="muted" style="text-align:center">أو تابع عبر</p>
     <div id="googleBtn" style="display:flex;justify-content:center;margin:8px 0"></div>
@@ -117,6 +118,12 @@ body.blurred main{filter:blur(18px)}
 
   <section id="meView" style="display:none">
     <div class="card" id="meCard"></div>
+    <div class="card"><h3>🎁 الإحالة والشعبية</h3>
+      <p class="muted">ادعُ أصدقاءك: كل صديق يوثّق هويته يرفع شعبيتك وتقييمك، وأول عملية شراء له ترفعه أكثر.</p>
+      <input id="refLink" readonly><button onclick="copyRef()">نسخ رابط الدعوة</button>
+      <button class="ghost" onclick="loadReferrals()">إحصاءات إحالاتي</button>
+      <div id="refStats"></div>
+    </div>
     <div class="card"><h3>🛡️ توثيق الحساب</h3>
       <p class="muted" id="verifStatus"></p>
       <input id="vEmail" placeholder="البريد الإلكتروني"><button onclick="vStart('email')">إرسال رمز البريد</button>
@@ -223,6 +230,7 @@ body.blurred main{filter:blur(18px)}
       <div id="loginHistory" class="muted"></div>
       <p class="muted">فعّل التحقق بخطوتين (2FA) لحماية قصوى — أي دخول من جهاز جديد يُنبَّه إليه فورًا</p>
       <button class="ghost" onclick="setupTotp()">تفعيل المصادقة الثنائية (2FA)</button>
+      <button onclick="registerBiometric()">👆 تفعيل البصمة / المقاييس الحيوية</button>
       <button class="ghost" onclick="changePassword()">تغيير كلمة المرور</button>
       <div id="secStatus" class="muted"></div>
     </div>
@@ -266,6 +274,8 @@ async function api(path, opts={}){ const r = await fetch(path, { ...opts, header
 function toggleAuth(e){ e.preventDefault(); registering=!registering; document.getElementById("authTitle").textContent = registering?"إنشاء حساب":"تسجيل الدخول"; document.getElementById("authBtn").textContent = registering?"إنشاء":"دخول"; document.getElementById("name").style.display = registering?"block":"none"; document.getElementById("toggleLink").textContent = registering?"لديك حساب؟ ادخل":"حساب جديد؟ سجّل"; }
 async function doAuth(){
   const body = { username: document.getElementById("username").value.trim(), password: document.getElementById("password").value, name: document.getElementById("name").value.trim() };
+  const refParam = new URLSearchParams(location.search).get("ref");
+  if (registering && refParam) body.ref = refParam;
   let r = await api(registering?"/api/register":"/api/login", { method:"POST", body: JSON.stringify(body) });
   if (r.error === "totp_required") {
     const code = prompt("أدخل رمز المصادقة الثنائية:");
@@ -283,6 +293,7 @@ async function doAuth(){
   if (!r.token) return toast(r.error==="algeria_only"?"هذا التطبيق متاح في الجزائر فقط 🇩🇿":r.error==="username_taken"?"اسم المستخدم مستعمل":r.error==="bad_credentials"?"بيانات خاطئة":"تحقق من البيانات");
   token = r.token; localStorage.setItem("oc_token", token); me = r.user; enter();
   if (r.securityNotice) setTimeout(()=>toast("⚠️ " + r.securityNotice), 600);
+  if (registering && window.PublicKeyCredential && confirm("تفعيل الدخول بالبصمة / الوجه لحسابك الجديد؟ 👆")) registerBiometric();
 }
 async function enter(){
   const r = await api("/api/me"); if (!r.user) return logout();
@@ -568,6 +579,13 @@ async function loadOrders(){
     </div>`;
   }).join("") || '<p class="muted">لا طلبات بعد</p>';
 }
+async function loadReferrals(){
+  const r = await api("/api/referrals");
+  document.getElementById("refLink").value = location.origin + r.link;
+  document.getElementById("refStats").innerHTML = `<div class="muted">دعوت ${r.invited} · وثّقوا هويتهم ${r.verified} · نشطون ${r.active} · نقاط الشعبية <b>${r.popularity}</b></div>` +
+    (r.list||[]).map(x=>`<div class="row"><div style="flex:1">@${esc(x.user)}</div><span class="muted">${x.idApproved?"✅ موثّق":"⏳"} ${x.firstTx?"· 🛒 نشط":""}</span></div>`).join("");
+}
+function copyRef(){ const el = document.getElementById("refLink"); el.select(); navigator.clipboard?.writeText(el.value); toast("نُسخ رابط الدعوة 🎁"); }
 async function courierApply(){
   const f = document.getElementById("vehPhoto").files[0];
   const photo = f ? await new Promise(res => { const r = new FileReader(); r.onload = () => res(r.result); r.readAsDataURL(f); }) : "";
@@ -633,6 +651,30 @@ async function orderAction(id, action){
   if (action === "confirm-seller") body.cashConsent = confirm("هذا الطلب قد يكون نقديًا — توافق على الدفع نقدًا عند الاستلام؟\n⚠️ إخلاء مسؤولية: النقد على مسؤوليتك الكاملة — التطبيق لا يضمن التحصيل ولا يتحمل النزاعات النقدية.\nموافق = نقدًا على مسؤوليتي · إلغاء = محفظة محمية");
   const r = await api(`/api/orders/${id}/${action}`,{method:"POST",body:JSON.stringify(body)});
   toast(r.ok ? (r.note || "تم ✅") : "تعذّر التنفيذ"); loadOrders();
+}
+const b64uToBuf = s => Uint8Array.from(atob(s.replace(/-/g,"+").replace(/_/g,"/")), c => c.charCodeAt(0));
+const bufToB64u = b => btoa(String.fromCharCode(...new Uint8Array(b))).replace(/\+/g,"-").replace(/\//g,"_").replace(/=+$/,"");
+async function registerBiometric(){
+  if (!window.PublicKeyCredential) return toast("جهازك لا يدعم المقاييس الحيوية في المتصفح");
+  try {
+    const o = await api("/api/webauthn/register/options",{method:"POST"});
+    const cred = await navigator.credentials.create({ publicKey: { challenge: b64uToBuf(o.challenge), rp: o.rp, user: { id: b64uToBuf(o.user.id), name: o.user.name, displayName: o.user.displayName }, pubKeyCredParams: o.pubKeyCredParams, authenticatorSelection: o.authenticatorSelection, timeout: o.timeout, attestation: o.attestation } });
+    const r = await api("/api/webauthn/register/verify",{method:"POST",body:JSON.stringify({ id: bufToB64u(cred.rawId), response: { clientDataJSON: bufToB64u(cred.response.clientDataJSON), attestationObject: bufToB64u(cred.response.attestationObject) } })});
+    toast(r.ok ? "فُعّلت البصمة لحسابك 👆" : "تعذّر تفعيل البصمة");
+  } catch { toast("أُلغيت عملية البصمة أو لا يدعمها الجهاز"); }
+}
+async function biometricLogin(){
+  const username = document.getElementById("username").value.trim();
+  if (!username) return toast("اكتب اسم المستخدم أولًا");
+  if (!window.PublicKeyCredential) return toast("جهازك لا يدعم المقاييس الحيوية في المتصفح");
+  try {
+    const o = await api("/api/webauthn/login/options",{method:"POST",body:JSON.stringify({username})});
+    if (!o.challenge) return toast(o.note || "لا بصمة مسجلة");
+    const cred = await navigator.credentials.get({ publicKey: { challenge: b64uToBuf(o.challenge), allowCredentials: o.allowCredentials.map(c => ({ type: "public-key", id: b64uToBuf(c.id) })), userVerification: o.userVerification, timeout: o.timeout } });
+    const r = await api("/api/webauthn/login/verify",{method:"POST",body:JSON.stringify({ id: bufToB64u(cred.rawId), response: { clientDataJSON: bufToB64u(cred.response.clientDataJSON), authenticatorData: bufToB64u(cred.response.authenticatorData), signature: bufToB64u(cred.response.signature) } })});
+    if (r.token) { token = r.token; localStorage.setItem("oc_token", token); me = r.user; enterApp(); toast("مرحبًا بعودتك 👆"); }
+    else toast("تعذّر الدخول بالبصمة");
+  } catch { toast("أُلغيت عملية البصمة أو لا يدعمها الجهاز"); }
 }
 async function setupTotp(){
   const r = await api("/api/security/totp/setup",{method:"POST"});
