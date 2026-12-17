@@ -56,6 +56,7 @@ body.blurred main{filter:blur(18px)}
     <h3 id="authTitle">تسجيل الدخول</h3>
     <input id="username" placeholder="اسم المستخدم أو البريد الإلكتروني أو رقم الهاتف">
     <input id="name" placeholder="الاسم الظاهر (للتسجيل الجديد)" style="display:none">
+    <label id="dobRow" style="display:none;font-size:14px">تاريخ الميلاد (دون 18: حساب عادي فقط، بلا تجارة ولا شراء)<input id="dob" type="date" style="width:100%"></label>
     <input id="password" type="password" placeholder="كلمة المرور">
     <label id="termsRow" style="display:none;font-size:14px"><input type="checkbox" id="acceptTerms" style="width:auto;min-height:auto"> أوافق على <a href="/terms" target="_blank">شروط الاستخدام</a> الخاضعة للقانون الجزائري</label>
     <button id="authBtn" onclick="doAuth()">دخول</button>
@@ -140,6 +141,7 @@ body.blurred main{filter:blur(18px)}
     <div class="card"><h3>🛡️ توثيق الحساب</h3>
       <p class="muted" id="verifStatus"></p>
       <p id="myLevel"></p>
+      <div id="dobBox"></div>
       <input id="vEmail" placeholder="البريد الإلكتروني"><button onclick="vStart('email')">إرسال رمز البريد</button>
       <input id="vEmailCode" placeholder="رمز البريد"><button class="ghost" onclick="vConfirm('email')">تأكيد البريد</button>
       <input id="vPhone" placeholder="رقم الهاتف ‎+213...‎"><button onclick="vStart('phone')">إرسال رمز الهاتف</button>
@@ -349,7 +351,7 @@ let token = localStorage.getItem("oc_token") || "", me = null, socket = null, pe
 function toast(m){ const t=document.getElementById("toast"); t.textContent=m; t.style.display="block"; setTimeout(()=>t.style.display="none",2600); }
 function esc(s){ return String(s||"").replace(/[&<>"']/g, c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c])); }
 async function api(path, opts={}){ const r = await fetch(path, { ...opts, headers:{ "Content-Type":"application/json", ...(token?{Authorization:"Bearer "+token}:{}) } }); return r.json().catch(()=>({})); }
-function toggleAuth(e){ e.preventDefault(); registering=!registering; document.getElementById("authTitle").textContent = registering?"إنشاء حساب":"تسجيل الدخول"; document.getElementById("authBtn").textContent = registering?"إنشاء":"دخول"; document.getElementById("name").style.display = registering?"block":"none"; document.getElementById("termsRow").style.display = registering?"block":"none"; document.getElementById("toggleLink").textContent = registering?"لديك حساب؟ ادخل":"حساب جديد؟ سجّل"; }
+function toggleAuth(e){ e.preventDefault(); registering=!registering; document.getElementById("authTitle").textContent = registering?"إنشاء حساب":"تسجيل الدخول"; document.getElementById("authBtn").textContent = registering?"إنشاء":"دخول"; document.getElementById("name").style.display = registering?"block":"none"; document.getElementById("termsRow").style.display = registering?"block":"none"; document.getElementById("dobRow").style.display = registering?"block":"none"; document.getElementById("toggleLink").textContent = registering?"لديك حساب؟ ادخل":"حساب جديد؟ سجّل"; }
 let ACTIVITIES = {};
 async function loadActivities(){
   const r = await (await fetch("/api/activities")).json().catch(()=>({}));
@@ -379,7 +381,7 @@ async function codeLogin(){
 }
 async function doAuth(){
   if (registering && !document.getElementById("acceptTerms").checked) return toast("اقبل شروط الاستخدام الخاضعة للقانون الجزائري أولًا");
-  const body = { username: document.getElementById("username").value.trim(), password: document.getElementById("password").value, name: document.getElementById("name").value.trim(), deviceId: deviceId(), acceptTerms: document.getElementById("acceptTerms").checked };
+  const body = { username: document.getElementById("username").value.trim(), password: document.getElementById("password").value, name: document.getElementById("name").value.trim(), deviceId: deviceId(), acceptTerms: document.getElementById("acceptTerms").checked, dob: document.getElementById("dob").value || undefined };
   const refParam = new URLSearchParams(location.search).get("ref");
   if (registering && refParam) body.ref = refParam;
   let r = await api(registering?"/api/register":"/api/login", { method:"POST", body: JSON.stringify(body) });
@@ -433,6 +435,7 @@ async function enter(){
   document.getElementById("verifStatus").textContent = `التوثيق: ${me.verifLevel==="full"?"كامل ✅":me.verifLevel==="half"?"نصف موثق ◐":"غير موثق"} · البريد: ${v.email?"موثّق ✅":"غير موثّق"} · الهاتف: ${v.phone?"موثّق ✅":"غير موثّق"} · الهوية: ${v.id==="approved"?"موثّقة ✅":v.id==="pending"?"قيد المراجعة ⏳":v.id==="rejected"?"مرفوضة ❌":"غير موثّقة"}`;
   api("/api/ratings/"+me.username).then(r => { if (r.trust) document.getElementById("myLevel").innerHTML = `<span style="background:#e0f2fe;border-radius:10px;padding:6px 12px;display:inline-block">🏅 المستوى ${r.trust.level} — ${esc(r.trust.levelName)} · الثقة ${r.trust.percent}%${r.trust.nextLevelAt?` · التالي عند ${r.trust.nextLevelAt}%`:""}</span>`; });
   renderLinkStatus(); refreshWatermark(); renderBizStatus();
+  document.getElementById("dobBox").innerHTML = me.dob ? `<p class="muted">تاريخ الميلاد مسجّل 🎂</p>` : `<label class="muted">تاريخ ميلادك (لازم للتجارة والشراء — دون 18 حساب عادي فقط)</label><input id="dobMe" type="date" style="width:100%"><button class="ghost" onclick="saveDob()">حفظ تاريخ الميلاد</button>`;
   if (me.role === "moderator") { document.getElementById("modCard").style.display = "block"; loadPending(); }
   loadPrivacy(); loadInventory(); loadTransactions(); loadBannedWall(); loadMsgRequests();
   if ("Notification" in window && Notification.permission === "default" && !localStorage.getItem("oc_notif_asked")) {
@@ -1054,6 +1057,13 @@ async function loadPending(){
 async function modDecide(id, approve){
   const r = await api("/api/mod/decide",{method:"POST",body:JSON.stringify({id,approve})});
   toast(r.ok ? (approve?"اعتُمد الإعلان ✅":"رُفض الإعلان") : "تعذّر التنفيذ"); loadPending();
+}
+async function saveDob(){
+  const dob = document.getElementById("dobMe").value;
+  if (!dob) return toast("اختر تاريخ ميلادك");
+  const r = await api("/api/profile/dob",{method:"POST",body:JSON.stringify({dob})});
+  toast(r.ok ? (r.minor ? "سُجّل — حسابك عادي (دون 18): لا تجارة ولا شراء" : "سُجّل تاريخ الميلاد 🎂") : r.note || "تعذّر الحفظ");
+  if (r.ok) enter();
 }
 async function loadMsgRequests(){
   const r = await api("/api/msg-requests");
