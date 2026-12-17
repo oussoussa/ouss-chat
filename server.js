@@ -14,7 +14,7 @@ app.use((req, res, next) => {
   res.setHeader("X-Content-Type-Options", "nosniff");
   res.setHeader("X-Frame-Options", "DENY");
   res.setHeader("Referrer-Policy", "no-referrer");
-  res.setHeader("Content-Security-Policy", "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; connect-src 'self' ws: wss:; img-src 'self' data:");
+  res.setHeader("Content-Security-Policy", "default-src 'self'; script-src 'self' 'unsafe-inline' https://accounts.google.com https://connect.facebook.net; style-src 'self' 'unsafe-inline' https://accounts.google.com; connect-src 'self' ws: wss: https://accounts.google.com https://graph.facebook.com; frame-src https://accounts.google.com https://www.facebook.com; img-src 'self' data: https:");
   res.setHeader("Strict-Transport-Security", "max-age=31536000; includeSubDomains");
   next();
 });
@@ -245,6 +245,46 @@ function auth(req, res, next) {
 }
 
 app.get("/health", (req, res) => res.json({ ok: true }));
+app.get("/api/config-public", (req, res) => res.json({ googleClientId: process.env.GOOGLE_CLIENT_ID || "", fbAppId: process.env.FB_APP_ID || "" }));
+
+// Social sign-in: Google ID token + Facebook access token (verified server-side)
+function socialUser(provider, providerId, email, name) {
+  let u = Object.values(db.users).find(x => x.social?.[provider] === providerId) || (email && Object.values(db.users).find(x => x.email === email));
+  if (!u) {
+    let username = (email ? email.split("@")[0] : provider + providerId).replace(/[^a-zA-Z0-9_]/g, "").slice(0, 16) || (provider + providerId);
+    if (db.users[username]) username = username.slice(0, 12) + crypto.randomBytes(2).toString("hex");
+    const salt = crypto.randomBytes(16).toString("hex");
+    u = { id: username, username, name: (name || username).slice(0, 40), salt, pwHash: hash(crypto.randomBytes(24).toString("hex"), salt), contacts: [], groups: [], social: {}, createdAt: Date.now() };
+    db.users[username] = u;
+  }
+  u.social = u.social || {}; u.social[provider] = providerId;
+  if (email) { u.email = email; u.verif = u.verif || {}; u.verif.email = true; }
+  save();
+  return u;
+}
+app.post("/api/auth/google", rateLimit(60000, 20), algeriaOnly, async (req, res) => {
+  const idToken = String(req.body?.idToken || "");
+  if (!idToken) return res.status(400).json({ error: "missing_token" });
+  try {
+    const r = await fetch("https://oauth2.googleapis.com/tokeninfo?id_token=" + encodeURIComponent(idToken));
+    const j = await r.json();
+    if (!r.ok || !j.sub) return res.status(401).json({ error: "invalid_google_token" });
+    if (process.env.GOOGLE_CLIENT_ID && j.aud !== process.env.GOOGLE_CLIENT_ID) return res.status(401).json({ error: "invalid_google_token" });
+    const u = socialUser("google", j.sub, j.email, j.name);
+    res.json({ token: tokenFor(u), user: publicUser(u) });
+  } catch { res.status(502).json({ error: "google_unreachable" }); }
+});
+app.post("/api/auth/facebook", rateLimit(60000, 20), algeriaOnly, async (req, res) => {
+  const accessToken = String(req.body?.accessToken || "");
+  if (!accessToken) return res.status(400).json({ error: "missing_token" });
+  try {
+    const r = await fetch("https://graph.facebook.com/me?fields=id,name,email&access_token=" + encodeURIComponent(accessToken));
+    const j = await r.json();
+    if (!r.ok || !j.id) return res.status(401).json({ error: "invalid_facebook_token" });
+    const u = socialUser("facebook", j.id, j.email, j.name);
+    res.json({ token: tokenFor(u), user: publicUser(u) });
+  } catch { res.status(502).json({ error: "facebook_unreachable" }); }
+});
 
 // Algeria-only access: check country from proxy header or IP lookup
 const geoCache = {};
