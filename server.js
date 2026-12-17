@@ -66,6 +66,18 @@ function loginGuard(req, res, next) {
 
 const DATA_DIR = process.env.DATA_DIR || __dirname;
 const DB_FILE = path.join(DATA_DIR, "data.json");
+// Private encrypted backups of the user database: daily snapshot in DATA_DIR/backups (keeps 14),
+// ready to move to dedicated private storage (e.g. PostgreSQL/object storage) when the owner decides.
+function backupDb() {
+  try {
+    const dir = path.join(DATA_DIR, "backups"); fs.mkdirSync(dir, { recursive: true });
+    const stamp = new Date().toISOString().slice(0, 10);
+    const file = path.join(dir, "backup-" + stamp + ".json.enc");
+    if (!fs.existsSync(file) && fs.existsSync(DB_FILE)) fs.writeFileSync(file, encryptBuf(fs.readFileSync(DB_FILE)));
+    const files = fs.readdirSync(dir).filter(f => f.startsWith("backup-")).sort();
+    while (files.length > 14) fs.unlinkSync(path.join(dir, files.shift()));
+  } catch {}
+}
 let db = { users: {}, messages: [], moments: [] };
 try { db = JSON.parse(fs.readFileSync(DB_FILE, "utf8")); } catch {}
 function save() {
@@ -397,7 +409,9 @@ app.post("/api/orders", auth, rateLimit(60000, 10), (req, res) => {
   }
   if (!post) return res.status(404).json({ error: "post_not_found" });
   if (post.from === req.user.id) return res.status(400).json({ error: "own_post" });
-  // Buying is by code: a post order prices from the seller's inventory via the post's product code
+  // Buying is by code: a post order prices from the seller's inventory via the post's product code.
+  // Freelance service posts carry their declared price instead (no codes, no storekeeper).
+  if (!post.catalogPrice && post.service && post.price) post = { ...post, catalogPrice: post.price };
   if (!post.catalogPrice) {
     if (!post.productCode) return res.status(400).json({ error: "product_code_required", note: "هذا المنشور بلا رمز سلعة — الشراء يكون بالرمز" });
     const sellerUser = Object.values(db.users).find(u => u.id === post.from);
@@ -1060,13 +1074,13 @@ app.get("/api/moments", auth, (req, res) => {
   // Offers always start from the viewer's own area, then gradually farther away.
   const ranked = db.moments.filter(m => visible.has(m.from) && (m.status !== "pending" || m.from === req.user.id) && (!cat || (m.category || "entertainment") === cat)).map(m => {
     const author = db.users[m.from];
-    const trustStars = author ? trustView(author).stars : 1;
+    const trustPercent = author ? trustView(author).percent : 5;
     const ageHours = Math.max(0, (Date.now() - m.at) / 3600000);
     const freshness = Math.max(0, 20 - ageHours);
-    let rank = trustStars * 20 + (m.likes?.length || 0) * 3 - (m.dislikes?.length || 0) * 4 + freshness;
+    let rank = trustPercent + (m.likes?.length || 0) * 3 - (m.dislikes?.length || 0) * 4 + freshness;
     if (author?.business?.status === "approved") rank += 15;
     const distanceKm = viewerLoc && m.location ? haversineKm(viewerLoc, m.location) : null;
-    return { m, rank, trustStars, distanceKm };
+    return { m, rank, trustPercent, distanceKm };
   });
   if (cat === "commercial" && viewerLoc) {
     // Nearest offers first; rating breaks ties within the same area band
@@ -1074,9 +1088,9 @@ app.get("/api/moments", auth, (req, res) => {
   } else {
     ranked.sort((a, b) => b.rank - a.rank);
   }
-  res.json({ moments: ranked.slice(0, 50).map(({ m, trustStars, distanceKm }, i) => {
+  res.json({ moments: ranked.slice(0, 50).map(({ m, trustPercent, distanceKm }, i) => {
     const sellerInv = m.productCode ? (db.inventory?.[m.from]?.[m.productCode]) : null;
-    return { ...m, distanceKm, featured: i < 3 && trustStars >= 3.5, authorStars: trustStars, currentPrice: sellerInv ? sellerInv.price : null, stock: sellerInv ? sellerInv.stock : null, user: db.users[m.from] ? publicUser(db.users[m.from]) : { name: m.from } };
+    return { ...m, distanceKm, featured: i < 3 && trustPercent >= 70, authorPercent: trustPercent, currentPrice: sellerInv ? sellerInv.price : null, stock: sellerInv ? sellerInv.stock : null, user: db.users[m.from] ? publicUser(db.users[m.from]) : { name: m.from } };
   }) });
 });
 app.post("/api/moments", express.json({ limit: "3mb" }), auth, (req, res) => {
@@ -1095,9 +1109,16 @@ app.post("/api/moments", express.json({ limit: "3mb" }), auth, (req, res) => {
   if (category === "commercial") {
     // Strict commercial rules: verified seller identity + product photo + clear map point in Algeria
     if (req.user.verif?.id !== "approved") return res.status(403).json({ error: "seller_id_required", note: "النشر التجاري يتطلب توثيق الهوية" });
-    // Buying and selling are by product code: every commercial post must carry a code from the seller's inventory
-    if (!m.productCode) return res.status(400).json({ error: "product_code_required", note: "الشراء والبيع يكونان بالرمز — أضف رمز السلعة من مخزونك" });
-    if (!db.inventory?.[req.user.username]?.[m.productCode]) return res.status(400).json({ error: "code_not_in_inventory", note: "الرمز غير موجود في مخزونك — أدخل السلعة أولًا عند أمين المخزن" });
+    // Shops sell by product code from the storekeeper inventory; freelance accounts are free of categories and codes — they offer services at a declared price
+    const isFreelance = req.user.business?.type === "freelance";
+    if (isFreelance) {
+      const price = Math.round(Number(req.body?.price) || 0);
+      if (!price || price < 100) return res.status(400).json({ error: "price_required", note: "حدّد سعر خدمتك (100 دج على الأقل)" });
+      m.price = price; m.service = true;
+    } else {
+      if (!m.productCode) return res.status(400).json({ error: "product_code_required", note: "الشراء والبيع يكونان بالرمز — أضف رمز السلعة من مخزونك" });
+      if (!db.inventory?.[req.user.username]?.[m.productCode]) return res.status(400).json({ error: "code_not_in_inventory", note: "الرمز غير موجود في مخزونك — أدخل السلعة أولًا عند أمين المخزن" });
+    }
     const img = String(req.body?.image || "").match(/^data:image\/(jpeg|png|webp);base64,([A-Za-z0-9+/=]+)$/);
     if (!img) return res.status(400).json({ error: "product_photo_required", note: "أرفق صورة السلعة" });
     const buf = Buffer.from(img[2], "base64");
@@ -1152,8 +1173,13 @@ function invOf(u) { db.inventory[u.username] = db.inventory[u.username] || {}; r
 function recordMove(u, code, type, qty, note) {
   db.movements.push({ id: crypto.randomBytes(6).toString("hex"), user: u.username, code, type, qty, note: String(note || "").slice(0, 80), at: Date.now() });
 }
+function shopOnly(req, res) {
+  if (!req.user.business || req.user.business.status !== "approved") { res.status(403).json({ error: "business_required", note: "أمين المخزن لحسابات التجار الموثقة فقط" }); return false; }
+  if (req.user.business.type === "freelance") { res.status(403).json({ error: "storekeeper_shops_only", note: "نظام أمين المخزن خاص بحسابات المحلات الموثقة — الأعمال الحرة بلا مخزن ولا فئات" }); return false; }
+  return true;
+}
 app.post("/api/inventory/add", auth, (req, res) => {
-  if (!req.user.business || req.user.business.status !== "approved") return res.status(403).json({ error: "business_required", note: "المخزن للحسابات التجارية فقط" });
+  if (!shopOnly(req, res)) return;
   const code = String(req.body?.code || "").trim().slice(0, 40);
   const name = String(req.body?.name || "").trim().slice(0, 80);
   const price = Math.round(Number(req.body?.price) || 0);
@@ -1189,6 +1215,7 @@ app.post("/api/inventory/add", auth, (req, res) => {
   save(); res.json({ ok: true, product: p });
 });
 app.post("/api/inventory/sell", auth, (req, res) => {
+  if (!shopOnly(req, res)) return;
   const code = String(req.body?.code || "").trim();
   const qty = Math.floor(Number(req.body?.qty) || 0);
   const inv = invOf(req.user); const p = inv[code];
@@ -1201,6 +1228,7 @@ app.post("/api/inventory/sell", auth, (req, res) => {
   save(); res.json({ ok: true, product: p, revenue: qty * p.price, transaction: tx });
 });
 app.post("/api/inventory/out", auth, (req, res) => {
+  if (!shopOnly(req, res)) return;
   const code = String(req.body?.code || "").trim();
   const qty = Math.floor(Number(req.body?.qty) || 0);
   const inv = invOf(req.user); const p = inv[code];
@@ -1211,6 +1239,7 @@ app.post("/api/inventory/out", auth, (req, res) => {
   save(); res.json({ ok: true, product: p });
 });
 app.post("/api/inventory/price", auth, (req, res) => {
+  if (!shopOnly(req, res)) return;
   const code = String(req.body?.code || "").trim();
   const price = Math.round(Number(req.body?.price) || 0);
   const inv = invOf(req.user); const p = inv[code];
@@ -1242,7 +1271,7 @@ app.get("/api/shop/:username", auth, (req, res) => {
   if (!seller?.business || seller.business.status !== "approved") return res.status(404).json({ error: "no_shop" });
   const delivered = db.orders.filter(o => o.seller === seller.id && o.status === "delivered").length;
   const trust = computeTrust(seller);
-  const trustedShop = seller.business.type === "shop" && trust.stars >= 4 && delivered >= 3;
+  const trustedShop = seller.business.type === "shop" && trust.percent >= 80 && delivered >= 3;
   const items = Object.values(db.inventory?.[seller.username] || {}).filter(p => p.stock > 0)
     .map(p => ({ code: p.code, name: p.name, price: p.price, stock: p.stock, image: p.image || null, sold: p.sold, category: p.category || "عام" }))
     .sort((a, b) => b.sold - a.sold);
@@ -1252,10 +1281,11 @@ app.get("/api/shop/:username", auth, (req, res) => {
     .map(r => ({ from: r.from, stars: r.stars, at: r.at }));
   res.json({ seller: publicUser(seller, req.user), trustedShop,
     business: { name: seller.business.name, type: seller.business.type || "shop", activity: seller.business.activity, wilaya: seller.business.wilaya, bio: seller.business.bio || "", skills: seller.business.skills || [], rate: seller.business.rate || "", location: seller.business.location || null, since: seller.business.since || null },
-    stats: { delivered, products: items.length, trustStars: trust.stars, tier: trust.tier, rating: ratingSummary(seller.id) },
+    stats: { delivered, products: items.length, trustPercent: trust.percent, tier: trust.tier, rating: ratingSummary(seller.id) },
     items, posts, reviews });
 });
 app.get("/api/inventory/report", auth, (req, res) => {
+  if (!shopOnly(req, res)) return;
   // Storekeeper accounting: sales + profit per period, top products, low-stock alerts
   const inv = invOf(req.user);
   const moves = db.movements.filter(m => m.user === req.user.username && m.type === "sold");
@@ -1276,6 +1306,7 @@ app.get("/api/inventory/report", auth, (req, res) => {
   res.json({ report, top, lowStock });
 });
 app.get("/api/inventory", auth, (req, res) => {
+  if (!shopOnly(req, res)) return;
   const inv = invOf(req.user);
   const items = Object.values(inv);
   const totals = items.reduce((t, p) => ({ in: t.in + p.in, out: t.out + p.out, sold: t.sold + p.sold, stock: t.stock + p.stock, stockValue: t.stockValue + p.stock * p.price, soldValue: t.soldValue + p.sold * p.price }), { in: 0, out: 0, sold: 0, stock: 0, stockValue: 0, soldValue: 0 });
@@ -1406,6 +1437,21 @@ app.post("/api/messages/:id/view-once", auth, (req, res) => {
 
 // --- Commercial (business) accounts ---
 app.get("/api/activities", (req, res) => res.json({ activities: ACTIVITIES }));
+// Admin: list + download encrypted database backups (for migration to private storage later)
+app.get("/api/admin/backups", adminOnly, (req, res) => {
+  const dir = path.join(DATA_DIR, "backups");
+  const files = fs.existsSync(dir) ? fs.readdirSync(dir).filter(f => f.startsWith("backup-")).sort().reverse() : [];
+  res.json({ backups: files.map(f => ({ file: f, size: fs.statSync(path.join(dir, f)).size })) });
+});
+app.get("/api/admin/backups/:file", adminOnly, (req, res) => {
+  const name = path.basename(String(req.params.file || ""));
+  if (!/^backup-\d{4}-\d{2}-\d{2}\.json\.enc$/.test(name)) return res.status(400).json({ error: "invalid_file" });
+  const p = path.join(DATA_DIR, "backups", name);
+  if (!fs.existsSync(p)) return res.status(404).json({ error: "not_found" });
+  audit("backup_download", name);
+  res.setHeader("Cache-Control", "private, no-store");
+  res.download(p, name);
+});
 app.get("/privacy", (req, res) => {
   res.type("html").send(`<!DOCTYPE html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>سياسة الخصوصية — OussChat</title><style>body{font-family:system-ui;background:#e0f2fe;color:#0c4a6e;padding:20px;line-height:1.9}h1{color:#0284c7}.card{background:#f0f9ff;border-radius:14px;padding:16px;margin:12px 0}</style></head><body>
 <h1>سياسة خصوصية OussChat</h1>
@@ -1454,7 +1500,7 @@ app.post("/api/business/upgrade", auth, rateLimit(60000, 3), (req, res) => {
   const wilaya = String(req.body?.wilaya || "").trim().slice(0, 30);
   const lat = Number(req.body?.lat), lng = Number(req.body?.lng);
   if (!name || !activity || !wilaya) return res.status(400).json({ error: "missing_fields", note: "الاسم والنشاط والولاية إلزامية" });
-  if (!ACTIVITIES[activity]) return res.status(400).json({ error: "invalid_activity", note: "اختر نشاطًا من القائمة المعتمدة", activities: Object.keys(ACTIVITIES) });
+  if (type === "shop" && !ACTIVITIES[activity]) return res.status(400).json({ error: "invalid_activity", note: "اختر نشاطًا من القائمة المعتمدة", activities: Object.keys(ACTIVITIES) }); // freelance activity is free-form
   if (type === "shop" && (!Number.isFinite(lat) || !Number.isFinite(lng) || lat < 18 || lat > 37.5 || lng < -9 || lng > 12)) return res.status(400).json({ error: "location_required", note: "المتجر يتطلب موقعًا على الخريطة" });
   const skills = (Array.isArray(req.body?.skills) ? req.body.skills : String(req.body?.skills || "").split(",")).map(s => String(s).trim().slice(0, 30)).filter(Boolean).slice(0, 10);
   if (type === "freelance" && !skills.length) return res.status(400).json({ error: "skills_required", note: "الأعمال الحرة تتطلب مهارات معلنة" });
@@ -1484,7 +1530,7 @@ app.get("/api/business/directory", auth, (req, res) => {
   const type = ["freelance", "shop"].includes(req.query.type) ? req.query.type : null;
   const list = Object.values(db.users).filter(u => u.business && u.business.status === "approved" && (!type || (u.business.type || "shop") === type) && (!q || u.business.name.toLowerCase().includes(q) || u.business.activity.toLowerCase().includes(q) || u.business.wilaya.toLowerCase().includes(q) || (u.business.skills || []).some(s => s.toLowerCase().includes(q))))
     .map(u => { const t = trustView(u); const delivered = (db.orders || []).filter(o => o.seller === u.id && o.status === "delivered").length;
-      return { user: publicUser(u), business: u.business, trust: t, deliveredOrders: delivered, trustedShop: (u.business.type || "shop") === "shop" && t.stars >= 4 && delivered >= 3, posts: db.moments.filter(m => m.from === u.id && m.category === "commercial").length }; });
+      return { user: publicUser(u), business: u.business, trust: t, deliveredOrders: delivered, trustedShop: (u.business.type || "shop") === "shop" && t.percent >= 80 && delivered >= 3, posts: db.moments.filter(m => m.from === u.id && m.category === "commercial").length }; });
   list.sort((a, b) => b.trust.stars - a.trust.stars);
   res.json({ businesses: list.slice(0, 50) });
 });
@@ -1894,28 +1940,29 @@ function computeTrust(u) {
   const ageDays = (Date.now() - (u.createdAt || Date.now())) / 86400000;
   score += Math.min(ageDays * 2, 50);
   // RC-verified commercial accounts earn a trust bonus: better rating, better visibility
-  if (u.business?.status === "approved") score += u.business.type === "shop" ? 100 : 60;
+  // RC-verified shops carry more trust weight than freelance accounts
+  if (u.business?.status === "approved") score += u.business.type === "shop" ? 120 : 40;
   // The rating depends on ALL services and interactions:
   const deliveredAsSeller = (db.orders || []).filter(o => o.seller === u.id && o.status === "delivered").length;
-  score += Math.min(deliveredAsSeller * 15, 150); // commercial sales completed
+  score += Math.min(deliveredAsSeller * 8, 100); // commercial sales completed
   const boughtOk = (db.orders || []).filter(o => o.buyer === u.id && o.status === "delivered").length;
-  score += Math.min(boughtOk * 5, 50); // reliable buyer
+  score += Math.min(boughtOk * 3, 30); // reliable buyer
   const myPosts = db.moments.filter(m => m.from === u.id);
   const commercialLikes = myPosts.filter(m => m.category === "commercial").reduce((n, m) => n + (m.likes?.length || 0) - (m.dislikes?.length || 0), 0);
-  score += Math.max(-30, Math.min(commercialLikes, 50)); // net commercial engagement
+  score += Math.max(-30, Math.min(commercialLikes, 30)); // net commercial engagement
   const funLikes = myPosts.filter(m => m.category !== "commercial").reduce((n, m) => n + (m.likes?.length || 0) - (m.dislikes?.length || 0), 0);
-  score += Math.max(-30, Math.min(funLikes, 50)); // net entertainment/news engagement
+  score += Math.max(-30, Math.min(funLikes, 30)); // net entertainment/news engagement
   // Referral popularity: verified invitees raise your rating (signup alone earns nothing)
   score += popularityOf(u);
-  score += Math.min(myPosts.length * 2, 40); // publishing activity
+  score += Math.min(myPosts.length, 20); // publishing activity
   const adViewers = new Set(myPosts.flatMap(m => m.adViewers || [])).size;
-  score += Math.min(adViewers, 50); // unique ad viewers reached
+  score += Math.min(adViewers, 25); // unique ad viewers reached
   const adClicks = myPosts.reduce((n, m) => n + (m.adClicks || 0), 0);
-  score += Math.min(adClicks * 2, 50); // ad interest (order clicks)
+  score += Math.min(adClicks, 25); // ad interest (order clicks)
   const groupMsgs = (db.groupMessages || []).filter(m => m.from === u.id).length;
-  score += Math.min(groupMsgs, 30); // group participation
+  score += Math.min(groupMsgs, 15); // group participation
   if ((db.groups || []).some(g => g.members.includes(u.id))) score += 10;
-  score += Math.min((u.contacts?.length || 0), 20); // network breadth
+  score += Math.min((u.contacts?.length || 0), 10); // network breadth
   // Confirmed reports hurt; accurate reporting helps a little; false reporting hurts
   const strikes = (db.reports || []).filter(r => r.status === "confirmed" && r.reportedUser === u.id).length;
   score -= Math.min(strikes * 80, 320);
@@ -1926,17 +1973,42 @@ function computeTrust(u) {
   score -= Math.min((u.offenses || 0) * 20, 100); // offensive language offenses
   return Math.max(0, Math.min(1000, Math.round(score)));
 }
-function trustView(u) {
-  const score = computeTrust(u);
-  // Deliberately strict and deterministic — never random: passing 3 stars requires sustained verified behaviour
-  let stars = score >= 900 ? 5 : score >= 800 ? 4.5 : score >= 700 ? 4 : score >= 600 ? 3.5 : score >= 450 ? 3 : score >= 300 ? 2.5 : score >= 150 ? 2 : 1;
-  // Hard gates on top of the score: high stars need broad, real evidence
-  const raters = new Set(db.ratings.filter(r => r.to === u.id).map(r => r.from)).size;
-  const delivered = (db.orders || []).filter(o => (o.seller === u.id || o.buyer === u.id) && o.status === "delivered").length;
-  if (stars >= 4 && raters < 5) stars = 3.5;
-  if (stars >= 5 && !(raters >= 10 && u.verif?.id === "approved" && delivered >= 5)) stars = 4.5;
-  const tier = stars >= 5 ? "ممتاز" : stars >= 4 ? "موثوق جدًا" : stars >= 3.5 ? "موثوق" : stars >= 3 ? "جيد" : stars >= 2 ? "قيد البناء" : "جديد";
-  return { stars, tier };
+// Account levels: every account carries a level earned slowly with its trust percentage
+const LEVELS = [
+  { n: 1, name: "جديد", min: 0 }, { n: 2, name: "صاعد", min: 20 }, { n: 3, name: "نشط", min: 40 },
+  { n: 4, name: "موثوق", min: 55 }, { n: 5, name: "متمكن", min: 70 }, { n: 6, name: "خبير", min: 80 },
+  { n: 7, name: "محترف", min: 90 }, { n: 8, name: "نخبة", min: 95 }, { n: 9, name: "أسطورة", min: 98 },
+  { n: 10, name: "ملك الثقة", min: 100 }
+];
+function levelOf(percent) {
+  let cur = LEVELS[0];
+  for (const L of LEVELS) if (percent >= L.min) cur = L;
+  const next = LEVELS.find(L => L.min > percent) || null;
+  return { level: cur.n, levelName: cur.name, nextLevelAt: next ? next.min : null, nextLevelName: next ? next.name : null };
 }
 
+function trustView(u) {
+  const score = computeTrust(u);
+  // Rating is a percentage (0–100%), deliberately strict and deterministic — never random.
+  // It rises VERY slowly: at most +2 points per day toward the earned target; drops apply faster.
+  let target = Math.max(5, Math.min(100, Math.round(score / 10)));
+  const raters = new Set(db.ratings.filter(r => r.to === u.id).map(r => r.from)).size;
+  const delivered = (db.orders || []).filter(o => (o.seller === u.id || o.buyer === u.id) && o.status === "delivered").length;
+  if (target >= 80 && raters < 5) target = 70;
+  if (target >= 95 && !(raters >= 10 && u.verif?.id === "approved" && delivered >= 5)) target = 90;
+  // Freelance ratings never rise to the level of commercial-register-verified shops: capped at 80%
+  if (u.business?.type === "freelance" && target > 80) target = 80;
+  const now = Date.now();
+  if (u.trustPercent == null) { u.trustPercent = Math.min(target, 5); u.trustUpdatedAt = now; }
+  const days = Math.max(0, (now - (u.trustUpdatedAt || now)) / 86400000);
+  let percent = u.trustPercent;
+  if (target > percent) percent = Math.min(target, percent + Math.floor(days * 2) + (days >= 0.5 ? 1 : 0));
+  else if (target < percent) percent = Math.max(target, percent - Math.max(1, Math.floor(days * 5)));
+  if (percent !== u.trustPercent) { u.trustPercent = percent; u.trustUpdatedAt = now; save(); }
+  const tier = percent >= 95 ? "ممتاز" : percent >= 80 ? "موثوق جدًا" : percent >= 70 ? "موثوق" : percent >= 60 ? "جيد" : percent >= 40 ? "قيد البناء" : "جديد";
+  return { percent, stars: Math.round(percent / 20 * 2) / 2, tier, ...levelOf(percent) };
+}
+
+backupDb();
+setInterval(backupDb, 6 * 60 * 60 * 1000);
 server.listen(process.env.PORT || 3000, () => console.log("OussChat listening"));
