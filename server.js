@@ -392,6 +392,9 @@ app.post("/api/orders/:id/confirm-buyer", auth, (req, res) => {
     const inv = invOf(seller); const p = inv[code];
     if (p && p.stock > 0) { p.stock -= 1; p.sold += 1; recordMove(seller, code, "sold", 1, "طلب " + o.id); }
   }
+  // Document the completed transaction permanently
+  const prodInfo = code && seller ? invOf(seller)[code] : null;
+  recordTransaction("order_sale", o.buyer, o.seller, { orderId: o.id, productCode: code || null, productName: prodInfo?.name || post?.text?.slice(0, 60) || "منتج", qty: 1, amount: o.amount, currency: "DZD", deliveryLocation: o.deliveryLocation });
   save(); res.json({ ok: true, order: o });
 });
 app.post("/api/orders/:id/cancel", auth, (req, res) => {
@@ -647,6 +650,8 @@ app.post("/api/moments", express.json({ limit: "3mb" }), auth, (req, res) => {
   if (req.user.mutedUntil && req.user.mutedUntil > Date.now()) return res.status(403).json({ error: "muted", note: "أنت مقيّد مؤقتًا بسبب ألفاظ مسيئة" });
   if (offenseCheck(req.user, text)) return res.status(400).json({ error: "offensive_language", note: "الألفاظ المسيئة محظورة في OussChat" });
   const category = MOMENT_CATEGORIES.includes(req.body?.category) ? req.body.category : "entertainment";
+  // Pop-up ads are strictly banned: commercial posts may not carry external links or popup/redirect bait
+  if (category === "commercial" && /(https?:\/\/|www\.|bit\.ly|t\.me\/|wa\.me)/i.test(text)) return res.status(400).json({ error: "popup_ads_banned", note: "الإعلانات المنبثقة والروابط الخارجية ممنوعة منعًا باتًا في OussChat" });
   // Advertising pages/posts are forbidden without approval of the app admin or a moderator
   const m = { id: crypto.randomBytes(6).toString("hex"), from: req.user.id, text, category, likes: [], at: Date.now(), status: category === "commercial" ? "pending" : "approved", productCode: String(req.body?.productCode || "").trim().slice(0, 40) || null };
   if (category === "commercial") {
@@ -681,6 +686,22 @@ app.post("/api/moments/:id/like", auth, (req, res) => {
   if (m.likes.includes(req.user.id)) m.likes = m.likes.filter(id => id !== req.user.id);
   else { m.likes.push(req.user.id); m.dislikes = (m.dislikes || []).filter(id => id !== req.user.id); }
   save(); res.json({ ok: true, likes: m.likes.length, dislikes: (m.dislikes || []).length });
+});
+
+// --- Transaction records: every completed buy/sell is documented and saved ---
+db.transactions = db.transactions || [];
+function recordTransaction(type, buyer, seller, details) {
+  const tx = { id: "TX-" + Date.now().toString(36).toUpperCase() + "-" + crypto.randomBytes(3).toString("hex").toUpperCase(),
+    type, buyer, seller, ...details, at: Date.now(), documented: true };
+  db.transactions.push(tx); audit("transaction", tx.id); return tx;
+}
+app.get("/api/transactions", auth, (req, res) => {
+  res.json({ transactions: db.transactions.filter(t => t.buyer === req.user.id || t.seller === req.user.id).slice(-50).reverse() });
+});
+app.get("/api/transactions/:id", auth, (req, res) => {
+  const t = db.transactions.find(x => x.id === req.params.id && (x.buyer === req.user.id || x.seller === req.user.id));
+  if (!t) return res.status(404).json({ error: "not_found" });
+  res.json({ transaction: t });
 });
 
 // --- Inventory (أمين المخزن): per commercial account — incoming / outgoing / sold by product code ---
@@ -726,7 +747,8 @@ app.post("/api/inventory/sell", auth, (req, res) => {
   if (qty > p.stock) return res.status(400).json({ error: "insufficient_stock", stock: p.stock });
   p.stock -= qty; p.sold += qty;
   recordMove(req.user, code, "sold", qty, String(req.body?.note || "بيع"));
-  save(); res.json({ ok: true, product: p, revenue: qty * p.price });
+  const tx = recordTransaction("direct_sale", String(req.body?.buyer || "زبون مباشر").slice(0, 40), req.user.id, { productCode: code, productName: p.name, qty, amount: qty * p.price, currency: "DZD" });
+  save(); res.json({ ok: true, product: p, revenue: qty * p.price, transaction: tx });
 });
 app.post("/api/inventory/out", auth, (req, res) => {
   const code = String(req.body?.code || "").trim();
