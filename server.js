@@ -141,7 +141,7 @@ function publicUser(u, viewer) {
   const isContact = viewer && (viewer.contacts?.includes(u.id) || u.contacts?.includes(viewer.id));
   const canSeeAvatar = isSelf || p.avatar === "public" || (p.avatar === "contacts" && isContact);
   return { id: u.id, username: u.username, name: u.name, avatar: canSeeAvatar ? (u.avatar || "🙂") : "🙂", avatarPhoto: canSeeAvatar ? (u.avatarPhoto || null) : null, bio: u.bio || "",
-    verified: v.id === "approved", verif: { email: !!v.email, phone: !!v.phone, id: v.id || "none" },
+    verified: v.id === "approved", verifLevel: v.id === "approved" ? "full" : (v.email && v.phone ? "half" : "none"), verif: { email: !!v.email, phone: !!v.phone, id: v.id || "none" },
     business: u.business ? { type: u.business.type || "shop", name: u.business.name, activity: u.business.activity, wilaya: u.business.wilaya, status: u.business.status || "approved" } : null,
     role: u.role || null, official: !!u.official,
     linked: { google: !!u.social?.google, facebook: !!u.social?.facebook } };
@@ -273,21 +273,34 @@ app.post("/api/verify/phone/confirm", auth, (req, res) => {
   res.json({ ok: true, user: publicUser(req.user) });
 });
 
-app.post("/api/verify/id/upload", express.json({ limit: "3mb" }), auth, rateLimit(60000, 3), (req, res) => {
-  const img = String(req.body?.image || "");
-  const m = img.match(/^data:image\/(jpeg|png|webp);base64,([A-Za-z0-9+/=]+)$/);
-  if (!m) return res.status(400).json({ error: "invalid_image" });
-  const buf = Buffer.from(m[2], "base64");
-  if (buf.length > 2 * 1024 * 1024) return res.status(400).json({ error: "image_too_large" });
+// Verification levels: half = email AND phone both confirmed; full = ID card photo + owner photo approved by admins
+function verifLevel(u) {
+  if (u?.verif?.id === "approved") return "full";
+  if (u?.verif?.email && u?.verif?.phone) return "half";
+  return "none";
+}
+function halfVerified(u) { return verifLevel(u) !== "none"; }
+
+app.post("/api/verify/id/upload", express.json({ limit: "6mb" }), auth, rateLimit(60000, 3), (req, res) => {
+  if (!halfVerified(req.user)) return res.status(403).json({ error: "half_verification_first", note: "أكمل النصف الموثق أولًا: أكّد بريدك ورقم هاتفك معًا" });
+  const parse = (v) => { const m = String(v || "").match(/^data:image\/(jpeg|png|webp);base64,([A-Za-z0-9+/=]+)$/); return m ? { ext: m[1] === "jpeg" ? "jpg" : m[1], buf: Buffer.from(m[2], "base64") } : null; };
+  const idImg = parse(req.body?.image);
+  const selfie = parse(req.body?.selfie);
+  if (!idImg) return res.status(400).json({ error: "invalid_image", note: "صوّر بطاقة الهوية" });
+  if (!selfie) return res.status(400).json({ error: "selfie_required", note: "التوثيق الكامل يتطلب صورة صاحب البطاقة ممسكًا بها" });
+  if (idImg.buf.length > 2 * 1024 * 1024 || selfie.buf.length > 2 * 1024 * 1024) return res.status(400).json({ error: "image_too_large" });
   const dir = path.join(DATA_DIR, "ids");
   fs.mkdirSync(dir, { recursive: true });
-  const file = req.user.id + "-" + Date.now() + "." + (m[1] === "jpeg" ? "jpg" : m[1]) + ".enc";
-  fs.writeFileSync(path.join(dir, file), encryptBuf(buf)); // encrypted at rest
+  const stamp = Date.now();
+  const file = req.user.id + "-" + stamp + "." + idImg.ext + ".enc";
+  const selfieFile = req.user.id + "-selfie-" + stamp + "." + selfie.ext + ".enc";
+  fs.writeFileSync(path.join(dir, file), encryptBuf(idImg.buf)); // encrypted at rest
+  fs.writeFileSync(path.join(dir, selfieFile), encryptBuf(selfie.buf));
   req.user.verif = req.user.verif || {};
-  req.user.verif.id = "pending"; req.user.idFile = file;
+  req.user.verif.id = "pending"; req.user.idFile = file; req.user.selfieFile = selfieFile;
   audit("id_upload", req.user.id);
   save();
-  res.json({ ok: true, status: "pending" });
+  res.json({ ok: true, status: "pending", note: "بانتظار مراجعة المسؤولين للبطاقة وصورة صاحبها" });
 });
 
 // --- Cash wallet (DZD) with BaridiMob manual settlement ---
@@ -678,14 +691,15 @@ app.post("/api/admin/id/decide", adminOnly, (req, res) => {
 // Admin views the encrypted ID image for review (decrypted in memory only, never written plain)
 app.get("/api/admin/id/image/:username", adminOnly, (req, res) => {
   const u = db.users[String(req.params.username || "")];
-  if (!u?.idFile) return res.status(404).json({ error: "not_found" });
-  const p = path.join(DATA_DIR, "ids", path.basename(u.idFile));
+  const file = req.query.kind === "selfie" ? u?.selfieFile : u?.idFile;
+  if (!file) return res.status(404).json({ error: "not_found" });
+  const p = path.join(DATA_DIR, "ids", path.basename(file));
   if (!fs.existsSync(p)) return res.status(404).json({ error: "not_found" });
   try {
     const plain = decryptBuf(fs.readFileSync(p));
     audit("id_viewed", u.id);
     res.setHeader("Cache-Control", "private, no-store");
-    res.type(u.idFile.includes(".png") ? "png" : "jpeg").send(plain);
+    res.type(file.includes(".png") ? "png" : "jpeg").send(plain);
   } catch { res.status(500).json({ error: "decrypt_failed" }); }
 });
 // One account per device at a time: a device stays bound to its account until logout
@@ -1006,7 +1020,7 @@ function offenseCheck(user, text) {
 }
 app.post("/api/contacts/add", auth, (req, res) => {
   // Unverified accounts may not send invitations (contact adds / QR invites)
-  if (req.user.verif?.id !== "approved") return res.status(403).json({ error: "verification_required", note: "إرسال الدعوات متاح للحسابات الموثقة فقط — وثّق هويتك أولًا" });
+  if (!halfVerified(req.user)) return res.status(403).json({ error: "verification_required", note: "إرسال الدعوات للنصف الموثق فأعلى — أكّد بريدك ورقم هاتفك معًا" });
   const target = db.users[String(req.body?.username || "")];
   if (!target) return res.status(404).json({ error: "not_found" });
   if (!req.user.contacts.includes(target.id)) req.user.contacts.push(target.id);
@@ -1070,7 +1084,7 @@ app.post("/api/moments", express.json({ limit: "3mb" }), auth, (req, res) => {
   if (req.user.mutedUntil && req.user.mutedUntil > Date.now()) return res.status(403).json({ error: "muted", note: "أنت مقيّد مؤقتًا بسبب ألفاظ مسيئة" });
   if (offenseCheck(req.user, text)) return res.status(400).json({ error: "offensive_language", note: "الألفاظ المسيئة محظورة في OussChat" });
   // Unverified accounts may not post at all
-  if (req.user.verif?.id !== "approved") return res.status(403).json({ error: "verification_required", note: "النشر متاح للحسابات الموثقة فقط — وثّق هويتك أولًا" });
+  if (!halfVerified(req.user)) return res.status(403).json({ error: "verification_required", note: "النشر للنصف الموثق فأعلى — أكّد بريدك ورقم هاتفك معًا" });
   const category = MOMENT_CATEGORIES.includes(req.body?.category) ? req.body.category : "entertainment";
   // Pop-up ads are strictly banned: commercial posts may not carry external links or popup/redirect bait
   if (category === "commercial" && /(https?:\/\/|www\.|bit\.ly|t\.me\/|wa\.me)/i.test(text)) return res.status(400).json({ error: "popup_ads_banned", note: "الإعلانات المنبثقة والروابط الخارجية ممنوعة منعًا باتًا في OussChat" });
@@ -1436,7 +1450,7 @@ app.get("/api/business/:username", auth, (req, res) => {
 db.groups = db.groups || [];
 db.groupMessages = db.groupMessages || [];
 app.post("/api/groups", auth, rateLimit(60000, 5), (req, res) => {
-  if (req.user.verif?.id !== "approved") return res.status(403).json({ error: "verification_required", note: "إنشاء المجموعات والدعوات متاح للحسابات الموثقة فقط" });
+  if (!halfVerified(req.user)) return res.status(403).json({ error: "verification_required", note: "إنشاء المجموعات للنصف الموثق فأعلى — أكّد بريدك ورقم هاتفك معًا" });
   if (db.groups.some(g => g.owner === req.user.id)) return res.status(409).json({ error: "one_group_only", note: "لا يُسمح بأكثر من مجموعة واحدة لكل حساب" });
   const name = String(req.body?.name || "").trim().slice(0, 40);
   if (!name) return res.status(400).json({ error: "name_required" });
@@ -1449,7 +1463,7 @@ app.get("/api/groups", auth, (req, res) => {
   res.json({ groups: db.groups.filter(g => g.members.includes(req.user.id)).map(g => ({ ...g, memberUsers: g.members.map(id => db.users[id] && publicUser(db.users[id])).filter(Boolean) })) });
 });
 app.post("/api/groups/:id/members", auth, (req, res) => {
-  if (req.user.verif?.id !== "approved") return res.status(403).json({ error: "verification_required", note: "دعوة الأعضاء متاحة للحسابات الموثقة فقط" });
+  if (!halfVerified(req.user)) return res.status(403).json({ error: "verification_required", note: "دعوة الأعضاء للنصف الموثق فأعلى — أكّد بريدك ورقم هاتفك معًا" });
   const g = db.groups.find(x => x.id === req.params.id && x.owner === req.user.id);
   if (!g) return res.status(403).json({ error: "owner_only" });
   const target = String(req.body?.username || "");
