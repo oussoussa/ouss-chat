@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>OussChat™ — مراسلة</title>
-<link rel="icon" href="/logo-icon.svg">
+<link rel="icon" href="/logo.svg">
 <script src="/socket.io/socket.io.js"></script>
 <style>
 :root{--green:#0284c7;--bg:#e0f2fe;--card:#f0f9ff;--text:#0c2d48;--muted:#5b7a94;--border:#bae6fd}
@@ -134,6 +134,7 @@ body.blurred main{filter:blur(18px)}
       </div>
       <input id="bizSearch" placeholder="ابحث عن خدمة أو محل أو ولاية..." oninput="loadBusinesses(currentBizType)">
       <div id="bizList"></div>
+      <div id="catalogPanel"></div>
     </div>
     <div class="card"><h3>برامج مصغرة</h3>
       <div class="appgrid">
@@ -183,6 +184,25 @@ body.blurred main{filter:blur(18px)}
       <button class="ghost" onclick="loadPending()">تحديث القائمة</button>
       <div id="pendingList"></div>
     </div>
+    <div class="card" id="inventoryCard"><h3>📦 أمين المخزن</h3>
+      <p class="muted">يحسب الوارد والصادر والمباع بفحص رمز السلعة — للحسابات التجارية</p>
+      <p class="muted">🚫 الإعلانات المنبثقة ممنوعة منعًا باتًا في OussChat — الإعلانات منشورات معتمدة فقط</p>
+      <div id="invTotals" class="muted"></div>
+      <input id="invCode" placeholder="رمز السلعة (باركود)"><button class="ghost" onclick="scanCode()">📷 فحص الرمز بالكاميرا</button>
+      <input id="invName" placeholder="اسم السلعة"><input id="invCategory" placeholder="الصنف (مثال: مواد غذائية)"><input id="invCost" type="number" placeholder="سعر الشراء/التكلفة (دج)"><input id="invPrice" type="number" placeholder="سعر البيع (دج)"><input id="invQty" type="number" placeholder="الكمية الواردة">
+      <input id="invImage" type="file" accept="image/*">
+      <button onclick="invAdd()">➕ إدخال وارد</button>
+      <button class="ghost" onclick="invPrice()">💱 تعديل السعر حسب السوق</button>
+      <button class="ghost" onclick="invSell()">🧾 بيع بالرمز</button>
+      <button class="ghost" onclick="invOut()">📤 صادر (غير بيع)</button>
+      <div id="invList"></div>
+      <div id="invMoves" class="muted"></div>
+    </div>
+    <div class="card"><h3>🧾 سجل العمليات الموثقة</h3>
+      <p class="muted">كل عملية شراء أو بيع منتهية موثقة ومحفوظة في قاعدة البيانات</p>
+      <div id="txList"></div>
+      <div id="txReceipt"></div>
+    </div>
     <div class="card"><h3>🔒 الخصوصية</h3>
       <p class="muted">صورة حسابك لا تظهر للعامة إلا بموافقتك</p>
       <input id="avatarFile" type="file" accept="image/*"><button class="ghost" onclick="uploadAvatar()">رفع صورة الحساب</button>
@@ -198,6 +218,10 @@ body.blurred main{filter:blur(18px)}
       <button onclick="savePrivacy()">حفظ الخصوصية</button>
     </div>
     <div class="card"><h3>🛡️ الأمان</h3>
+      <button class="ghost" onclick="revokeSessions()">🚪 إنهاء كل الجلسات الأخرى</button>
+      <button class="ghost" onclick="showLogins()">📋 سجل تسجيلات الدخول</button>
+      <div id="loginHistory" class="muted"></div>
+      <p class="muted">فعّل التحقق بخطوتين (2FA) لحماية قصوى — أي دخول من جهاز جديد يُنبَّه إليه فورًا</p>
       <button class="ghost" onclick="setupTotp()">تفعيل المصادقة الثنائية (2FA)</button>
       <button class="ghost" onclick="changePassword()">تغيير كلمة المرور</button>
       <div id="secStatus" class="muted"></div>
@@ -251,6 +275,7 @@ async function doAuth(){
   }
   if (!r.token) return toast(r.error==="algeria_only"?"هذا التطبيق متاح في الجزائر فقط 🇩🇿":r.error==="username_taken"?"اسم المستخدم مستعمل":r.error==="bad_credentials"?"بيانات خاطئة":"تحقق من البيانات");
   token = r.token; localStorage.setItem("oc_token", token); me = r.user; enter();
+  if (r.securityNotice) setTimeout(()=>toast("⚠️ " + r.securityNotice), 600);
 }
 async function enter(){
   const r = await api("/api/me"); if (!r.user) return logout();
@@ -262,7 +287,7 @@ async function enter(){
   document.getElementById("verifStatus").textContent = `البريد: ${v.email?"موثّق ✅":"غير موثّق"} · الهاتف: ${v.phone?"موثّق ✅":"غير موثّق"} · الهوية: ${v.id==="approved"?"موثّقة ✅":v.id==="pending"?"قيد المراجعة ⏳":v.id==="rejected"?"مرفوضة ❌":"غير موثّقة"}`;
   renderLinkStatus(); refreshWatermark(); renderBizStatus();
   if (me.role === "moderator") { document.getElementById("modCard").style.display = "block"; loadPending(); }
-  loadPrivacy();
+  loadPrivacy(); loadInventory(); loadTransactions();
   navigator.geolocation?.getCurrentPosition(p => api("/api/location",{method:"POST",body:JSON.stringify({lat:p.coords.latitude,lng:p.coords.longitude})}), () => {});
   const addParam = new URLSearchParams(location.search).get("add");
   if (addParam && addParam !== me.username) { await addContact(addParam); toast("أُضيف " + addParam + " ✅"); history.replaceState({}, "", "/"); }
@@ -387,7 +412,7 @@ function setCat(cat, btn){
 async function loadMoments(){
   const r = await api("/api/moments" + (currentCat ? "?category=" + currentCat : ""));
   (r.moments||[]).filter(m=>m.category==="commercial").forEach(m=>api("/api/ads/track",{method:"POST",body:JSON.stringify({postId:m.id})}));
-  document.getElementById("momentList").innerHTML = (r.moments||[]).map(m=>`<div class="moment">${m.status==="pending"?'<div style="color:#d97706;font-weight:bold">⏳ بانتظار موافقة المشرفين — لا يظهر للآخرين بعد</div>':""}${m.featured?'<div style="color:#f59e0b;font-weight:bold">⭐ مميّز — تقييم عالٍ</div>':""}<b>${esc(m.user.name)}${m.user.verified?" ✅":""}${m.user.official?" 🏅":""}</b> <span class="muted">★ ${m.authorStars||""} · ${CAT_LABEL[m.category||"entertainment"]} · ${new Date(m.at).toLocaleString("ar")}</span><p>${esc(m.text)}</p>${m.image?`<img src="/api/media/${m.image}?t=${token}" style="max-width:100%;border-radius:10px">`:""}${m.location?`<div class="muted">📍 ${esc(m.location.label||"")}${m.distanceKm!=null?` · على بعد ${m.distanceKm} كم`:""} <a href="https://www.openstreetmap.org/?mlat=${m.location.lat}&mlon=${m.location.lng}#map=15/${m.location.lat}/${m.location.lng}" target="_blank">عرض على الخريطة</a></div><iframe src="https://www.openstreetmap.org/export/embed.html?bbox=${m.location.lng-0.01}%2C${m.location.lat-0.01}%2C${m.location.lng+0.01}%2C${m.location.lat+0.01}&layer=mapnik&marker=${m.location.lat}%2C${m.location.lng}" style="width:100%;height:180px;border:0;border-radius:10px"></iframe>`:""}${m.sellerVerified?`<div class="muted">✅ بائع موثّق الهوية</div><button onclick="orderPost('${m.id}')">🛒 اطلب الآن (دفع محمي)</button>`:""}<span class="like" onclick="likeMoment('${m.id}')">👍 ${m.likes.length}</span> <span class="like" style="opacity:.55" onclick="dislikeMoment('${m.id}')">👎 ${(m.dislikes||[]).length}</span> <span class="like" onclick="sharePost('${m.id}')">🔗 مشاركة</span> <span class="like" onclick="reportPost('${m.id}')">🚩 إبلاغ</span></div>`).join("") || '<p class="muted">لا منشورات في هذا القسم بعد</p>';
+  document.getElementById("momentList").innerHTML = (r.moments||[]).map(m=>`<div class="moment">${m.status==="pending"?'<div style="color:#d97706;font-weight:bold">⏳ بانتظار موافقة المشرفين — لا يظهر للآخرين بعد</div>':""}${m.featured?'<div style="color:#f59e0b;font-weight:bold">⭐ مميّز — تقييم عالٍ</div>':""}<b>${esc(m.user.name)}${m.user.verified?" ✅":""}${m.user.official?" 🏅":""}</b> <span class="muted">★ ${m.authorStars||""} · ${CAT_LABEL[m.category||"entertainment"]} · ${new Date(m.at).toLocaleString("ar")}</span><p>${esc(m.text)}</p>${m.image?`<img src="/api/media/${m.image}?t=${token}" style="max-width:100%;border-radius:10px">`:""}${m.location?`<div class="muted">📍 ${esc(m.location.label||"")}${m.distanceKm!=null?` · على بعد ${m.distanceKm} كم`:""} <a href="https://www.openstreetmap.org/?mlat=${m.location.lat}&mlon=${m.location.lng}#map=15/${m.location.lat}/${m.location.lng}" target="_blank">عرض على الخريطة</a></div><iframe src="https://www.openstreetmap.org/export/embed.html?bbox=${m.location.lng-0.01}%2C${m.location.lat-0.01}%2C${m.location.lng+0.01}%2C${m.location.lat+0.01}&layer=mapnik&marker=${m.location.lat}%2C${m.location.lng}" style="width:100%;height:180px;border:0;border-radius:10px"></iframe>`:""}${m.currentPrice!=null?`<div style="font-weight:bold">💰 ${m.currentPrice} دج ${m.stock>0?`· متوفر ${m.stock}`:"· نفد المخزون"}</div>`:""}${m.sellerVerified?`<div class="muted">✅ بائع موثّق الهوية</div><button onclick="orderPost('${m.id}')">🛒 اطلب الآن (دفع محمي)</button>`:""}<span class="like" onclick="likeMoment('${m.id}')">👍 ${m.likes.length}</span> <span class="like" style="opacity:.55" onclick="dislikeMoment('${m.id}')">👎 ${(m.dislikes||[]).length}</span> <span class="like" onclick="sharePost('${m.id}')">🔗 مشاركة</span> <span class="like" onclick="reportPost('${m.id}')">🚩 إبلاغ</span></div>`).join("") || '<p class="muted">لا منشورات في هذا القسم بعد</p>';
 }
 let myLoc = null;
 function useMyLocation(){
@@ -638,7 +663,7 @@ async function loadBusinesses(type){
   currentBizType = type;
   const q = document.getElementById("bizSearch")?.value || "";
   const r = await api(`/api/business/directory?type=${type}&q=${encodeURIComponent(q)}`);
-  document.getElementById("bizList").innerHTML = (r.businesses||[]).map(b=>`<div class="row"><div class="avatar">${b.business.type==="freelance"?"🧑‍💻":"🏬"}</div><div style="flex:1"><b>${esc(b.business.name)}${b.trustedShop?' <span style="color:#f59e0b">⭐ محل موثوق</span>':""}</b><div class="muted">${esc(b.business.activity)} · ${esc(b.business.wilaya)} · ★ ${b.trust.stars} ${b.trust.tier}${b.business.skills?.length?" · "+esc(b.business.skills.join("، ")):""}${b.business.rate?" · "+esc(b.business.rate):""}</div></div><button style="width:auto" onclick="openChat('${b.user.id}','${esc(b.user.name)}')">مراسلة</button></div>`).join("") || '<p class="muted">لا أعمال مسجلة بعد</p>';
+  document.getElementById("bizList").innerHTML = (r.businesses||[]).map(b=>`<div class="row"><div class="avatar">${b.business.type==="freelance"?"🧑‍💻":"🏬"}</div><div style="flex:1"><b>${esc(b.business.name)}${b.trustedShop?' <span style="color:#f59e0b">⭐ محل موثوق</span>':""}</b><div class="muted">${esc(b.business.activity)} · ${esc(b.business.wilaya)} · ★ ${b.trust.stars} ${b.trust.tier}${b.business.skills?.length?" · "+esc(b.business.skills.join("، ")):""}${b.business.rate?" · "+esc(b.business.rate):""}</div></div><button style="width:auto" onclick="openChat('${b.user.id}','${esc(b.user.name)}')">مراسلة</button><button style="width:auto" class="ghost" onclick="openCatalog('${b.user.id}')">🛍️ الكتالوج</button><button style="width:auto" class="ghost" onclick="openShop('${b.user.id}')">🏬 صفحة المحل</button></div>`).join("") || '<p class="muted">لا أعمال مسجلة بعد</p>';
 }
 async function viewOnceImg(id, btn){
   const r = await api(`/api/messages/${id}/view-once`,{method:"POST"});
@@ -658,6 +683,136 @@ async function loadPending(){
 async function modDecide(id, approve){
   const r = await api("/api/mod/decide",{method:"POST",body:JSON.stringify({id,approve})});
   toast(r.ok ? (approve?"اعتُمد الإعلان ✅":"رُفض الإعلان") : "تعذّر التنفيذ"); loadPending();
+}
+async function loadInventory(){
+  const r = await api("/api/inventory");
+  if (!r.items) return;
+  const t = r.totals;
+  document.getElementById("invTotals").textContent = `الوارد: ${t.in} · الصادر: ${t.out} · المباع: ${t.sold} · المخزون: ${t.stock} (قيمته ${t.stockValue} دج) · مبيعات: ${t.soldValue} دج`;
+  document.getElementById("invList").innerHTML = r.items.map(p=>`<div class="row"><div style="flex:1"><b>${esc(p.name)}</b> <span class="muted">[${esc(p.code)}] ${p.price} دج</span><div class="muted">مخزون ${p.stock} · وارد ${p.in} · صادر ${p.out} · مباع ${p.sold}</div></div></div>`).join("") || '<p class="muted">لا سلع بعد</p>';
+  document.getElementById("invMoves").innerHTML = r.movements.slice(0,10).map(m=>`<div>${m.type==="in"?"📥 وارد":m.type==="sold"?"🧾 مباع":"📤 صادر"} ${esc(m.code)} ×${m.qty} — ${new Date(m.at).toLocaleString("ar")}</div>`).join("");
+  const rep = await api("/api/inventory/report");
+  if (rep.report) {
+    const f = (label, x) => `<span style="background:#e0f2fe;border-radius:10px;padding:8px 12px">${label}: ${x.units} وحدة · ${x.revenue} دج · ربح ${x.profit} دج</span>`;
+    document.getElementById("invTotals").innerHTML += `<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px">${f("اليوم",rep.report.today)}${f("الأسبوع",rep.report.week)}${f("الشهر",rep.report.month)}</div>` +
+      (rep.lowStock.length?`<div style="color:#b45309;margin-top:6px">⚠️ مخزون منخفض: ${rep.lowStock.map(p=>esc(p.name)+" ("+p.stock+")").join("، ")}</div>`:"");
+  }
+}
+async function invPrice(){
+  const r = await api("/api/inventory/price",{method:"POST",body:JSON.stringify({code:document.getElementById("invCode").value,price:+document.getElementById("invPrice").value})});
+  toast(r.ok ? "حُدّث السعر 💱" : "الرمز غير موجود"); loadInventory();
+}
+async function invAdd(){
+  const body = { code: document.getElementById("invCode").value, name: document.getElementById("invName").value, category: document.getElementById("invCategory").value, cost: +document.getElementById("invCost").value, price: +document.getElementById("invPrice").value, qty: +document.getElementById("invQty").value };
+  const f = document.getElementById("invImage").files[0];
+  if (f) body.image = await new Promise(res => { const r = new FileReader(); r.onload = () => res(r.result); r.readAsDataURL(f); });
+  const r = await api("/api/inventory/add",{method:"POST",body:JSON.stringify(body)});
+  toast(r.ok ? "سُجّل الوارد 📥" : r.error==="business_required" ? "المخزن للحسابات التجارية — رقِّ حسابك أولًا" : "تحقق من البيانات"); loadInventory();
+}
+async function invSell(){
+  const r = await api("/api/inventory/sell",{method:"POST",body:JSON.stringify({code:document.getElementById("invCode").value,qty:+document.getElementById("invQty").value||1})});
+  toast(r.ok ? `سُجّل البيع 🧾 (${r.revenue} دج)` : r.error==="insufficient_stock" ? "المخزون غير كافٍ" : "الرمز غير موجود"); loadInventory();
+}
+async function invOut(){
+  const r = await api("/api/inventory/out",{method:"POST",body:JSON.stringify({code:document.getElementById("invCode").value,qty:+document.getElementById("invQty").value||1})});
+  toast(r.ok ? "سُجّل الصادر 📤" : "تعذّر التسجيل"); loadInventory();
+}
+async function scanCode(){
+  try {
+    const stream = await navigator.mediaDevices.getUserMedia({video:{facingMode:"environment"}});
+    const video = document.createElement("video"); video.srcObject = stream; await video.play();
+    const det = new BarcodeDetector();
+    const tick = async () => {
+      const codes = await det.detect(video).catch(()=>[]);
+      if (codes.length) { document.getElementById("invCode").value = codes[0].rawValue; stream.getTracks().forEach(t=>t.stop()); toast("قُرئ الرمز 📷"); return; }
+      requestAnimationFrame(tick);
+    }; tick();
+  } catch { toast("الكاميرا غير متاحة — اكتب الرمز يدويًا"); }
+}
+let catalogSeller = null;
+async function openCatalog(username){
+  catalogSeller = username;
+  const el = document.getElementById("catalogPanel");
+  el.innerHTML = `<div class="card"><h3>🛍️ الكتالوج</h3>
+    <input id="catSearch" placeholder="🔍 ابحث عن منتج..." oninput="renderCatalog()">
+    <div style="display:flex;gap:8px"><select id="catFilter" onchange="renderCatalog()" style="flex:1"><option value="">كل الأصناف</option></select>
+    <select id="catSort" onchange="renderCatalog()" style="flex:1"><option value="popular">الأكثر مبيعًا</option><option value="price-asc">السعر: من الأقل</option><option value="price-desc">السعر: من الأعلى</option></select></div>
+    <div id="catGrid" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px;margin-top:10px"></div></div>`;
+  el.scrollIntoView({behavior:"smooth"});
+  renderCatalog();
+}
+async function renderCatalog(){
+  const q = encodeURIComponent(document.getElementById("catSearch").value || "");
+  const cat = encodeURIComponent(document.getElementById("catFilter").value || "");
+  const sort = document.getElementById("catSort").value;
+  const r = await api(`/api/catalog/${encodeURIComponent(catalogSeller)}?q=${q}&category=${cat}&sort=${sort}`);
+  const grid = document.getElementById("catGrid");
+  if (!r.items) { grid.innerHTML = '<p class="muted">لا كتالوج لهذا الحساب</p>'; return; }
+  const sel = document.getElementById("catFilter");
+  if (sel.options.length === 1 && r.categories) r.categories.forEach(c => { const o = document.createElement("option"); o.value = c; o.textContent = c; sel.appendChild(o); });
+  grid.innerHTML = r.items.map(p=>`<div style="background:#fff;border:1px solid var(--border);border-radius:14px;padding:10px;text-align:center;box-shadow:0 2px 8px rgba(2,132,199,.08)">
+    ${p.image?`<img src="/api/media/${p.image}?t=${token}" style="width:100%;height:110px;object-fit:cover;border-radius:10px">`:`<div style="height:110px;display:flex;align-items:center;justify-content:center;font-size:44px;background:#e0f2fe;border-radius:10px">📦</div>`}
+    <b style="display:block;margin:6px 0 2px">${esc(p.name)}</b>
+    <div class="muted">${esc(p.category)} · متوفر ${p.stock}</div>
+    <div style="font-weight:800;color:var(--green);font-size:17px;margin:4px 0">${p.price} دج</div>
+    <button onclick="orderCatalog('${catalogSeller}','${esc(p.code)}',${p.price})">🛒 اطلب</button></div>`).join("") || '<p class="muted">لا منتجات مطابقة</p>';
+}
+async function orderCatalog(seller, code, price){
+  const pin = prompt("أدخل رمز PIN للمحفظة لتأكيد الطلب ("+price+" دج):");
+  if (!pin) return;
+  navigator.geolocation?.getCurrentPosition(async pos => {
+    const r = await api("/api/orders",{method:"POST",body:JSON.stringify({seller,productCode:code,pin,lat:pos.coords.latitude,lng:pos.coords.longitude})});
+    toast(r.ok ? "أُنشئ الطلب — بانتظار تأكيد البائع 🛒" : "تعذّر إنشاء الطلب");
+  }, () => toast("يلزم تحديد موقع التوصيل"));
+}
+async function openShop(username){
+  const r = await api("/api/shop/"+encodeURIComponent(username));
+  const el = document.getElementById("catalogPanel");
+  if (!r.business) { el.innerHTML = '<p class="muted">لا صفحة محل لهذا الحساب</p>'; return; }
+  const b = r.business, s = r.stats;
+  el.innerHTML = `<div class="card" style="text-align:center">
+    <div style="font-size:44px">${b.type==="freelance"?"🧑‍💻":"🏬"}</div>
+    <h3 style="margin:4px">${esc(b.name)} ${r.trustedShop?'<span style="background:#fef3c7;color:#92400e;border-radius:8px;padding:2px 8px;font-size:13px">⭐ محل موثوق</span>':""}</h3>
+    <div class="muted">${esc(b.activity)} · ${esc(b.wilaya)}${b.since?` · منذ ${new Date(b.since).toLocaleDateString("ar")}`:""}</div>
+    ${b.bio?`<p>${esc(b.bio)}</p>`:""}
+    <div style="display:flex;gap:8px;justify-content:center;flex-wrap:wrap;margin:8px 0">
+      <span style="background:#e0f2fe;border-radius:10px;padding:8px 12px">⭐ ${s.trustStars} ${esc(s.tier)}</span>
+      <span style="background:#e0f2fe;border-radius:10px;padding:8px 12px">📦 ${s.delivered} طلب مسلّم</span>
+      <span style="background:#e0f2fe;border-radius:10px;padding:8px 12px">🛍️ ${s.products} منتج</span>
+      <span style="background:#e0f2fe;border-radius:10px;padding:8px 12px">💬 ${s.rating.count} تقييم (${s.rating.average||"—"})</span>
+    </div>
+    ${b.location?`<iframe src="https://www.openstreetmap.org/export/embed.html?bbox=${b.location.lng-0.01}%2C${b.location.lat-0.01}%2C${b.location.lng+0.01}%2C${b.location.lat+0.01}&layer=mapnik&marker=${b.location.lat}%2C${b.location.lng}" style="width:100%;height:170px;border:0;border-radius:10px"></iframe>`:""}
+    <button onclick="openChat('${username}','${esc(b.name)}')">💬 مراسلة المحل</button>
+    <button class="ghost" onclick="openCatalog('${username}')">🛍️ تصفح الكتالوج</button>
+    ${r.reviews.length?`<h4>آراء الزبائن</h4>`+r.reviews.map(v=>`<div class="muted">@${esc(v.from)} — ${"⭐".repeat(v.stars)}</div>`).join(""):""}
+  </div>`;
+  el.scrollIntoView({behavior:"smooth"});
+}
+async function loadTransactions(){
+  const r = await api("/api/transactions");
+  document.getElementById("txList").innerHTML = (r.transactions||[]).map(t=>`<div class="row"><div style="flex:1"><b>${t.seller===me.id?"بيع":"شراء"} — ${esc(t.productName||"")}</b><div class="muted">${t.id} · ${t.amount} دج · ${new Date(t.at).toLocaleString("ar")}</div></div><button style="width:auto" class="ghost" onclick="showReceipt('${t.id}')">الوصل</button></div>`).join("") || '<p class="muted">لا عمليات موثقة بعد</p>';
+}
+async function showReceipt(id){
+  const r = await api("/api/transactions/"+encodeURIComponent(id));
+  const t = r.transaction; if (!t) return;
+  document.getElementById("txReceipt").innerHTML = `<div style="border:2px dashed var(--green);border-radius:12px;padding:14px;margin-top:10px;background:#fff">
+    <div style="text-align:center"><b style="color:var(--green);font-size:20px">ouss™</b><div class="muted">وصل عملية موثقة</div></div>
+    <div>رقم العملية: <b>${t.id}</b></div><div>النوع: ${t.type==="order_sale"?"بيع عبر طلب":"بيع مباشر"}</div>
+    <div>البائع: @${esc(t.seller)}</div><div>المشتري: @${esc(t.buyer)}</div>
+    <div>المنتج: ${esc(t.productName||"")} ${t.productCode?`[${esc(t.productCode)}]`:""}</div>
+    <div>الكمية: ${t.qty} · المبلغ: <b>${t.amount} دج</b></div>
+    <div>التاريخ: ${new Date(t.at).toLocaleString("ar")}</div>
+    <div class="muted">محفوظة في قاعدة بيانات OussChat — لا تُحذف</div>
+    <button onclick="window.print()">🖨️ طباعة / حفظ PDF</button></div>`;
+}
+async function revokeSessions(){
+  const r = await api("/api/security/revoke-sessions",{method:"POST"});
+  if (r.token) { token = r.token; localStorage.setItem("oc_token", token); }
+  toast(r.ok ? "أُنهيت كل الجلسات الأخرى 🚪" : "تعذّر التنفيذ");
+}
+async function showLogins(){
+  const r = await api("/api/security/logins");
+  document.getElementById("loginHistory").innerHTML = (r.logins||[]).map(l=>`<div>${new Date(l.at).toLocaleString("ar")} — ${esc(l.ip||"")}</div>`).join("") || "لا سجل بعد";
 }
 async function loadPrivacy(){
   const r = await api("/api/privacy"); const p = r.privacy || {};
