@@ -534,18 +534,22 @@ async function orderPost(postId){
     toast(r.ok ? "أُنشئ الطلب — المبلغ محجوز حتى تأكيد الطرفين 🚚" : r.error==="insufficient_balance" ? "رصيد غير كافٍ" : "تعذّر إنشاء الطلب");
   }, () => toast("فعّل GPS لتحديد نقطة التوصيل"));
 }
-const ORDER_STATUS = { pending_seller: "بانتظار تأكيد البائع", shipped: "تم الشحن — بانتظار تأكيد الاستلام", delivered: "تم التسليم ✅", cancelled: "ملغي" };
+const ORDER_STATUS = { pending_seller: "بانتظار تأكيد البائع", shipped: "تم الشحن — جارٍ التجهيز", out_for_delivery: "في الطريق إليك 🚚", delivered: "تم التسليم ✅", cancelled: "ملغي" };
 async function loadOrders(){
   const r = await api("/api/orders");
   document.getElementById("orderList").innerHTML = (r.orders||[]).map(o=>{
     const pl = o.productLocation, dl = o.deliveryLocation;
     const bbox = `${Math.min(pl.lng,dl.lng)-0.05}%2C${Math.min(pl.lat,dl.lat)-0.05}%2C${Math.max(pl.lng,dl.lng)+0.05}%2C${Math.max(pl.lat,dl.lat)+0.05}`;
-    return `<div class="moment"><b>طلب ${o.id}</b> · ${o.amount} دج · ${ORDER_STATUS[o.status]||o.status}
-    <div class="muted">📦 مكان السلعة: ${esc(pl.label||"")} ← 🚚 نقطة التوصيل: ${esc(dl.label||"")}</div>
+    const eta = o.etaMinutes ? (o.etaMinutes>=60 ? Math.round(o.etaMinutes/60*10)/10+" ساعة" : o.etaMinutes+" دقيقة") : "";
+    const timeline = (o.timeline||[]).map(t=>`<div>• ${esc(t.note)} <span class="muted">${new Date(t.at).toLocaleString("ar")}</span></div>`).join("");
+    return `<div class="moment"><b>طلب ${o.id}</b> · ${o.amount} دج + توصيل ${o.deliveryFee||0} دج = <b>${o.total||o.amount} دج</b> · ${ORDER_STATUS[o.status]||o.status}
+    <div class="muted">📦 مكان السلعة: ${esc(pl.label||"")} ← 🚚 نقطة التوصيل: ${esc(dl.label||"")}${o.distanceKm!=null?` · المسافة ${o.distanceKm} كم · الوصول المتوقع ~${eta}`:""}</div>
     <iframe src="https://www.openstreetmap.org/export/embed.html?bbox=${bbox}&layer=mapnik&marker=${pl.lat}%2C${pl.lng}" style="width:100%;height:200px;border:0;border-radius:10px"></iframe>
     <div class="muted">تأكيد البائع: ${o.sellerConfirmed?"✅":"⏳"} · تأكيد المشتري: ${o.buyerConfirmed?"✅":"⏳"}</div>
+    <div class="muted">${timeline}</div>
     ${o.status==="pending_seller"&&o.seller===me.id?`<button onclick="orderAction('${o.id}','confirm-seller')">✅ تأكيد البيع والشحن</button>`:""}
-    ${o.status==="shipped"&&o.buyer===me.id?`<button onclick="orderAction('${o.id}','confirm-buyer')">✅ تأكيد استلام السلعة</button>`:""}
+    ${o.status==="shipped"&&o.seller===me.id?`<button onclick="orderAction('${o.id}','out-for-delivery')">🚚 خرج للتوصيل</button>`:""}
+    ${["shipped","out_for_delivery"].includes(o.status)&&o.buyer===me.id?`<button onclick="orderAction('${o.id}','confirm-buyer')">✅ تأكيد استلام السلعة</button>`:""}
     ${o.status==="pending_seller"?`<button class="ghost" onclick="orderAction('${o.id}','cancel')">إلغاء واسترداد</button>`:""}
     </div>`;
   }).join("") || '<p class="muted">لا طلبات بعد</p>';
