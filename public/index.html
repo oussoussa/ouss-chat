@@ -63,7 +63,7 @@ body.blurred main{filter:blur(18px)}
     <p class="muted" style="text-align:center"><a href="#" onclick="toggleAuth(event)" id="toggleLink">حساب جديد؟ سجّل</a></p>
     <hr><p class="muted" style="text-align:center">أو تابع عبر</p>
     <div id="googleBtn" style="display:flex;justify-content:center;margin:8px 0"></div>
-    <button style="background:#1877f2" onclick="fbLogin()">📘 الدخول عبر فيسبوك</button>
+    <p class="muted" style="text-align:center">الدخول بجوجل بزر واحد، أو برقم الهاتف</p>
   </section>
 
   <section id="chatsView" style="display:none">
@@ -133,8 +133,10 @@ body.blurred main{filter:blur(18px)}
       <input id="vEmailCode" placeholder="رمز البريد"><button class="ghost" onclick="vConfirm('email')">تأكيد البريد</button>
       <input id="vPhone" placeholder="رقم الهاتف ‎+213...‎"><button onclick="vStart('phone')">إرسال رمز الهاتف</button>
       <input id="vPhoneCode" placeholder="رمز الهاتف"><button class="ghost" onclick="vConfirm('phone')">تأكيد الهاتف</button>
-      <p class="muted">بطاقة التعريف: صورة واضحة للوجه الأمامي</p>
-      <input id="vIdFile" type="file" accept="image/*"><button onclick="vUploadId()">رفع بطاقة التعريف</button>
+      <p class="muted">النصف الموثق: تأكيد البريد والهاتف معًا. التوثيق الكامل: صورة بطاقة التعريف + صورة صاحبها ممسكًا بها، بمراجعة المسؤولين</p>
+      <input id="vIdFile" type="file" accept="image/*" capture="environment"><p class="muted">صورة بطاقة التعريف (وجه أمامي واضح)</p>
+      <input id="vSelfieFile" type="file" accept="image/*" capture="user"><p class="muted">صورة صاحب البطاقة ممسكًا بها بجانب وجهه</p>
+      <button onclick="vUploadId()">رفع للتوثيق الكامل</button>
     </div>
     <div class="card"><h3>🏢 دليل الأعمال</h3>
       <div style="display:flex;gap:6px;margin-bottom:8px">
@@ -346,7 +348,7 @@ async function enter(){
   document.getElementById("mainNav").style.display="flex";
   document.getElementById("meCard").innerHTML = `<div class="row"><div class="avatar">${me.avatar}</div><div><b>${esc(me.name)}${me.verified?" "+BADGE:""}${me.official?' <span style="color:#0284c7">🏅 رسمي</span>':""}</b><div class="muted">@${me.username}</div></div></div><div class="muted" style="text-align:center">OussChat™ علامة محمية — الحسابات الرسمية تحمل شارة 🏅 فقط</div>`;
   const v = me.verif || {};
-  document.getElementById("verifStatus").textContent = `البريد: ${v.email?"موثّق ✅":"غير موثّق"} · الهاتف: ${v.phone?"موثّق ✅":"غير موثّق"} · الهوية: ${v.id==="approved"?"موثّقة ✅":v.id==="pending"?"قيد المراجعة ⏳":v.id==="rejected"?"مرفوضة ❌":"غير موثّقة"}`;
+  document.getElementById("verifStatus").textContent = `المستوى: ${me.verifLevel==="full"?"توثيق كامل ✅":me.verifLevel==="half"?"نصف موثق ◐":"غير موثق"} · البريد: ${v.email?"موثّق ✅":"غير موثّق"} · الهاتف: ${v.phone?"موثّق ✅":"غير موثّق"} · الهوية: ${v.id==="approved"?"موثّقة ✅":v.id==="pending"?"قيد المراجعة ⏳":v.id==="rejected"?"مرفوضة ❌":"غير موثّقة"}`;
   renderLinkStatus(); refreshWatermark(); renderBizStatus();
   if (me.role === "moderator") { document.getElementById("modCard").style.display = "block"; loadPending(); }
   loadPrivacy(); loadInventory(); loadTransactions();
@@ -561,10 +563,12 @@ async function vConfirm(kind){
 }
 async function vUploadId(){
   const f = document.getElementById("vIdFile").files[0];
-  if (!f) return toast("اختر صورة البطاقة");
-  const img = await new Promise(res => { const r = new FileReader(); r.onload = () => res(r.result); r.readAsDataURL(f); });
-  const r = await api("/api/verify/id/upload", {method:"POST", body: JSON.stringify({image: img})});
-  toast(r.ok ? "رُفعت البطاقة — قيد المراجعة ⏳" : "تعذّر الرفع (صورة حتى 2MB)");
+  const sf = document.getElementById("vSelfieFile").files[0];
+  if (!f) return toast("صوّر بطاقة التعريف أولًا");
+  if (!sf) return toast("التوثيق الكامل يتطلب صورة صاحب البطاقة ممسكًا بها");
+  const read = (file) => new Promise(res => { const r = new FileReader(); r.onload = () => res(r.result); r.readAsDataURL(file); });
+  const r = await api("/api/verify/id/upload", {method:"POST", body: JSON.stringify({image: await read(f), selfie: await read(sf)})});
+  toast(r.ok ? "رُفعت الصورتان — قيد مراجعة المسؤولين ⏳" : (r.note || "تعذّر الرفع (صورة حتى 2MB)"));
 }
 async function showWallet(){
   const c = document.getElementById("walletCard"); c.style.display = c.style.display==="none" ? "block" : "none";
@@ -615,22 +619,11 @@ async function initSocial(){
       }
       const r = await api("/api/auth/google",{method:"POST",body:JSON.stringify({idToken: resp.credential})});
       if (r.token) { token = r.token; localStorage.setItem("oc_token", token); me = r.user; enter(); } else toast("فشل دخول Google");
-    }}); google.accounts.id.renderButton(document.getElementById("googleBtn"), { theme: "outline", size: "large", text: "continue_with" }); google.accounts.id.renderButton(document.getElementById("linkGoogleBtn"), { theme: "outline", size: "large", text: "continue_with" }); };
+    }}); google.accounts.id.renderButton(document.getElementById("googleBtn"), { theme: "outline", size: "large", text: "continue_with", width: 280 }); google.accounts.id.renderButton(document.getElementById("linkGoogleBtn"), { theme: "outline", size: "large", text: "continue_with" });
+      if (!token) google.accounts.id.prompt(); // one-tap approval
+    };
     document.head.appendChild(s);
   } else document.getElementById("googleBtn").innerHTML = '<span class="muted">دخول Google يُفعَّل قريبًا</span>';
-  if (cfg.fbAppId) {
-    const s = document.createElement("script"); s.src = "https://connect.facebook.net/ar_AR/sdk.js"; s.async = true;
-    s.onload = () => FB.init({ appId: cfg.fbAppId, cookie: true, xfbml: false, version: "v21.0" });
-    document.head.appendChild(s);
-  }
-}
-function fbLogin(){
-  if (!window.FB) return toast("دخول فيسبوك يُفعَّل قريبًا");
-  FB.login(async (resp) => {
-    if (!resp.authResponse) return toast("أُلغي دخول فيسبوك");
-    const r = await api("/api/auth/facebook",{method:"POST",body:JSON.stringify({accessToken: resp.authResponse.accessToken})});
-    if (r.token) { token = r.token; localStorage.setItem("oc_token", token); me = r.user; enter(); } else toast("فشل دخول فيسبوك");
-  }, { scope: "public_profile,email" });
 }
 initSocial();
 async function orderPost(postId){
