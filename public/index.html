@@ -131,11 +131,12 @@ body.blurred main{filter:blur(18px)}
         <button class="igChip" onclick="igFilter('primary',this)" style="background:rgba(255,255,255,.28);color:#f0fdfa;border-radius:999px;padding:7px 16px;width:auto">أساسي</button>
         <button class="igChip" onclick="igFilter('requests',this)" style="background:transparent;border:1px solid rgba(255,255,255,.5);color:#f0fdfa;border-radius:999px;padding:7px 16px;width:auto">الطلبات</button>
         <button class="igChip" onclick="igFilter('general',this)" style="background:transparent;border:1px solid rgba(255,255,255,.5);color:#f0fdfa;border-radius:999px;padding:7px 16px;width:auto">عام</button>
+        <button class="igChip" onclick="igFilter('groups',this)" style="background:transparent;border:1px solid rgba(255,255,255,.5);color:#f0fdfa;border-radius:999px;padding:7px 16px;width:auto">المجموعات</button>
       </div>
       <div id="msgSearchResults"></div>
       <div id="chatList"></div>
     </div>
-    <div class="card"><h3>👥 المجموعات</h3>
+    <div class="card" id="groupsCard" style="display:none"><h3>👥 المجموعات</h3>
       <p class="muted">مجموعة واحدة فقط لكل حساب</p>
       <input id="groupName" placeholder="اسم المجموعة">
       <button onclick="createGroup()">إنشاء مجموعتي</button>
@@ -687,7 +688,9 @@ function igFilter(which, btn){
   document.querySelectorAll(".igChip").forEach(b=>{ b.style.background="transparent"; b.style.border="1px solid rgba(255,255,255,.5)"; });
   btn.style.background="rgba(255,255,255,.28)"; btn.style.border="none";
   document.getElementById("msgReqCard").style.display = which==="requests" ? "block" : "none";
-  document.getElementById("chatList").style.display = which==="requests" ? "none" : "block";
+  document.getElementById("chatList").style.display = (which==="requests"||which==="groups") ? "none" : "block";
+  document.getElementById("groupsCard").style.display = which==="groups" ? "block" : "none";
+  if (which==="groups") loadGroups();
   if (which==="general") toast("المحادثات العامة والمجموعات أسفل القائمة 👇");
 }
 async function loadChats(){
