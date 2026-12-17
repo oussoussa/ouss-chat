@@ -167,7 +167,7 @@ function newAccountId() {
   let id;
   // The numeric range ouss-0000000001..ouss-0000010001 is reserved: 0000000001 is the owner's,
   // the next 10,000 are premium IDs kept for later sale — random IDs never fall into it
-  do { id = "ouss-00" + crypto.randomBytes(4).toString("hex").toUpperCase(); } // random IDs: two leading zeros + 8 random chars
+  do { id = "ouss-00" + String(crypto.randomInt(0, 100000000)).padStart(8, "0"); } // random IDs: digits only — two leading zeros + 8 random digits
   while (Object.values(db.users).some(x => x.accountId === id) || /^ouss-0\d{9}$/.test(id) || /^ouss-(\d)\1{9}$/.test(id));
   return id;
 }
@@ -1113,17 +1113,32 @@ function normalizeText(s) {
 // Sexual innuendo and incitement to violence are banned in words, images and video alike
 const SEXUAL_WORDS = ["جنس", "جنسي", "إغراء", "مثير", "سكس", "بورن", "إباحي", "اباحي", "عري", "عاري", "شهوة", "رغبة جنسية", "sexe", "sexuel", "porno", "érotique", "erotique", "nue", "sex", "sexy", "porn", "erotic", "nude", "naked", "horny", "nsfw", "xxx"];
 const VIOLENCE_WORDS = ["اقتل", "قتل", "اذبح", "ذبح", "دمّر", "دمر", "فجّر", "فجر", "انتقم", "حرق", "احرق", "عنف", "إرهاب", "ارهاب", "داعش", "قاعدة", "tuer", "massacre", "brûler", "bruler", "violence", "terror", "kill", "murder", "bomb", "behead", "slaughter", "destroy them"];
-// No tagging people, no sharing accounts: @mentions of persons and account/profile links are banned
-function tagOrAccountShare(text, allowId) {
+// Tagging is allowed via @username or @account-ID (ouss-00...); external account links stay banned
+function tagOrAccountShare(text) {
   const t = String(text || "");
-  const mentions = t.match(/@([a-zA-Z0-9_]{3,30})/g) || [];
-  for (const m of mentions) {
-    const name = m.slice(1).toLowerCase();
-    if (allowId && name === String(allowId).toLowerCase()) continue;
-    if (db.users[name] || db.users[Object.keys(db.users).find(k => k.toLowerCase() === name)]) return true;
-  }
-  if (/(\?add=|ousschat|t\.me\/|wa\.me\/|instagram\.com\/|facebook\.com\/|snapchat\.com\/|tiktok\.com\/@)/i.test(t)) return true;
+  if (/(t\.me\/|wa\.me\/|instagram\.com\/|facebook\.com\/|snapchat\.com\/|tiktok\.com\/@)/i.test(t)) return true;
   return false;
+}
+function resolveMentions(text) {
+  const out = new Set();
+  const t = String(text || "");
+  for (const m of t.match(/@([a-zA-Z0-9_-]{3,30})/g) || []) {
+    const name = m.slice(1);
+    const byName = Object.values(db.users).find(u => u.username.toLowerCase() === name.toLowerCase());
+    if (byName) { out.add(byName.id); continue; }
+    const byId = Object.values(db.users).find(u => ensureAccountId(u).toLowerCase() === name.toLowerCase());
+    if (byId) out.add(byId.id);
+  }
+  return [...out];
+}
+function notifyMentions(fromId, text, kind) {
+  for (const uid of resolveMentions(text)) {
+    if (uid === fromId) continue;
+    const target = db.users[uid];
+    if (target?.blocked?.includes(fromId)) continue;
+    io.to("u:" + uid).emit("mention", { from: fromId, kind, at: Date.now() });
+    pushTo(uid, "إشارة إليك", "@" + fromId + " أشار إليك في " + kind, "/");
+  }
 }
 function hasOffense(text) {
   const n = " " + normalizeText(text) + " ";
@@ -1203,7 +1218,7 @@ app.post("/api/moments", express.json({ limit: "3mb" }), auth, (req, res) => {
   if (!text) return res.status(400).json({ error: "empty" });
   if (req.user.mutedUntil && req.user.mutedUntil > Date.now()) return res.status(403).json({ error: "muted", note: "أنت مقيّد مؤقتًا بسبب ألفاظ مسيئة" });
   if (offenseCheck(req.user, text)) return res.status(400).json({ error: "offensive_language", note: "الألفاظ المسيئة محظورة في OussChat" });
-  if (tagOrAccountShare(text)) return res.status(400).json({ error: "tag_or_share_banned", note: "ممنوع وضع تاغ على شخص أو مشاركة حسابات في المنشورات" });
+  if (tagOrAccountShare(text)) return res.status(400).json({ error: "tag_or_share_banned", note: "روابط حسابات المنصات الخارجية ممنوعة" });
   // Unverified accounts may not post at all
   if (!halfVerified(req.user)) return res.status(403).json({ error: "verification_required", note: "النشر للنصف الموثق فأعلى — أكّد بريدك ورقم هاتفك معًا" });
   const category = MOMENT_CATEGORIES.includes(req.body?.category) ? req.body.category : "entertainment";
@@ -1238,7 +1253,7 @@ app.post("/api/moments", express.json({ limit: "3mb" }), auth, (req, res) => {
     m.location = { lat: Math.round(lat * 1e6) / 1e6, lng: Math.round(lng * 1e6) / 1e6, label: String(req.body?.placeLabel || "").slice(0, 80) };
     m.sellerVerified = true;
   }
-  db.moments.push(m); save(); res.json({ ok: true, moment: m });
+  db.moments.push(m); save(); if (m.status === "approved") notifyMentions(req.user.id, text, "منشور"); res.json({ ok: true, moment: m });
 });
 app.post("/api/moments/:id/dislike", auth, (req, res) => {
   const m = db.moments.find(x => x.id === req.params.id);
@@ -1610,11 +1625,11 @@ app.post("/api/reels", auth, (req, res) => {
   if (!/^up-[a-f0-9]+\.(mp4|webm|mov)$/.test(file) || !fs.existsSync(path.join(DATA_DIR, "media", file))) return res.status(400).json({ error: "video_required" });
   const caption = String(req.body?.caption || "").slice(0, 200);
   if (caption && offenseCheck(req.user, caption)) return res.status(400).json({ error: "offensive_language" });
-  if (caption && tagOrAccountShare(caption)) return res.status(400).json({ error: "tag_or_share_banned", note: "ممنوع وضع تاغ على شخص أو مشاركة حسابات" });
+  if (caption && tagOrAccountShare(caption)) return res.status(400).json({ error: "tag_or_share_banned", note: "روابط حسابات المنصات الخارجية ممنوعة" });
   db.reels = db.reels || [];
   // Video pre-moderation: reels from accounts without full ID verification wait for moderator review
   const reel = { id: crypto.randomBytes(6).toString("hex"), from: req.user.id, media: file, caption, likes: [], dislikes: [], views: 0, viewers: [], at: Date.now(), status: req.user.verif?.id === "approved" ? "approved" : "pending" };
-  db.reels.push(reel); audit("reel_post", req.user.id); save();
+  db.reels.push(reel); audit("reel_post", req.user.id); save(); if (reel.status === "approved" && caption) notifyMentions(req.user.id, caption, "ريلز");
   res.json({ ok: true, reel });
 });
 app.get("/api/reels", auth, (req, res) => {
@@ -1877,10 +1892,11 @@ io.on("connection", (socket) => {
     if (!clean) return;
     if (socket.user.mutedUntil && socket.user.mutedUntil > Date.now()) { socket.emit("blocked", { error: "muted", note: "أنت مقيّد مؤقتًا بسبب ألفاظ مسيئة" }); return; }
     if (offenseCheck(socket.user, clean)) { socket.emit("blocked", { error: "offensive_language", note: "الألفاظ المسيئة محظورة في OussChat" }); return; }
-    if (tagOrAccountShare(clean)) { socket.emit("blocked", { error: "tag_or_share_banned", note: "ممنوع وضع تاغ على شخص أو مشاركة حسابات" }); return; }
+    if (tagOrAccountShare(clean)) { socket.emit("blocked", { error: "tag_or_share_banned", note: "روابط حسابات المنصات الخارجية ممنوعة" }); return; }
     const msg = { id: crypto.randomBytes(6).toString("hex"), group: g.id, from: socket.user.id, text: clean, at: Date.now() };
     db.groupMessages.push(msg); save();
     io.to("g:" + g.id).emit("groupMessage", msg);
+    notifyMentions(socket.user.id, clean, "مجموعة");
   });
   online.add(socket.user.id);
   io.emit("presence", { user: socket.user.id, online: true });
@@ -1925,7 +1941,7 @@ io.on("connection", (socket) => {
     if (!target) return;
     if (socket.user.mutedUntil && socket.user.mutedUntil > Date.now()) { socket.emit("blocked", { error: "muted", note: "أنت مقيّد مؤقتًا بسبب ألفاظ مسيئة" }); return; }
     if (socket.user.blocked?.includes(target.id) || target.blocked?.includes(socket.user.id)) { socket.emit("blocked", { error: "user_blocked", note: "الحظر مفعّل بينكما" }); return; }
-    if (text && tagOrAccountShare(text, target.id)) { socket.emit("blocked", { error: "tag_or_share_banned", note: "ممنوع وضع تاغ على شخص أو مشاركة حسابات وإرسالها في الرسائل" }); return; }
+    if (text && tagOrAccountShare(text, target.id)) { socket.emit("blocked", { error: "tag_or_share_banned", note: "مشاركة حسابات المنصات الخارجية ممنوعة" }); return; }
     // Message requests: messaging must be accepted by the other party. Until acceptance,
     // the sender may send exactly ONE message (the request) — no more.
     db.msgRequests = db.msgRequests || [];
@@ -1960,6 +1976,7 @@ io.on("connection", (socket) => {
     const msg = { id: crypto.randomBytes(6).toString("hex"), from: socket.user.id, to: target.id, kind: k, text: clean, media: mediaFile, mediaUrl: gifUrl, viewOnce: k === "image" && !!viewOnce && !gifUrl, viewed: false, replyTo: replyTo || null, read: false, edited: false, at: Date.now() };
     db.messages.push(msg); save();
     io.to("u:" + target.id).emit("message", msg);
+    if (msg.text) notifyMentions(socket.user.id, msg.text, "رسالة");
     socket.emit("message", msg);
     pushTo(target.id, socket.user.name, k === "text" ? clean : k === "image" ? "📷 صورة" : k === "video" ? "🎬 مقطع فيديو" : "🎤 رسالة صوتية");
   });
