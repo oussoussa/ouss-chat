@@ -14,7 +14,7 @@ app.use((req, res, next) => {
   res.setHeader("X-Content-Type-Options", "nosniff");
   res.setHeader("X-Frame-Options", "DENY");
   res.setHeader("Referrer-Policy", "no-referrer");
-  res.setHeader("Content-Security-Policy", "default-src 'self'; script-src 'self' 'unsafe-inline' https://accounts.google.com https://connect.facebook.net; style-src 'self' 'unsafe-inline' https://accounts.google.com; connect-src 'self' ws: wss: https://accounts.google.com https://graph.facebook.com; frame-src https://accounts.google.com https://www.facebook.com; img-src 'self' data: https:");
+  res.setHeader("Content-Security-Policy", "default-src 'self'; script-src 'self' 'unsafe-inline' https://accounts.google.com https://connect.facebook.net; style-src 'self' 'unsafe-inline' https://accounts.google.com; connect-src 'self' ws: wss: https://accounts.google.com https://graph.facebook.com; frame-src https://accounts.google.com https://www.facebook.com https://www.openstreetmap.org; img-src 'self' data: https:");
   res.setHeader("Strict-Transport-Security", "max-age=31536000; includeSubDomains");
   next();
 });
@@ -372,11 +372,27 @@ app.get("/api/moments", auth, (req, res) => {
   const cat = MOMENT_CATEGORIES.includes(req.query.category) ? req.query.category : null;
   res.json({ moments: db.moments.filter(m => visible.has(m.from) && (!cat || (m.category || "entertainment") === cat)).slice(-50).reverse().map(m => ({ ...m, user: db.users[m.from] ? publicUser(db.users[m.from]) : { name: m.from } })) });
 });
-app.post("/api/moments", auth, (req, res) => {
+app.post("/api/moments", express.json({ limit: "3mb" }), auth, (req, res) => {
   const text = String(req.body?.text || "").slice(0, 500);
   if (!text) return res.status(400).json({ error: "empty" });
   const category = MOMENT_CATEGORIES.includes(req.body?.category) ? req.body.category : "entertainment";
   const m = { id: crypto.randomBytes(6).toString("hex"), from: req.user.id, text, category, likes: [], at: Date.now() };
+  if (category === "commercial") {
+    // Strict commercial rules: verified seller identity + product photo + clear map point in Algeria
+    if (req.user.verif?.id !== "approved") return res.status(403).json({ error: "seller_id_required", note: "النشر التجاري يتطلب توثيق الهوية" });
+    const img = String(req.body?.image || "").match(/^data:image\/(jpeg|png|webp);base64,([A-Za-z0-9+/=]+)$/);
+    if (!img) return res.status(400).json({ error: "product_photo_required", note: "أرفق صورة السلعة" });
+    const buf = Buffer.from(img[2], "base64");
+    if (buf.length > 2 * 1024 * 1024) return res.status(400).json({ error: "image_too_large" });
+    const lat = Number(req.body?.lat), lng = Number(req.body?.lng);
+    if (!Number.isFinite(lat) || !Number.isFinite(lng) || lat < 18 || lat > 37.5 || lng < -9 || lng > 12) return res.status(400).json({ error: "map_point_required", note: "حدّد نقطة واضحة على الخريطة داخل الجزائر" });
+    const dir = path.join(DATA_DIR, "media"); fs.mkdirSync(dir, { recursive: true });
+    const file = "prod-" + crypto.randomBytes(8).toString("hex") + "." + img[1].replace("jpeg", "jpg");
+    fs.writeFileSync(path.join(dir, file), buf);
+    m.image = file;
+    m.location = { lat: Math.round(lat * 1e6) / 1e6, lng: Math.round(lng * 1e6) / 1e6, label: String(req.body?.placeLabel || "").slice(0, 80) };
+    m.sellerVerified = true;
+  }
   db.moments.push(m); save(); res.json({ ok: true, moment: m });
 });
 app.post("/api/moments/:id/like", auth, (req, res) => {
