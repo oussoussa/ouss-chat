@@ -172,7 +172,7 @@ function publicUser(u, viewer) {
     verified: v.id === "approved", verifLevel: v.id === "approved" ? "full" : (v.email && v.phone ? "half" : "none"), verif: { email: !!v.email, phone: !!v.phone, id: v.id || "none" },
     business: u.business ? { type: u.business.type || "shop", name: u.business.name, activity: u.business.activity, wilaya: u.business.wilaya, status: u.business.status || "approved" } : null,
     role: u.role || null, official: !!u.official,
-    linked: { google: !!u.social?.google, facebook: !!u.social?.facebook } };
+    linked: { google: !!u.social?.google, facebook: !!u.social?.facebook }, ...(isSelf ? { dob: u.dob || null } : {}) };
 }
 app.post("/api/privacy", auth, (req, res) => {
   // Work accounts have no privacy-hiding option: they stay visible and reachable for their customers
@@ -434,6 +434,8 @@ app.post("/api/admin/wallet/decide", adminOnly, (req, res) => {
 // --- Orders & delivery: escrow hold, two-party confirmation, map points ---
 db.orders = db.orders || [];
 app.post("/api/orders", auth, rateLimit(60000, 10), (req, res) => {
+  const gate = adultGate(req.user);
+  if (!gate.ok) return res.status(403).json({ error: gate.error, note: gate.note });
   if (!checkPin(req, res)) return;
   let post = db.moments.find(m => m.id === String(req.body?.postId || "") && m.category === "commercial" && m.status !== "pending");
   // Catalog order: seller + productCode → price from inventory (current market price)
@@ -732,6 +734,11 @@ app.post("/api/admin/id/decide", adminOnly, (req, res) => {
   const u = db.users[String(req.body?.username || "")];
   if (!u) return res.status(404).json({ error: "not_found" });
   u.verif.id = req.body?.approve ? "approved" : "rejected";
+  // Date of birth is read from the ID card by the reviewing admin — it overrides any self-declared date
+  const cardDob = String(req.body?.dob || "");
+  if (u.verif.id === "approved" && /^\d{4}-\d{2}-\d{2}$/.test(cardDob) && !isNaN(new Date(cardDob))) {
+    u.dob = cardDob; u.dobSource = "id_card"; audit("dob_from_id_card", u.id);
+  }
   if (u.verif.id === "approved" && u.referredBy) {
     const inviter = db.users[u.referredBy];
     const rec = inviter?.referrals?.find(r => r.user === u.id);
@@ -873,7 +880,9 @@ app.post("/api/register", rateLimit(60000, 10), algeriaOnly, (req, res) => {
   if (db.users[username]) return res.status(409).json({ error: "username_taken" });
   if (!deviceGate(req, res, username)) return;
   const salt = crypto.randomBytes(16).toString("hex");
-  const u = { id: username, username, name: (name || username).slice(0, 40), salt, pwHash: hash(password, salt), contacts: [], groups: [], createdAt: Date.now(), termsAcceptedAt: Date.now() };
+  const dobRaw = String(req.body?.dob || "");
+  const dob = /^\d{4}-\d{2}-\d{2}$/.test(dobRaw) && !isNaN(new Date(dobRaw)) ? dobRaw : null;
+  const u = { id: username, username, name: (name || username).slice(0, 40), salt, pwHash: hash(password, salt), contacts: [], groups: [], createdAt: Date.now(), termsAcceptedAt: Date.now(), ...(dob ? { dob } : {}) };
   applyOwner(u);
   // Referrals: invite link ?ref=<username> — popularity grows as invitees verify and transact
   const ref = String(req.body?.ref || "").trim();
@@ -1059,9 +1068,12 @@ const BAD_WORDS = ["كس", "زب", "قحبة", "شرموطة", "عاهرة", "م
 function normalizeText(s) {
   return String(s || "").toLowerCase().replace(/[ً-ٰٟ]/g, "").replace(/ـ/g, "").replace(/0/g, "o").replace(/1/g, "i").replace(/3/g, "a").replace(/5/g, "kh").replace(/[^a-z0-9\u0600-\u06FF ]/g, " ");
 }
+// Sexual innuendo and incitement to violence are banned in words, images and video alike
+const SEXUAL_WORDS = ["جنس", "جنسي", "إغراء", "مثير", "سكس", "بورن", "إباحي", "اباحي", "عري", "عاري", "شهوة", "رغبة جنسية", "sexe", "sexuel", "porno", "érotique", "erotique", "nue", "sex", "sexy", "porn", "erotic", "nude", "naked", "horny", "nsfw", "xxx"];
+const VIOLENCE_WORDS = ["اقتل", "قتل", "اذبح", "ذبح", "دمّر", "دمر", "فجّر", "فجر", "انتقم", "حرق", "احرق", "عنف", "إرهاب", "ارهاب", "داعش", "قاعدة", "tuer", "massacre", "brûler", "bruler", "violence", "terror", "kill", "murder", "bomb", "behead", "slaughter", "destroy them"];
 function hasOffense(text) {
   const n = " " + normalizeText(text) + " ";
-  return BAD_WORDS.some(w => n.includes(" " + normalizeText(w) + " ") || n.includes(normalizeText(w)));
+  return [...BAD_WORDS, ...SEXUAL_WORDS, ...VIOLENCE_WORDS].some(w => n.includes(" " + normalizeText(w) + " ") || n.includes(normalizeText(w)));
 }
 function offenseCheck(user, text) {
   if (!hasOffense(text)) return false;
@@ -1371,15 +1383,26 @@ app.post("/api/admin/moderators", adminOnly, (req, res) => {
   res.json({ ok: true, username: u.username, role: u.role || null });
 });
 app.get("/api/mod/pending", modOnly, (req, res) => {
-  res.json({ pending: db.moments.filter(m => m.status === "pending").map(m => ({ ...m, user: db.users[m.from] ? publicUser(db.users[m.from]) : { name: m.from } })) });
+  res.json({
+    pending: db.moments.filter(m => m.status === "pending").map(m => ({ ...m, user: db.users[m.from] ? publicUser(db.users[m.from]) : { name: m.from } })),
+    pendingReels: (db.reels || []).filter(r => r.status === "pending").map(r => ({ ...r, user: db.users[r.from] ? publicUser(db.users[r.from]) : { name: r.from } }))
+  });
 });
 app.post("/api/mod/decide", modOnly, (req, res) => {
-  const m = db.moments.find(x => x.id === String(req.body?.id || "") && x.status === "pending");
-  if (!m) return res.status(404).json({ error: "not_found" });
-  m.status = req.body?.approve ? "approved" : "rejected";
-  if (m.status === "rejected") db.moments = db.moments.filter(x => x.id !== m.id);
-  audit("ad_" + m.status, m.from); save();
-  res.json({ ok: true, status: m.status });
+  const id = String(req.body?.id || "");
+  const m = db.moments.find(x => x.id === id && x.status === "pending");
+  if (m) {
+    m.status = req.body?.approve ? "approved" : "rejected";
+    if (m.status === "rejected") db.moments = db.moments.filter(x => x.id !== m.id);
+    audit("ad_" + m.status, m.from); save();
+    return res.json({ ok: true, status: m.status });
+  }
+  const r = (db.reels || []).find(x => x.id === id && x.status === "pending");
+  if (!r) return res.status(404).json({ error: "not_found" });
+  r.status = req.body?.approve ? "approved" : "rejected";
+  if (r.status === "rejected") db.reels = db.reels.filter(x => x.id !== r.id);
+  audit("reel_" + r.status, r.from); save();
+  res.json({ ok: true, status: r.status });
 });
 
 // --- Reports: a confirmed (valid) report lowers the reported user's rating ---
@@ -1533,12 +1556,13 @@ app.post("/api/reels", auth, (req, res) => {
   const caption = String(req.body?.caption || "").slice(0, 200);
   if (caption && offenseCheck(req.user, caption)) return res.status(400).json({ error: "offensive_language" });
   db.reels = db.reels || [];
-  const reel = { id: crypto.randomBytes(6).toString("hex"), from: req.user.id, media: file, caption, likes: [], dislikes: [], views: 0, viewers: [], at: Date.now() };
+  // Video pre-moderation: reels from accounts without full ID verification wait for moderator review
+  const reel = { id: crypto.randomBytes(6).toString("hex"), from: req.user.id, media: file, caption, likes: [], dislikes: [], views: 0, viewers: [], at: Date.now(), status: req.user.verif?.id === "approved" ? "approved" : "pending" };
   db.reels.push(reel); audit("reel_post", req.user.id); save();
   res.json({ ok: true, reel });
 });
 app.get("/api/reels", auth, (req, res) => {
-  const ranked = (db.reels || []).filter(r => !(req.user.blocked || []).includes(r.from)).map(r => {
+  const ranked = (db.reels || []).filter(r => (r.status !== "pending" || r.from === req.user.id) && !(req.user.blocked || []).includes(r.from)).map(r => {
     const author = db.users[r.from];
     const trust = author ? trustView(author).percent : 5;
     const ageHours = Math.max(0, (Date.now() - r.at) / 3600000);
@@ -1656,7 +1680,32 @@ const ACTIVITIES = {
 const BANNED_GOODS = ["خمر", "خمور", "كحول", "نبيذ", "بيرة", "مخدر", "حشيش", "كوكايين", "سلاح", "مسدس", "بندقية", "ذخيرة", "متفجر", "مزور", "مقلد فاخر", "عملات رقمية", "بيتكوين", "crypto", "bitcoin", "usdt", "alcool", "drogue", "arme"];
 function bannedGood(text) { const t = String(text || "").toLowerCase(); return BANNED_GOODS.some(w => t.includes(w)); }
 
+// Age gate: minors (under 18) may hold regular accounts only — no commercial/company accounts, no ordering
+function ageOf(u) {
+  if (!u?.dob) return null;
+  const d = new Date(u.dob); if (isNaN(d)) return null;
+  const now = new Date(); let age = now.getFullYear() - d.getFullYear();
+  if (now.getMonth() < d.getMonth() || (now.getMonth() === d.getMonth() && now.getDate() < d.getDate())) age--;
+  return age;
+}
+function adultGate(u) {
+  const age = ageOf(u);
+  if (age === null) return { ok: false, error: "age_required", note: "أدخل تاريخ ميلادك أولًا في ملفك" };
+  if (age < 18) return { ok: false, error: "minor_restricted", note: "من هم دون 18 سنة: حسابات عادية فقط — لا حسابات تجارية ولا طلبات شراء" };
+  return { ok: true };
+}
+app.post("/api/profile/dob", auth, (req, res) => {
+  const dob = String(req.body?.dob || "");
+  const d = new Date(dob);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(dob) || isNaN(d) || d > new Date() || d.getFullYear() < 1920) return res.status(400).json({ error: "invalid_dob" });
+  if (req.user.dob) return res.status(409).json({ error: "dob_locked", note: "تاريخ الميلاد مسجّل ولا يُعدَّل إلا بمراجعة المسؤولين" });
+  req.user.dob = dob; req.user.dobSource = "self_declared"; audit("dob_set", req.user.id); save();
+  res.json({ ok: true, age: ageOf(req.user), minor: ageOf(req.user) < 18 });
+});
+
 app.post("/api/business/upgrade", auth, rateLimit(60000, 3), (req, res) => {
+  const gate = adultGate(req.user);
+  if (!gate.ok) return res.status(403).json({ error: gate.error, note: gate.note });
   if (req.user.business) return res.status(409).json({ error: "already_business", note: "حساب تجاري واحد فقط لكل مستخدم" });
   if (req.user.verif?.id !== "approved") return res.status(403).json({ error: "id_required", note: "الحساب التجاري يتطلب توثيق الهوية أولًا" });
   const type = req.body?.type === "freelance" ? "freelance" : "shop"; // نوعان: أعمال حرة أو متجر
