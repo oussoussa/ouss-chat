@@ -122,6 +122,15 @@ body.blurred main{filter:blur(18px)}
       <p class="muted">بطاقة التعريف: صورة واضحة للوجه الأمامي</p>
       <input id="vIdFile" type="file" accept="image/*"><button onclick="vUploadId()">رفع بطاقة التعريف</button>
     </div>
+    <div class="card"><h3>🏢 دليل الأعمال</h3>
+      <div style="display:flex;gap:6px;margin-bottom:8px">
+        <button class="bizTab" onclick="loadBusinesses('')">الكل</button>
+        <button class="bizTab ghost" onclick="loadBusinesses('freelance')">🧑‍💻 أعمال حرة</button>
+        <button class="bizTab ghost" onclick="loadBusinesses('shop')">🏬 محلات موثوقة</button>
+      </div>
+      <input id="bizSearch" placeholder="ابحث عن خدمة أو محل أو ولاية..." oninput="loadBusinesses(currentBizType)">
+      <div id="bizList"></div>
+    </div>
     <div class="card"><h3>برامج مصغرة</h3>
       <div class="appgrid">
         <a href="https://t.me/OussDailyBot/daily" target="_blank"><div class="appicon">🎁</div>إعلانات وهدايا</a>
@@ -142,6 +151,22 @@ body.blurred main{filter:blur(18px)}
       <h4>سحب إلى CCP (يتطلب توثيق الهوية ✅)</h4>
       <input id="wCcp" placeholder="رقم CCP"><input id="wWAmount" type="number" placeholder="المبلغ (دج)"><input id="wPin2" type="password" inputmode="numeric" placeholder="رمز المحفظة"><button class="ghost" onclick="wWithdraw()">طلب سحب</button>
       <h4>آخر العمليات</h4><div id="wLedger"></div>
+    </div>
+    <div class="card"><h3>🏢 الحساب التجاري</h3>
+      <div id="bizStatus" class="muted"></div>
+      <select id="bizType" onchange="document.getElementById('bizSkills').style.display=this.value==='freelance'?'block':'none'" style="width:100%;padding:10px;border:1px solid var(--border);border-radius:10px;margin:6px 0">
+        <option value="freelance">🧑‍💻 أعمال حرة (خدمات ومهارات)</option>
+        <option value="shop">🏬 محل موثوق (بيع سلع بموقع)</option>
+      </select>
+      <input id="bizName" placeholder="الاسم التجاري">
+      <input id="bizActivity" placeholder="النشاط (مثال: تصميم، هواتف)">
+      <input id="bizWilaya" placeholder="الولاية">
+      <input id="bizSkills" placeholder="المهارات (افصل بفاصلة)" style="display:block">
+      <input id="bizRate" placeholder="التسعيرة (مثال: من 2000 دج)">
+      <input id="bizRc" placeholder="رقم السجل التجاري (للمحلات فقط، مثال: 16/00-1234567B23)">
+      <p class="muted">المحلات: التوثيق برقم السجل التجاري مع مراجعة. الأعمال الحرة: لا تحتاج سجلًا — بطاقة الهوية تكفي وتُعتمد فورًا</p>
+      <button class="ghost" onclick="bizLocate()">📍 موقع المحل (للمحلات)</button>
+      <button onclick="upgradeBusiness()">ترقية لحساب تجاري</button>
     </div>
     <div class="card"><h3>🔗 المنصات المرتبطة</h3>
       <div id="linkStatus" class="muted"></div>
@@ -204,7 +229,7 @@ async function enter(){
   document.getElementById("meCard").innerHTML = `<div class="row"><div class="avatar">${me.avatar}</div><div><b>${esc(me.name)}${me.verified?" ✅":""}</b><div class="muted">@${me.username}</div></div></div>`;
   const v = me.verif || {};
   document.getElementById("verifStatus").textContent = `البريد: ${v.email?"موثّق ✅":"غير موثّق"} · الهاتف: ${v.phone?"موثّق ✅":"غير موثّق"} · الهوية: ${v.id==="approved"?"موثّقة ✅":v.id==="pending"?"قيد المراجعة ⏳":v.id==="rejected"?"مرفوضة ❌":"غير موثّقة"}`;
-  renderLinkStatus(); refreshWatermark();
+  renderLinkStatus(); refreshWatermark(); renderBizStatus();
   const addParam = new URLSearchParams(location.search).get("add");
   if (addParam && addParam !== me.username) { await addContact(addParam); toast("أُضيف " + addParam + " ✅"); history.replaceState({}, "", "/"); }
   socket = io({ auth: { token } });
@@ -223,7 +248,7 @@ function showView(id, btn){
   ["chatsView","contactsView","momentsView","meView"].forEach(v=>document.getElementById(v).style.display = v===id?"block":"none");
   document.getElementById("chatView").style.display="none"; peer=null;
   document.querySelectorAll("nav button").forEach(b=>b.classList.toggle("active", b.dataset.v===id));
-  if (id==="chatsView") { loadChats(); loadGroups(); } if (id==="contactsView") loadContacts(); if (id==="momentsView") loadMoments();
+  if (id==="chatsView") { loadChats(); loadGroups(); } if (id==="contactsView") loadContacts(); if (id==="momentsView") { loadMoments(); loadBusinesses(currentBizType); }
 }
 async function loadChats(){
   const r = await api("/api/chats");
@@ -279,7 +304,8 @@ function addBubble(m){
   const time = new Date(m.at).toLocaleTimeString("ar",{hour:"2-digit",minute:"2-digit"});
   let inner = "";
   if (m.replyTo) inner += `<div class="muted" style="font-size:12px">↩ رد على رسالة</div>`;
-  if (m.kind==="image" && m.media) inner += `<img src="/api/media/${m.media}" style="max-width:100%;border-radius:8px">`;
+  if (m.kind==="image" && m.viewOnce && m.from!==me.id) inner += m.viewed ? `<span class="muted">👁️ صورة شوهدت واختفت</span>` : `<button onclick="viewOnceImg('${m.id}',this)">👁️ صورة لمرة واحدة — اضغط للعرض</button>`;
+  else if (m.kind==="image" && m.media) inner += `<img src="/api/media/${m.media}" style="max-width:100%;border-radius:8px">`;
   else if (m.kind==="voice" && m.media) inner += `<audio controls src="/api/media/${m.media}" style="width:200px"></audio>`;
   else inner += `<span class="mtext">${esc(m.text)}${m.edited?" (معدّلة)":""}</span>`;
   inner += `<div class="muted" style="font-size:11px;text-align:left">${time} ${m.from===me.id?`<span class="ticks">${m.read?"✓✓":"✓"}</span>`:""}</div>`;
@@ -297,7 +323,8 @@ function sendMsg(){ const i=document.getElementById("msgInput"); const text=i.va
 async function sendImage(input){
   const f = input.files[0]; if (!f || !peer) return;
   const img = await new Promise(res => { const r = new FileReader(); r.onload = () => res(r.result); r.readAsDataURL(f); });
-  socket.emit("send",{to:peer, kind:"image", media:img}); input.value="";
+  const once = confirm("إرسال كصورة لمرة واحدة؟ (تختفي بعد المشاهدة)");
+  socket.emit("send",{to:peer, kind:"image", media:img, viewOnce: once}); input.value="";
 }
 async function toggleVoice(){
   const btn = document.getElementById("micBtn");
@@ -555,6 +582,31 @@ function refreshWatermark(){
   wm.innerHTML = Array.from({length: 12}, (_, i) => `<span style="top:${(i % 4) * 26 + 4}%;left:${Math.floor(i / 4) * 36}%">${label}</span>`).join("");
 }
 setInterval(refreshWatermark, 60000);
+let bizLoc = null, currentBizType = "";
+function bizLocate(){
+  navigator.geolocation?.getCurrentPosition(p => { bizLoc = { lat: p.coords.latitude, lng: p.coords.longitude }; toast("حُدد موقع المحل 📍"); }, () => toast("فعّل GPS"));
+}
+async function upgradeBusiness(){
+  const type = document.getElementById("bizType").value;
+  const body = { type, businessName: document.getElementById("bizName").value, activity: document.getElementById("bizActivity").value, wilaya: document.getElementById("bizWilaya").value, skills: document.getElementById("bizSkills").value, rate: document.getElementById("bizRate").value, rcNumber: document.getElementById("bizRc").value, ...(bizLoc || {}) };
+  const r = await api("/api/business/upgrade",{method:"POST",body:JSON.stringify(body)});
+  if (r.ok) { me = r.user; renderBizStatus(); toast("أُرسل للمراجعة — يُعتمد بعد التحقق من السجل التجاري ⏳"); } else toast(r.note || "تعذّرت الترقية");
+}
+function renderBizStatus(){
+  const b = me?.business;
+  document.getElementById("bizStatus").textContent = b ? `${b.type==="freelance"?"🧑‍💻 أعمال حرة":"🏬 محل"}: ${b.name} · ${b.activity} · ${b.wilaya} · ${b.status==="approved"?"معتمد ✅":b.status==="pending"?"قيد مراجعة السجل التجاري ⏳":"مرفوض ❌"}` : "حساب شخصي — رقِّه لحساب تجاري (هوية + سجل تجاري)";
+}
+async function loadBusinesses(type){
+  currentBizType = type;
+  const q = document.getElementById("bizSearch")?.value || "";
+  const r = await api(`/api/business/directory?type=${type}&q=${encodeURIComponent(q)}`);
+  document.getElementById("bizList").innerHTML = (r.businesses||[]).map(b=>`<div class="row"><div class="avatar">${b.business.type==="freelance"?"🧑‍💻":"🏬"}</div><div style="flex:1"><b>${esc(b.business.name)}${b.trustedShop?' <span style="color:#f59e0b">⭐ محل موثوق</span>':""}</b><div class="muted">${esc(b.business.activity)} · ${esc(b.business.wilaya)} · ★ ${b.trust.stars} ${b.trust.tier}${b.business.skills?.length?" · "+esc(b.business.skills.join("، ")):""}${b.business.rate?" · "+esc(b.business.rate):""}</div></div><button style="width:auto" onclick="openChat('${b.user.id}','${esc(b.user.name)}')">مراسلة</button></div>`).join("") || '<p class="muted">لا أعمال مسجلة بعد</p>';
+}
+async function viewOnceImg(id, btn){
+  const r = await api(`/api/messages/${id}/view-once`,{method:"POST"});
+  if (!r.ok) { btn.textContent = "👁️ اختفت الصورة"; return; }
+  btn.outerHTML = `<img src="/api/media/${r.file}" style="max-width:100%;border-radius:8px"><div class="muted">👁️ ستختفي هذه الصورة</div>`;
+}
 if (token) enter();
 </script>
 </body>
