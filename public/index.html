@@ -444,7 +444,7 @@ async function codeLogin(){
   if (!code) return;
   const r2 = await api("/api/login/code", { method:"POST", body: JSON.stringify({ identifier, code, deviceId: deviceId() }) });
   if (!r2.token) return toast("رمز خاطئ أو منتهٍ");
-  token=<redacted>
+  token = r2.token; localStorage.setItem("oc_token", token); enter();
   if (r2.securityNotice) setTimeout(()=>toast("⚠️ " + r2.securityNotice), 600);
 }
 async function doAuth(){
