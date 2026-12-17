@@ -594,17 +594,15 @@ app.post("/api/business/upgrade", auth, rateLimit(60000, 3), (req, res) => {
   const skills = (Array.isArray(req.body?.skills) ? req.body.skills : String(req.body?.skills || "").split(",")).map(s => String(s).trim().slice(0, 30)).filter(Boolean).slice(0, 10);
   if (type === "freelance" && !skills.length) return res.status(400).json({ error: "skills_required", note: "الأعمال الحرة تتطلب مهارات معلنة" });
   if (Object.values(db.users).some(u => u.business?.name?.toLowerCase() === name.toLowerCase())) return res.status(409).json({ error: "name_taken" });
-  // Verification is based on the commercial register number (رقم السجل التجاري)
+  // Shops verify by commercial register number (رقم السجل التجاري); freelance needs no register — ID card suffices
   const rc = String(req.body?.rcNumber || "").trim().toUpperCase();
   const rcPattern = /^\d{2}\/\d{2}-\d{5,9}[A-Z]?\d{0,2}$/; // e.g. 16/00-1234567B23
-  const aePattern = /^\d{10,16}$/; // auto-entrepreneur card number (freelance)
   if (type === "shop" && !rcPattern.test(rc)) return res.status(400).json({ error: "rc_required", note: "أدخل رقم سجل تجاري صحيحًا (مثال: 16/00-1234567B23)" });
-  if (type === "freelance" && !aePattern.test(rc.replace(/\s/g, ""))) return res.status(400).json({ error: "rc_required", note: "أدخل رقم بطاقة المقاول الذاتي" });
-  if (Object.values(db.users).some(u => u.business?.rc === rc)) return res.status(409).json({ error: "rc_taken", note: "هذا الرقم مسجل لحساب آخر" });
-  req.user.business = { type, name, activity, wilaya, skills, rc, status: "pending", bio: String(req.body?.bio || "").slice(0, 300), rate: String(req.body?.rate || "").slice(0, 40),
+  if (type === "shop" && Object.values(db.users).some(u => u.business?.rc === rc)) return res.status(409).json({ error: "rc_taken", note: "هذا الرقم مسجل لحساب آخر" });
+  req.user.business = { type, name, activity, wilaya, skills, rc: type === "shop" ? rc : null, status: type === "freelance" ? "approved" : "pending", bio: String(req.body?.bio || "").slice(0, 300), rate: String(req.body?.rate || "").slice(0, 40),
     location: Number.isFinite(lat) && Number.isFinite(lng) ? { lat: Math.round(lat * 1e6) / 1e6, lng: Math.round(lng * 1e6) / 1e6 } : null, since: Date.now() };
   audit("business_upgrade", req.user.id); save();
-  res.json({ ok: true, status: "pending", note: "يُراجَع رقم السجل التجاري قبل الاعتماد", user: publicUser(req.user) });
+  res.json({ ok: true, status: req.user.business.status, note: type === "shop" ? "يُراجَع رقم السجل التجاري قبل الاعتماد" : "اعتمد حساب الأعمال الحرة", user: publicUser(req.user) });
 });
 app.post("/api/admin/business/decide", adminOnly, (req, res) => {
   const u = db.users[String(req.body?.username || "")];
@@ -798,13 +796,13 @@ function computeTrust(u) {
   const v = u.verif || {};
   if (v.email) score += 50;
   if (v.phone) score += 100;
-  if (v.id === "approved") score += 250;
+  if (v.id === "approved") score += 200;
   const doneTx = db.ledger.filter(e => e.user === u.id && e.status === "done" && (e.type.startsWith("transfer") || e.type === "topup_request" || e.type === "withdraw_request")).length;
-  score += Math.min(doneTx * 10, 200);
+  score += Math.min(doneTx * 10, 150);
   const rejected = db.ledger.filter(e => e.user === u.id && e.status === "rejected").length;
   score -= rejected * 20;
   const s = ratingSummary(u.id);
-  score += (s.average / 5) * 300 * Math.min(s.count / 5, 1);
+  score += (s.average / 5) * 300 * Math.min(s.count / 10, 1); // full weight needs 10+ ratings
   const mine = db.messages.filter(m => m.from === u.id);
   const days = new Set(mine.map(m => new Date(m.at).toDateString())).size;
   score += Math.min(days * 5, 50);
@@ -822,13 +820,14 @@ function computeTrust(u) {
   const ageDays = (Date.now() - (u.createdAt || Date.now())) / 86400000;
   score += Math.min(ageDays * 2, 50);
   // RC-verified commercial accounts earn a trust bonus: better rating, better visibility
-  if (u.business?.status === "approved") score += u.business.type === "shop" ? 150 : 100;
+  if (u.business?.status === "approved") score += u.business.type === "shop" ? 100 : 60;
   return Math.max(0, Math.min(1000, Math.round(score)));
 }
 function trustView(u) {
   const score = computeTrust(u);
-  const stars = score >= 800 ? 5 : score >= 600 ? 4.5 : score >= 450 ? 4 : score >= 320 ? 3.5 : score >= 200 ? 3 : score >= 100 ? 2 : 1;
-  const tier = score >= 800 ? "ممتاز" : score >= 600 ? "موثوق جدًا" : score >= 450 ? "موثوق" : score >= 200 ? "جيد" : "جديد";
+  // Deliberately strict: passing 3 stars requires sustained verified behaviour
+  const stars = score >= 900 ? 5 : score >= 800 ? 4.5 : score >= 700 ? 4 : score >= 600 ? 3.5 : score >= 450 ? 3 : score >= 300 ? 2.5 : score >= 150 ? 2 : 1;
+  const tier = score >= 900 ? "ممتاز" : score >= 700 ? "موثوق جدًا" : score >= 600 ? "موثوق" : score >= 450 ? "جيد" : score >= 150 ? "قيد البناء" : "جديد";
   return { stars, tier };
 }
 
