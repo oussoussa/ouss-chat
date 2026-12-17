@@ -75,11 +75,18 @@ nav button.active{color:var(--green)}
         <button class="catTab ghost" data-cat="news" onclick="setCat('news',this)">📰 أحداث جارية</button>
       </div>
       <textarea id="momentText" placeholder="شارك منشورًا..."></textarea>
-      <select id="momentCat" style="width:100%;padding:10px;border:1px solid var(--border);border-radius:10px;margin:6px 0">
+      <select id="momentCat" onchange="document.getElementById('commercialFields').style.display=this.value==='commercial'?'block':'none'" style="width:100%;padding:10px;border:1px solid var(--border);border-radius:10px;margin:6px 0">
         <option value="entertainment">🎭 ترفيهي</option>
         <option value="commercial">🛍️ تجاري</option>
         <option value="news">📰 أحداث جارية</option>
       </select>
+      <div id="commercialFields" style="display:none">
+        <p class="muted">⚠️ قواعد النشر التجاري: هوية موثّقة ✅ + صورة السلعة + نقطة واضحة على الخريطة</p>
+        <input id="prodFile" type="file" accept="image/*">
+        <input id="placeLabel" placeholder="اسم المكان (مثال: سوق العلمة، سطيف)">
+        <button class="ghost" onclick="useMyLocation()">📍 تحديد موقعي على الخريطة</button>
+        <div id="locStatus" class="muted"></div>
+      </div>
       <button onclick="postMoment()">نشر</button>
       <div id="momentList"></div>
     </div>
@@ -117,6 +124,7 @@ nav button.active{color:var(--green)}
       <input id="wCcp" placeholder="رقم CCP"><input id="wWAmount" type="number" placeholder="المبلغ (دج)"><input id="wPin2" type="password" inputmode="numeric" placeholder="رمز المحفظة"><button class="ghost" onclick="wWithdraw()">طلب سحب</button>
       <h4>آخر العمليات</h4><div id="wLedger"></div>
     </div>
+    <div class="card"><h3>🚚 طلباتي والتوصيل</h3><button class="ghost" onclick="loadOrders()">عرض الطلبات</button><div id="orderList"></div></div>
     <button class="ghost" onclick="logout()">تسجيل الخروج</button>
   </section>
 
@@ -279,9 +287,30 @@ function setCat(cat, btn){
 }
 async function loadMoments(){
   const r = await api("/api/moments" + (currentCat ? "?category=" + currentCat : ""));
-  document.getElementById("momentList").innerHTML = (r.moments||[]).map(m=>`<div class="moment"><b>${esc(m.user.name)}${m.user.verified?" ✅":""}</b> <span class="muted">${CAT_LABEL[m.category||"entertainment"]} · ${new Date(m.at).toLocaleString("ar")}</span><p>${esc(m.text)}</p><span class="like" onclick="likeMoment('${m.id}')">❤️ ${m.likes.length}</span></div>`).join("") || '<p class="muted">لا منشورات في هذا القسم بعد</p>';
+  document.getElementById("momentList").innerHTML = (r.moments||[]).map(m=>`<div class="moment"><b>${esc(m.user.name)}${m.user.verified?" ✅":""}</b> <span class="muted">${CAT_LABEL[m.category||"entertainment"]} · ${new Date(m.at).toLocaleString("ar")}</span><p>${esc(m.text)}</p>${m.image?`<img src="/api/media/${m.image}" style="max-width:100%;border-radius:10px">`:""}${m.location?`<div class="muted">📍 ${esc(m.location.label||"")} <a href="https://www.openstreetmap.org/?mlat=${m.location.lat}&mlon=${m.location.lng}#map=15/${m.location.lat}/${m.location.lng}" target="_blank">عرض على الخريطة</a></div><iframe src="https://www.openstreetmap.org/export/embed.html?bbox=${m.location.lng-0.01}%2C${m.location.lat-0.01}%2C${m.location.lng+0.01}%2C${m.location.lat+0.01}&layer=mapnik&marker=${m.location.lat}%2C${m.location.lng}" style="width:100%;height:180px;border:0;border-radius:10px"></iframe>`:""}${m.sellerVerified?`<div class="muted">✅ بائع موثّق الهوية</div><button onclick="orderPost('${m.id}')">🛒 اطلب الآن (دفع محمي)</button>`:""}<span class="like" onclick="likeMoment('${m.id}')">❤️ ${m.likes.length}</span></div>`).join("") || '<p class="muted">لا منشورات في هذا القسم بعد</p>';
 }
-async function postMoment(){ const t=document.getElementById("momentText"); if(!t.value.trim()) return; await api("/api/moments",{method:"POST",body:JSON.stringify({text:t.value, category: document.getElementById("momentCat").value})}); t.value=""; loadMoments(); }
+let myLoc = null;
+function useMyLocation(){
+  navigator.geolocation?.getCurrentPosition(p => {
+    myLoc = { lat: p.coords.latitude, lng: p.coords.longitude };
+    document.getElementById("locStatus").textContent = `📍 حُدد الموقع: ${myLoc.lat.toFixed(4)}, ${myLoc.lng.toFixed(4)}`;
+  }, () => toast("تعذّر تحديد الموقع — فعّل GPS"));
+}
+async function postMoment(){
+  const t = document.getElementById("momentText"); if (!t.value.trim()) return;
+  const cat = document.getElementById("momentCat").value;
+  const body = { text: t.value, category: cat };
+  if (cat === "commercial") {
+    const f = document.getElementById("prodFile").files[0];
+    if (!f) return toast("أرفق صورة السلعة");
+    if (!myLoc) return toast("حدّد نقطة على الخريطة أولًا 📍");
+    body.image = await new Promise(res => { const r = new FileReader(); r.onload = () => res(r.result); r.readAsDataURL(f); });
+    body.lat = myLoc.lat; body.lng = myLoc.lng; body.placeLabel = document.getElementById("placeLabel").value;
+  }
+  const r = await api("/api/moments",{method:"POST",body:JSON.stringify(body)});
+  if (r.ok) { t.value=""; loadMoments(); toast("نُشر ✅"); }
+  else toast(r.note || "تعذّر النشر");
+}
 async function likeMoment(id){ await api("/api/moments/"+id+"/like",{method:"POST"}); loadMoments(); }
 async function vStart(kind){
   const val = document.getElementById(kind==="email"?"vEmail":"vPhone").value.trim();
@@ -362,6 +391,37 @@ function fbLogin(){
   }, { scope: "public_profile,email" });
 }
 initSocial();
+async function orderPost(postId){
+  const amount = Number(prompt("المبلغ المتفق عليه (دج):"));
+  if (!amount) return;
+  const pin = prompt("رمز المحفظة PIN:");
+  if (!pin) return;
+  toast("جارٍ تحديد موقع التوصيل...");
+  navigator.geolocation?.getCurrentPosition(async p => {
+    const r = await api("/api/orders",{method:"POST",body:JSON.stringify({postId, amount, pin, lat: p.coords.latitude, lng: p.coords.longitude})});
+    toast(r.ok ? "أُنشئ الطلب — المبلغ محجوز حتى تأكيد الطرفين 🚚" : r.error==="insufficient_balance" ? "رصيد غير كافٍ" : "تعذّر إنشاء الطلب");
+  }, () => toast("فعّل GPS لتحديد نقطة التوصيل"));
+}
+const ORDER_STATUS = { pending_seller: "بانتظار تأكيد البائع", shipped: "تم الشحن — بانتظار تأكيد الاستلام", delivered: "تم التسليم ✅", cancelled: "ملغي" };
+async function loadOrders(){
+  const r = await api("/api/orders");
+  document.getElementById("orderList").innerHTML = (r.orders||[]).map(o=>{
+    const pl = o.productLocation, dl = o.deliveryLocation;
+    const bbox = `${Math.min(pl.lng,dl.lng)-0.05}%2C${Math.min(pl.lat,dl.lat)-0.05}%2C${Math.max(pl.lng,dl.lng)+0.05}%2C${Math.max(pl.lat,dl.lat)+0.05}`;
+    return `<div class="moment"><b>طلب ${o.id}</b> · ${o.amount} دج · ${ORDER_STATUS[o.status]||o.status}
+    <div class="muted">📦 مكان السلعة: ${esc(pl.label||"")} ← 🚚 نقطة التوصيل: ${esc(dl.label||"")}</div>
+    <iframe src="https://www.openstreetmap.org/export/embed.html?bbox=${bbox}&layer=mapnik&marker=${pl.lat}%2C${pl.lng}" style="width:100%;height:200px;border:0;border-radius:10px"></iframe>
+    <div class="muted">تأكيد البائع: ${o.sellerConfirmed?"✅":"⏳"} · تأكيد المشتري: ${o.buyerConfirmed?"✅":"⏳"}</div>
+    ${o.status==="pending_seller"&&o.seller===me.id?`<button onclick="orderAction('${o.id}','confirm-seller')">✅ تأكيد البيع والشحن</button>`:""}
+    ${o.status==="shipped"&&o.buyer===me.id?`<button onclick="orderAction('${o.id}','confirm-buyer')">✅ تأكيد استلام السلعة</button>`:""}
+    ${o.status==="pending_seller"?`<button class="ghost" onclick="orderAction('${o.id}','cancel')">إلغاء واسترداد</button>`:""}
+    </div>`;
+  }).join("") || '<p class="muted">لا طلبات بعد</p>';
+}
+async function orderAction(id, action){
+  const r = await api(`/api/orders/${id}/${action}`,{method:"POST"});
+  toast(r.ok ? "تم ✅" : "تعذّر التنفيذ"); loadOrders();
+}
 if (token) enter();
 </script>
 </body>
