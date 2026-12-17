@@ -167,15 +167,18 @@ function newAccountId() {
   let id;
   // The numeric range ouss-0000000001..ouss-0000010001 is reserved: 0000000001 is the owner's,
   // the next 10,000 are premium IDs kept for later sale — random IDs never fall into it
-  do { id = "ouss-" + crypto.randomBytes(5).toString("hex").toUpperCase(); }
-  while (Object.values(db.users).some(x => x.accountId === id) || /^ouss-0\d{9}$/.test(id));
+  do { id = "ouss-00" + crypto.randomBytes(4).toString("hex").toUpperCase(); } // random IDs: two leading zeros + 8 random chars
+  while (Object.values(db.users).some(x => x.accountId === id) || /^ouss-0\d{9}$/.test(id) || /^ouss-(\d)\1{9}$/.test(id));
   return id;
 }
 function premiumIdValid(id) {
-  const m = /^ouss-(\d{10})$/.exec(String(id || ""));
+  // Premium IDs also start with two zeros: ouss-00 + 8 digits
+  const m = /^ouss-00(\d{8})$/.exec(String(id || ""));
   if (!m) return false;
   const n = Number(m[1]);
-  return n >= 2 && n <= 10001;
+  if (n >= 2 && n <= 10001) return true; // ouss-0000000002 .. ouss-0000010001 (10,000 reserved)
+  if (/^(\d)\1{7}$/.test(m[1])) return true; // repeated-digit vanity IDs (ouss-0011111111, ouss-0022222222, ...)
+  return false;
 }
 app.get("/api/admin/premium-ids", adminOnly, (req, res) => {
   const assigned = Object.values(db.users).filter(u => premiumIdValid(u.accountId)).map(u => ({ username: u.username, accountId: u.accountId }));
