@@ -55,6 +55,9 @@ nav button.active{color:var(--green)}
 
   <section id="contactsView" style="display:none">
     <div class="card"><h3>جهات الاتصال</h3>
+      <div style="text-align:center"><b>رمز QR الخاص بي</b><br><img id="myQr" alt="QR" style="width:200px;height:200px"><p class="muted">امسحه من هاتف صديقك لإضافتك</p>
+      <button onclick="scanQr()">📷 مسح QR لإضافة صديق</button>
+      <video id="scanVideo" style="display:none;width:100%;border-radius:12px;margin-top:8px" playsinline></video></div>
       <input id="searchQ" placeholder="ابحث باسم المستخدم لإضافته"><button onclick="searchUsers()">بحث</button>
       <div id="searchRes"></div><hr><div id="contactList"></div>
     </div>
@@ -81,18 +84,39 @@ nav button.active{color:var(--green)}
     <div class="card"><h3>برامج مصغرة</h3>
       <div class="appgrid">
         <a href="https://t.me/OussDailyBot/daily" target="_blank"><div class="appicon">🎁</div>إعلانات وهدايا</a>
-        <a href="#" onclick="toast('الدفع مؤجل لاحقًا');return false"><div class="appicon">💳</div>المحفظة</a>
+        <a href="#" onclick="showWallet();return false"><div class="appicon">💳</div>المحفظة</a>
         <a href="#" onclick="toast('قريبًا');return false"><div class="appicon">🛒</div>متجر</a>
         <a href="#" onclick="toast('قريبًا');return false"><div class="appicon">🎮</div>ألعاب</a>
       </div>
+    </div>
+    <div class="card" id="walletCard" style="display:none"><h3>💳 حسابي النقدي (دج)</h3>
+      <div style="font-size:28px;font-weight:800;color:var(--green)"><span id="wBal">0</span> دج</div>
+      <h4>شحن عبر بريدي موب</h4>
+      <p class="muted">حوّل المبلغ عبر BaridiMob إلى حساب CCP الخاص بالإدارة، ثم أدخل المبلغ ومرجع العملية هنا. يُضاف الرصيد بعد التأكيد.</p>
+      <input id="wTopAmount" type="number" placeholder="المبلغ (دج)"><input id="wTopRef" placeholder="مرجع عملية بريدي موب"><button onclick="wTopup()">طلب شحن</button>
+      <h4>🔐 رمز المحفظة (PIN)</h4>
+      <input id="wPinSet" type="password" inputmode="numeric" placeholder="عيّن رمزًا من 4-6 أرقام"><button class="ghost" onclick="wSetPin()">حفظ الرمز</button>
+      <h4>تحويل لمستخدم</h4>
+      <input id="wTo" placeholder="اسم المستخدم"><input id="wAmount" type="number" placeholder="المبلغ (دج)"><input id="wPin1" type="password" inputmode="numeric" placeholder="رمز المحفظة"><button onclick="wTransfer()">تحويل</button>
+      <h4>سحب إلى CCP (يتطلب توثيق الهوية ✅)</h4>
+      <input id="wCcp" placeholder="رقم CCP"><input id="wWAmount" type="number" placeholder="المبلغ (دج)"><input id="wPin2" type="password" inputmode="numeric" placeholder="رمز المحفظة"><button class="ghost" onclick="wWithdraw()">طلب سحب</button>
+      <h4>آخر العمليات</h4><div id="wLedger"></div>
     </div>
     <button class="ghost" onclick="logout()">تسجيل الخروج</button>
   </section>
 
   <section id="chatView">
-    <div class="card" style="display:flex;justify-content:space-between;align-items:center"><b id="peerName"></b><button style="width:auto" onclick="closeChat()">رجوع</button></div>
+    <div class="card" style="display:flex;justify-content:space-between;align-items:center"><div><b id="peerName"></b> <span id="peerStatus" class="muted"></span><div id="peerRating" class="muted"></div><div id="rateStars"></div></div><button style="width:auto" onclick="closeChat()">رجوع</button></div>
     <div id="msgs"></div>
-    <div class="sendbar"><input id="msgInput" placeholder="اكتب رسالة..." onkeydown="if(event.key==='Enter')sendMsg()"><button onclick="sendMsg()">إرسال</button></div>
+    <div id="replyBar" class="muted" style="display:none"></div>
+    <div style="display:flex;gap:4px;flex-wrap:wrap;margin:6px 0" id="emojiBar"></div>
+    <div class="sendbar">
+      <button style="width:auto;background:#fff;color:var(--green);border:1px solid var(--green)" onclick="document.getElementById('imgFile').click()">🖼️</button>
+      <input id="imgFile" type="file" accept="image/*" style="display:none" onchange="sendImage(this)">
+      <button id="micBtn" style="width:auto;background:#fff;color:var(--green);border:1px solid var(--green)" onclick="toggleVoice()">🎤</button>
+      <input id="msgInput" placeholder="اكتب رسالة..." onkeydown="if(event.key==='Enter')sendMsg()" oninput="onTyping()">
+      <button onclick="sendMsg()">إرسال</button>
+    </div>
   </section>
 </main>
 <nav id="mainNav" style="display:none">
@@ -122,8 +146,16 @@ async function enter(){
   document.getElementById("meCard").innerHTML = `<div class="row"><div class="avatar">${me.avatar}</div><div><b>${esc(me.name)}${me.verified?" ✅":""}</b><div class="muted">@${me.username}</div></div></div>`;
   const v = me.verif || {};
   document.getElementById("verifStatus").textContent = `البريد: ${v.email?"موثّق ✅":"غير موثّق"} · الهاتف: ${v.phone?"موثّق ✅":"غير موثّق"} · الهوية: ${v.id==="approved"?"موثّقة ✅":v.id==="pending"?"قيد المراجعة ⏳":v.id==="rejected"?"مرفوضة ❌":"غير موثّقة"}`;
+  const addParam = new URLSearchParams(location.search).get("add");
+  if (addParam && addParam !== me.username) { await addContact(addParam); toast("أُضيف " + addParam + " ✅"); history.replaceState({}, "", "/"); }
   socket = io({ auth: { token } });
-  socket.on("message", m => { if (peer && (m.from===peer || m.to===peer)) addBubble(m); loadChats(); });
+  socket.on("message", m => { if (peer && (m.from===peer || m.to===peer)) { addBubble(m); if (m.from===peer) socket.emit("read",{peer}); } loadChats(); });
+  socket.on("read", () => { document.querySelectorAll(".ticks").forEach(t=>t.textContent="✓✓"); });
+  socket.on("edited", m => { const el = document.getElementById("msg-"+m.id); if (el) el.querySelector(".mtext").textContent = m.text + " (معدّلة)"; });
+  socket.on("deleted", ({id}) => { const el = document.getElementById("msg-"+id); if (el) el.remove(); });
+  socket.on("typing", ({from}) => { if (from===peer) { document.getElementById("peerStatus").textContent = "يكتب الآن..."; clearTimeout(window._tt); window._tt = setTimeout(()=>document.getElementById("peerStatus").textContent="", 2000); } });
+  socket.on("presence", ({user, online}) => { if (user===peer) document.getElementById("peerStatus").textContent = online ? "متصل الآن 🟢" : "غير متصل"; });
+  document.getElementById("emojiBar").innerHTML = ["😀","😂","❤️","👍","🙏","🔥","😍","😢","😮","🎉","👏","🤔"].map(e=>`<button style="width:auto;background:#fff;border:1px solid var(--border);padding:6px 10px" onclick="addEmoji('${e}')">${e}</button>`).join("");
   showView("chatsView", document.querySelector("nav button"));
 }
 function logout(){ localStorage.removeItem("oc_token"); location.reload(); }
@@ -135,9 +167,31 @@ function showView(id, btn){
 }
 async function loadChats(){
   const r = await api("/api/chats");
-  document.getElementById("chatList").innerHTML = (r.chats||[]).map(c=>`<div class="row" onclick="openChat('${c.user.id}','${esc(c.user.name)}')"><div class="avatar">${c.user.avatar||"🙂"}</div><div><b>${esc(c.user.name)}</b><div class="muted">${esc(c.last||"")}</div></div></div>`).join("") || '<p class="muted">لا محادثات بعد — أضف جهات اتصال</p>';
+  document.getElementById("chatList").innerHTML = (r.chats||[]).map(c=>`<div class="row" onclick="openChat('${c.user.id}','${esc(c.user.name)}')"><div class="avatar">${c.user.avatar||"🙂"}</div><div style="flex:1"><b>${esc(c.user.name)}</b><div class="muted">${esc(c.last||"")}</div></div>${c.unread?`<span style="background:#fa5151;color:#fff;border-radius:999px;padding:2px 8px;font-size:12px">${c.unread}</span>`:""}</div>`).join("") || '<p class="muted">لا محادثات بعد — أضف جهات اتصال</p>';
+}
+async function scanQr(){
+  const video = document.getElementById("scanVideo");
+  if (!("BarcodeDetector" in window)) return toast("المسح غير مدعوم في هذا المتصفح — استخدم البحث بالاسم");
+  try {
+    const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "environment" } });
+    video.srcObject = stream; video.style.display = "block"; await video.play();
+    const detector = new BarcodeDetector({ formats: ["qr_code"] });
+    const timer = setInterval(async () => {
+      try {
+        const codes = await detector.detect(video);
+        if (codes.length) {
+          clearInterval(timer); stream.getTracks().forEach(t => t.stop()); video.style.display = "none";
+          const val = codes[0].rawValue || "";
+          const m = val.match(/add=([a-zA-Z0-9_]{3,20})/);
+          if (m) { await addContact(m[1]); toast("أُضيف الصديق ✅"); } else toast("رمز غير صالح");
+        }
+      } catch {}
+    }, 400);
+    setTimeout(() => { clearInterval(timer); stream.getTracks().forEach(t => t.stop()); video.style.display = "none"; }, 30000);
+  } catch { toast("تعذّر فتح الكاميرا"); }
 }
 async function loadContacts(){
+  document.getElementById("myQr").src = "/api/qr/" + me.username + "?t=" + token;
   const r = await api("/api/me");
   document.getElementById("contactList").innerHTML = (r.contacts||[]).map(c=>`<div class="row" onclick="openChat('${c.id}','${esc(c.name)}')"><div class="avatar">${c.avatar}</div><div><b>${esc(c.name)}</b><div class="muted">@${esc(c.username)}</div></div></div>`).join("") || '<p class="muted">لا جهات اتصال بعد</p>';
 }
@@ -153,10 +207,54 @@ async function openChat(id, name){
   document.getElementById("chatView").style.display="flex";
   const r = await api("/api/messages/"+id);
   document.getElementById("msgs").innerHTML=""; (r.messages||[]).forEach(addBubble);
+  socket.emit("read",{peer:id});
+  const pr = await api("/api/presence");
+  document.getElementById("peerStatus").textContent = (pr.online||[]).includes(id) ? "متصل الآن 🟢" : "غير متصل";
+  loadRating(id);
 }
 function closeChat(){ showView("chatsView"); }
-function addBubble(m){ const d=document.createElement("div"); d.className="bubble "+(m.from===me.id?"me":"them"); d.textContent=m.text; const box=document.getElementById("msgs"); box.appendChild(d); box.scrollTop=box.scrollHeight; }
-function sendMsg(){ const i=document.getElementById("msgInput"); const text=i.value.trim(); if(!text||!peer) return; socket.emit("send",{to:peer,text}); i.value=""; }
+let replyTo = null, recorder = null, recChunks = [];
+function addBubble(m){
+  const d = document.createElement("div"); d.className = "bubble " + (m.from===me.id?"me":"them"); d.id = "msg-"+m.id;
+  const time = new Date(m.at).toLocaleTimeString("ar",{hour:"2-digit",minute:"2-digit"});
+  let inner = "";
+  if (m.replyTo) inner += `<div class="muted" style="font-size:12px">↩ رد على رسالة</div>`;
+  if (m.kind==="image" && m.media) inner += `<img src="/api/media/${m.media}" style="max-width:100%;border-radius:8px">`;
+  else if (m.kind==="voice" && m.media) inner += `<audio controls src="/api/media/${m.media}" style="width:200px"></audio>`;
+  else inner += `<span class="mtext">${esc(m.text)}${m.edited?" (معدّلة)":""}</span>`;
+  inner += `<div class="muted" style="font-size:11px;text-align:left">${time} ${m.from===me.id?`<span class="ticks">${m.read?"✓✓":"✓"}</span>`:""}</div>`;
+  inner += `<div style="font-size:12px"><a href="#" onclick="setReply('${m.id}');return false">رد</a>${m.from===me.id&&m.kind==="text"?` · <a href="#" onclick="editMsg('${m.id}');return false">تعديل</a> · <a href="#" onclick="delMsg('${m.id}');return false">حذف</a>`:""}</div>`;
+  d.innerHTML = inner;
+  const box = document.getElementById("msgs"); box.appendChild(d); box.scrollTop = box.scrollHeight;
+}
+function setReply(id){ replyTo = id; const b = document.getElementById("replyBar"); b.style.display="block"; b.innerHTML = `↩ ترد على رسالة <a href="#" onclick="replyTo=null;document.getElementById('replyBar').style.display='none';return false">إلغاء</a>`; }
+function editMsg(id){ const el = document.getElementById("msg-"+id); const cur = el.querySelector(".mtext").textContent.replace(" (معدّلة)",""); const t = prompt("تعديل الرسالة:", cur); if (t) socket.emit("edit",{id, text:t}); }
+function delMsg(id){ if (confirm("حذف الرسالة؟")) socket.emit("delete",{id}); }
+function addEmoji(e){ document.getElementById("msgInput").value += e; document.getElementById("msgInput").focus(); }
+let typingSent = 0;
+function onTyping(){ const now = Date.now(); if (now - typingSent > 1500) { typingSent = now; socket.emit("typing",{to:peer}); } }
+function sendMsg(){ const i=document.getElementById("msgInput"); const text=i.value.trim(); if(!text||!peer) return; socket.emit("send",{to:peer,text,kind:"text",replyTo}); replyTo=null; document.getElementById("replyBar").style.display="none"; i.value=""; }
+async function sendImage(input){
+  const f = input.files[0]; if (!f || !peer) return;
+  const img = await new Promise(res => { const r = new FileReader(); r.onload = () => res(r.result); r.readAsDataURL(f); });
+  socket.emit("send",{to:peer, kind:"image", media:img}); input.value="";
+}
+async function toggleVoice(){
+  const btn = document.getElementById("micBtn");
+  if (recorder && recorder.state === "recording") { recorder.stop(); return; }
+  try {
+    const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+    recorder = new MediaRecorder(stream); recChunks = [];
+    recorder.ondataavailable = e => recChunks.push(e.data);
+    recorder.onstop = async () => {
+      stream.getTracks().forEach(t=>t.stop()); btn.textContent = "🎤";
+      const blob = new Blob(recChunks, { type: recorder.mimeType || "audio/webm" });
+      const data = await new Promise(res => { const r = new FileReader(); r.onload = () => res(r.result); r.readAsDataURL(blob); });
+      if (peer) socket.emit("send",{to:peer, kind:"voice", media:data});
+    };
+    recorder.start(); btn.textContent = "⏹️";
+  } catch { toast("تعذّر فتح الميكروفون"); }
+}
 async function loadMoments(){
   const r = await api("/api/moments");
   document.getElementById("momentList").innerHTML = (r.moments||[]).map(m=>`<div class="moment"><b>${esc(m.user.name)}</b> <span class="muted">${new Date(m.at).toLocaleString("ar")}</span><p>${esc(m.text)}</p><span class="like" onclick="likeMoment('${m.id}')">❤️ ${m.likes.length}</span></div>`).join("") || '<p class="muted">لا لحظات بعد</p>';
@@ -179,6 +277,43 @@ async function vUploadId(){
   const img = await new Promise(res => { const r = new FileReader(); r.onload = () => res(r.result); r.readAsDataURL(f); });
   const r = await api("/api/verify/id/upload", {method:"POST", body: JSON.stringify({image: img})});
   toast(r.ok ? "رُفعت البطاقة — قيد المراجعة ⏳" : "تعذّر الرفع (صورة حتى 2MB)");
+}
+async function showWallet(){
+  const c = document.getElementById("walletCard"); c.style.display = c.style.display==="none" ? "block" : "none";
+  if (c.style.display==="none") return;
+  const r = await api("/api/wallet");
+  document.getElementById("wBal").textContent = r.balance;
+  document.getElementById("wLedger").innerHTML = (r.ledger||[]).map(e=>`<div class="row"><div style="flex:1">${esc(e.type)} <span class="muted">${esc(e.note)}</span></div><b>${e.amount>0?"+":""}${e.amount} دج</b><span class="muted">${e.status==="pending"?"⏳":e.status==="rejected"?"❌":"✅"}</span></div>`).join("") || '<p class="muted">لا عمليات بعد</p>';
+}
+async function wTopup(){
+  const r = await api("/api/wallet/topup",{method:"POST",body:JSON.stringify({amount:Number(document.getElementById("wTopAmount").value), baridiRef:document.getElementById("wTopRef").value})});
+  toast(r.ok ? "أُرسل طلب الشحن — بانتظار تأكيد بريدي موب ⏳" : "تحقق من المبلغ والمرجع"); showWallet();
+}
+async function wSetPin(){
+  const r = await api("/api/wallet/pin/set",{method:"POST",body:JSON.stringify({pin:document.getElementById("wPinSet").value})});
+  toast(r.ok ? "حُفظ رمز المحفظة 🔐" : "الرمز يجب أن يكون 4-6 أرقام");
+}
+async function wTransfer(){
+  const r = await api("/api/wallet/transfer",{method:"POST",body:JSON.stringify({to:document.getElementById("wTo").value.trim(), amount:Number(document.getElementById("wAmount").value), pin:document.getElementById("wPin1").value})});
+  toast(r.ok ? "تم التحويل ✅" : r.error==="insufficient_balance" ? "رصيد غير كافٍ" : r.error==="bad_pin" ? "رمز خاطئ" : r.error==="pin_not_set" ? "عيّن رمز المحفظة أولًا" : "تحقق من البيانات"); showWallet();
+}
+async function wWithdraw(){
+  const r = await api("/api/wallet/withdraw",{method:"POST",body:JSON.stringify({ccp:document.getElementById("wCcp").value, amount:Number(document.getElementById("wWAmount").value), pin:document.getElementById("wPin2").value})});
+  toast(r.ok ? "أُرسل طلب السحب ⏳" : r.error==="id_verification_required" ? "وثّق هويتك أولًا ✅" : "تحقق من البيانات"); showWallet();
+}
+function starStr(avg){ const full = Math.round(avg); return "★".repeat(full) + "☆".repeat(5-full); }
+async function loadRating(username){
+  const r = await api("/api/ratings/"+username);
+  if (!r.summary) return;
+  document.getElementById("peerRating").textContent = `${starStr(r.trust.stars)} ${r.trust.stars}/5 · ${r.trust.tier} · تقييمات المستخدمين: ${r.summary.average} (${r.summary.count})`;
+  const mine = r.myRating || 0;
+  document.getElementById("rateStars").innerHTML = r.eligibility?.eligible
+    ? [1,2,3,4,5].map(n=>`<button style="width:auto;background:none;border:0;font-size:22px;color:${n<=mine?"#f59e0b":"#ccc"}" onclick="ratePeer(${n})">★</button>`).join("") + `<span class="muted">${r.eligibility.basis==="transaction"?"تقييم موثّق بمعاملة":"تقييم محادثة"}</span>`
+    : `<span class="muted">التقييم متاح بعد معاملة مالية أو 20 رسالة متبادلة</span>`;
+}
+async function ratePeer(n){
+  const r = await api("/api/ratings",{method:"POST",body:JSON.stringify({to:peer, stars:n})});
+  if (r.ok) { toast("شكرًا، سُجّل تقييمك ⭐"); loadRating(peer); } else toast("غير مؤهل للتقييم بعد");
 }
 if (token) enter();
 </script>
