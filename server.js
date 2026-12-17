@@ -146,6 +146,85 @@ app.post("/api/verify/id/upload", express.json({ limit: "3mb" }), auth, rateLimi
   res.json({ ok: true, status: "pending" });
 });
 
+// --- Cash wallet (DZD) with BaridiMob manual settlement ---
+// BaridiMob has no public third-party API; top-ups/withdrawals settle via Algérie Poste CCP with admin confirmation.
+db.ledger = db.ledger || [];
+function walletOf(u) { u.wallet = u.wallet || { balance: 0 }; return u.wallet; }
+function addLedger(u, type, amount, note, status) {
+  const e = { id: crypto.randomBytes(6).toString("hex"), user: u.id, type, amount, note: note || "", status: status || "done", at: Date.now() };
+  db.ledger.push(e); return e;
+}
+app.get("/api/wallet", auth, (req, res) => {
+  const w = walletOf(req.user);
+  res.json({ balance: w.balance, currency: "DZD", ledger: db.ledger.filter(e => e.user === req.user.id).slice(-50).reverse() });
+});
+app.post("/api/wallet/topup", auth, rateLimit(60000, 5), (req, res) => {
+  const amount = Number(req.body?.amount);
+  const ref = String(req.body?.baridiRef || "").trim();
+  if (!amount || amount < 100 || amount > 100000) return res.status(400).json({ error: "invalid_amount" });
+  if (!ref || ref.length < 4) return res.status(400).json({ error: "missing_baridi_ref" });
+  const e = addLedger(req.user, "topup_request", amount, "BaridiMob ref: " + ref.slice(0, 60), "pending");
+  save(); res.json({ ok: true, entry: e, note: "سيُضاف الرصيد بعد تأكيد الدفع عبر بريدي موب" });
+});
+app.post("/api/wallet/pin/set", auth, rateLimit(60000, 5), (req, res) => {
+  const pin = String(req.body?.pin || "");
+  if (!/^\d{4,6}$/.test(pin)) return res.status(400).json({ error: "invalid_pin" });
+  const w = walletOf(req.user);
+  w.pinHash = crypto.createHash("sha256").update(pin + req.user.salt).digest("hex");
+  w.pinFails = 0; save();
+  res.json({ ok: true });
+});
+function checkPin(req, res) {
+  const w = walletOf(req.user);
+  if (!w.pinHash) { res.status(400).json({ error: "pin_not_set" }); return false; }
+  if ((w.pinFails || 0) >= 5) { res.status(429).json({ error: "wallet_locked" }); return false; }
+  const ok = crypto.createHash("sha256").update(String(req.body?.pin || "") + req.user.salt).digest("hex") === w.pinHash;
+  if (!ok) { w.pinFails = (w.pinFails || 0) + 1; save(); res.status(401).json({ error: "bad_pin" }); return false; }
+  w.pinFails = 0; save(); return true;
+}
+app.post("/api/wallet/transfer", auth, rateLimit(60000, 20), (req, res) => {
+  if (!checkPin(req, res)) return;
+  const amount = Number(req.body?.amount);
+  const target = db.users[String(req.body?.to || "")];
+  if (!target || target.id === req.user.id) return res.status(400).json({ error: "invalid_recipient" });
+  if (!amount || amount < 10) return res.status(400).json({ error: "invalid_amount" });
+  const w = walletOf(req.user);
+  if (w.balance < amount) return res.status(400).json({ error: "insufficient_balance" });
+  w.balance -= amount; walletOf(target).balance += amount;
+  addLedger(req.user, "transfer_out", -amount, "إلى " + target.username);
+  addLedger(target, "transfer_in", amount, "من " + req.user.username);
+  save(); res.json({ ok: true, balance: w.balance });
+});
+app.post("/api/wallet/withdraw", auth, rateLimit(60000, 5), (req, res) => {
+  if (!checkPin(req, res)) return;
+  if (req.user.verif?.id !== "approved") return res.status(403).json({ error: "id_verification_required" });
+  const amount = Number(req.body?.amount);
+  const ccp = String(req.body?.ccp || "").replace(/\s/g, "");
+  if (!amount || amount < 500) return res.status(400).json({ error: "invalid_amount" });
+  if (!/^\d{10,20}$/.test(ccp)) return res.status(400).json({ error: "invalid_ccp" });
+  const w = walletOf(req.user);
+  if (w.balance < amount) return res.status(400).json({ error: "insufficient_balance" });
+  w.balance -= amount;
+  const e = addLedger(req.user, "withdraw_request", -amount, "CCP: " + ccp, "pending");
+  save(); res.json({ ok: true, entry: e, balance: w.balance });
+});
+app.get("/api/admin/wallet/pending", adminOnly, (req, res) => {
+  res.json({ pending: db.ledger.filter(e => e.status === "pending") });
+});
+app.post("/api/admin/wallet/decide", adminOnly, (req, res) => {
+  const e = db.ledger.find(x => x.id === String(req.body?.id || ""));
+  if (!e || e.status !== "pending") return res.status(404).json({ error: "not_found" });
+  const u = db.users[e.user];
+  if (req.body?.approve) {
+    e.status = "done";
+    if (e.type === "topup_request") walletOf(u).balance += e.amount;
+  } else {
+    e.status = "rejected";
+    if (e.type === "withdraw_request") walletOf(u).balance += Math.abs(e.amount);
+  }
+  save(); res.json({ ok: true, entry: e });
+});
+
 function adminOnly(req, res, next) {
   if (!process.env.ADMIN_KEY || req.headers["x-admin-key"] !== process.env.ADMIN_KEY) return res.status(403).json({ error: "forbidden" });
   next();
@@ -212,6 +291,17 @@ app.post("/api/login", rateLimit(60000, 20), loginGuard, algeriaOnly, (req, res)
 });
 
 app.get("/api/me", auth, (req, res) => res.json({ user: publicUser(req.user), contacts: req.user.contacts.map(id => db.users[id] && publicUser(db.users[id])).filter(Boolean) }));
+const QRCode = require("qrcode");
+app.get("/api/qr/:username", (req, res, next) => { if (req.query.t) req.headers.authorization = "Bearer " + req.query.t; next(); }, auth, async (req, res) => {
+  const target = db.users[String(req.params.username || "")];
+  if (!target) return res.status(404).json({ error: "not_found" });
+  const base = process.env.PUBLIC_URL || (req.protocol + "://" + req.get("host"));
+  try {
+    const svg = await QRCode.toString(base + "/?add=" + target.username, { type: "svg", margin: 1, width: 260 });
+    res.type("image/svg+xml").send(svg);
+  } catch { res.status(500).json({ error: "qr_failed" }); }
+});
+
 app.get("/api/search", auth, (req, res) => {
   const q = String(req.query.q || "").toLowerCase();
   const found = Object.values(db.users).filter(u => u.id !== req.user.id && (u.username.includes(q) || u.name.toLowerCase().includes(q))).slice(0, 20).map(publicUser);
@@ -229,7 +319,7 @@ app.get("/api/chats", auth, (req, res) => {
   const mine = db.messages.filter(m => m.from === req.user.id || m.to === req.user.id);
   const peers = {};
   for (const m of mine) { const p = m.from === req.user.id ? m.to : m.from; if (!peers[p] || peers[p].at < m.at) peers[p] = m; }
-  res.json({ chats: Object.entries(peers).map(([id, m]) => ({ user: db.users[id] ? publicUser(db.users[id]) : { id, name: id }, last: m.text, at: m.at })).sort((a, b) => b.at - a.at) });
+  res.json({ chats: Object.entries(peers).map(([id, m]) => ({ user: db.users[id] ? publicUser(db.users[id]) : { id, name: id }, last: m.kind === "image" ? "🖼️ صورة" : m.kind === "voice" ? "🎤 رسالة صوتية" : m.text, at: m.at, unread: db.messages.filter(x => x.from === id && x.to === req.user.id && !x.read).length })).sort((a, b) => b.at - a.at) });
 });
 app.get("/api/messages/:peer", auth, (req, res) => {
   const peer = req.params.peer;
@@ -259,18 +349,59 @@ io.use((socket, next) => {
   if (!u) return next(new Error("unauthorized"));
   socket.user = u; next();
 });
+const online = new Set();
 io.on("connection", (socket) => {
   socket.join("u:" + socket.user.id);
-  socket.on("send", ({ to, text }) => {
+  online.add(socket.user.id);
+  io.emit("presence", { user: socket.user.id, online: true });
+  socket.on("disconnect", () => { online.delete(socket.user.id); io.emit("presence", { user: socket.user.id, online: false }); });
+  socket.on("send", ({ to, text, kind, media, replyTo }) => {
     const target = db.users[String(to || "")];
+    if (!target) return;
+    const k = ["text", "image", "voice"].includes(kind) ? kind : "text";
     const clean = String(text || "").slice(0, 2000);
-    if (!target || !clean) return;
-    const m = { id: crypto.randomBytes(6).toString("hex"), from: socket.user.id, to: target.id, text: clean, at: Date.now() };
-    db.messages.push(m); save();
-    io.to("u:" + target.id).emit("message", m);
-    socket.emit("message", m);
+    let mediaFile = null;
+    if (k !== "text") {
+      const m = String(media || "").match(/^data:(image\/(jpeg|png|webp)|audio\/(webm|ogg|mp4));base64,([A-Za-z0-9+/=]+)$/);
+      if (!m) return;
+      const buf = Buffer.from(m[4], "base64");
+      if (buf.length > 2 * 1024 * 1024) return;
+      const dir = path.join(DATA_DIR, "media"); fs.mkdirSync(dir, { recursive: true });
+      const ext = m[1].split("/")[1].replace("jpeg", "jpg");
+      mediaFile = crypto.randomBytes(8).toString("hex") + "." + ext;
+      fs.writeFileSync(path.join(dir, mediaFile), buf);
+    } else if (!clean) return;
+    const msg = { id: crypto.randomBytes(6).toString("hex"), from: socket.user.id, to: target.id, kind: k, text: clean, media: mediaFile, replyTo: replyTo || null, read: false, edited: false, at: Date.now() };
+    db.messages.push(msg); save();
+    io.to("u:" + target.id).emit("message", msg);
+    socket.emit("message", msg);
+  });
+  socket.on("read", ({ peer }) => {
+    let changed = false;
+    for (const m of db.messages) if (m.from === peer && m.to === socket.user.id && !m.read) { m.read = true; changed = true; }
+    if (changed) { save(); io.to("u:" + String(peer || "")).emit("read", { by: socket.user.id }); }
+  });
+  socket.on("edit", ({ id, text }) => {
+    const m = db.messages.find(x => x.id === id && x.from === socket.user.id);
+    if (!m || m.kind !== "text") return;
+    m.text = String(text || "").slice(0, 2000); m.edited = true; save();
+    io.to("u:" + m.to).emit("edited", m); socket.emit("edited", m);
+  });
+  socket.on("delete", ({ id }) => {
+    const i = db.messages.findIndex(x => x.id === id && x.from === socket.user.id);
+    if (i < 0) return;
+    const [m] = db.messages.splice(i, 1); save();
+    io.to("u:" + m.to).emit("deleted", { id }); socket.emit("deleted", { id });
   });
   socket.on("typing", ({ to }) => io.to("u:" + String(to || "")).emit("typing", { from: socket.user.id }));
 });
+
+app.get("/api/media/:file", (req, res) => {
+  const f = path.basename(String(req.params.file || ""));
+  const p = path.join(DATA_DIR, "media", f);
+  if (!fs.existsSync(p)) return res.status(404).send("not_found");
+  res.sendFile(p);
+});
+app.get("/api/presence", auth, (req, res) => res.json({ online: [...online] }));
 
 server.listen(process.env.PORT || 3000, () => console.log("OussChat listening"));
