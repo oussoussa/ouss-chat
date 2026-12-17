@@ -9,13 +9,35 @@ const { Server } = require("socket.io");
 const app = express();
 const server = http.createServer(app);
 const io = new Server(server, { cors: { origin: "*" } });
+app.disable("x-powered-by");
+app.set("trust proxy", 1);
 app.use(express.json({ limit: "100kb" }));
 app.use((req, res, next) => {
   res.setHeader("X-Content-Type-Options", "nosniff");
   res.setHeader("X-Frame-Options", "DENY");
   res.setHeader("Referrer-Policy", "no-referrer");
-  res.setHeader("Content-Security-Policy", "default-src 'self'; script-src 'self' 'unsafe-inline' https://accounts.google.com https://connect.facebook.net; style-src 'self' 'unsafe-inline' https://accounts.google.com; connect-src 'self' ws: wss: https://accounts.google.com https://graph.facebook.com; frame-src https://accounts.google.com https://www.facebook.com https://www.openstreetmap.org; img-src 'self' data: https:");
-  res.setHeader("Strict-Transport-Security", "max-age=31536000; includeSubDomains");
+  res.setHeader("Permissions-Policy", "camera=(self), microphone=(self), geolocation=(self), payment=(), usb=()");
+  res.setHeader("Cross-Origin-Opener-Policy", "same-origin");
+  res.setHeader("Cross-Origin-Resource-Policy", "same-origin");
+  res.setHeader("Content-Security-Policy", "default-src 'self'; script-src 'self' 'unsafe-inline' https://accounts.google.com https://connect.facebook.net; style-src 'self' 'unsafe-inline' https://accounts.google.com; connect-src 'self' ws: wss: https://accounts.google.com https://graph.facebook.com; frame-src https://accounts.google.com https://www.facebook.com https://www.openstreetmap.org; img-src 'self' data: https:; object-src 'none'; base-uri 'self'; form-action 'self'");
+  res.setHeader("Strict-Transport-Security", "max-age=63072000; includeSubDomains; preload");
+  next();
+});
+// CSRF defence: state-changing API calls must come from our own origin when Origin is present
+app.use("/api", (req, res, next) => {
+  if (req.method !== "GET" && req.headers.origin) {
+    try { if (new URL(req.headers.origin).host !== req.headers.host) return res.status(403).json({ error: "bad_origin" }); } catch { return res.status(403).json({ error: "bad_origin" }); }
+  }
+  next();
+});
+// Global per-IP rate limit
+const ipHits = new Map();
+app.use("/api", (req, res, next) => {
+  const ip = req.ip || req.socket.remoteAddress || "?";
+  const now = Date.now();
+  const arr = (ipHits.get(ip) || []).filter(t => now - t < 60000);
+  arr.push(now); ipHits.set(ip, arr);
+  if (arr.length > 300) return res.status(429).json({ error: "rate_limited" });
   next();
 });
 app.use(express.static(path.join(__dirname, "public")));
@@ -45,6 +67,29 @@ const DB_FILE = path.join(DATA_DIR, "data.json");
 let db = { users: {}, messages: [], moments: [] };
 try { db = JSON.parse(fs.readFileSync(DB_FILE, "utf8")); } catch {}
 function save() { try { fs.mkdirSync(DATA_DIR, { recursive: true }); fs.writeFileSync(DB_FILE, JSON.stringify(db)); } catch {} }
+// Security audit log (append-only)
+function audit(event, detail) {
+  try { fs.appendFileSync(path.join(DATA_DIR, "audit.log"), JSON.stringify({ at: new Date().toISOString(), event, detail }) + "\n"); } catch {}
+}
+// Encrypt sensitive files at rest (ID images) with AES-256-GCM
+const ENC_KEY = crypto.createHash("sha256").update((process.env.SECRET || "dev") + ":enc").digest();
+function encryptBuf(buf) {
+  const iv = crypto.randomBytes(12);
+  const c = crypto.createCipheriv("aes-256-gcm", ENC_KEY, iv);
+  const enc = Buffer.concat([c.update(buf), c.final()]);
+  return Buffer.concat([iv, c.getAuthTag(), enc]);
+}
+// TOTP two-factor (RFC 6238)
+function totpCode(secretHex, t = Date.now()) {
+  const buf = Buffer.alloc(8); buf.writeBigUInt64BE(BigInt(Math.floor(t / 30000)));
+  const h = crypto.createHmac("sha1", Buffer.from(secretHex, "hex")).update(buf).digest();
+  const off = h[h.length - 1] & 0xf;
+  return String(((h.readUInt32BE(off) & 0x7fffffff) % 1000000)).padStart(6, "0");
+}
+function totpValid(secretHex, code) {
+  const c = String(code || "").padStart(6, "0");
+  return [-30000, 0, 30000].some(d => { const v = totpCode(secretHex, Date.now() + d); return v.length === c.length && crypto.timingSafeEqual(Buffer.from(v), Buffer.from(c)); });
+}
 
 function hash(pw, salt) { return crypto.scryptSync(pw, salt, 64, { N: 32768, r: 8, p: 1, maxmem: 128 * 1024 * 1024 }).toString("hex"); }
 const SECRET = process.env.SECRET || crypto.randomBytes(32).toString("hex");
@@ -69,8 +114,44 @@ function verifyToken(t) {
 function publicUser(u) {
   const v = u.verif || {};
   return { id: u.id, username: u.username, name: u.name, avatar: u.avatar || "🙂", bio: u.bio || "",
-    verified: v.id === "approved", verif: { email: !!v.email, phone: !!v.phone, id: v.id || "none" } };
+    verified: v.id === "approved", verif: { email: !!v.email, phone: !!v.phone, id: v.id || "none" },
+    linked: { google: !!u.social?.google, facebook: !!u.social?.facebook } };
 }
+
+// Link other platforms to the OussChat account (attach Google/Facebook to the signed-in user)
+app.post("/api/link/google", auth, rateLimit(60000, 10), async (req, res) => {
+  try {
+    const r = await fetch("https://oauth2.googleapis.com/tokeninfo?id_token=" + encodeURIComponent(String(req.body?.idToken || "")));
+    const j = await r.json();
+    if (!r.ok || !j.sub) return res.status(401).json({ error: "invalid_google_token" });
+    if (process.env.GOOGLE_CLIENT_ID && j.aud !== process.env.GOOGLE_CLIENT_ID) return res.status(401).json({ error: "invalid_google_token" });
+    const clash = Object.values(db.users).find(x => x.id !== req.user.id && x.social?.google === j.sub);
+    if (clash) return res.status(409).json({ error: "already_linked" });
+    req.user.social = req.user.social || {}; req.user.social.google = j.sub;
+    if (j.email) { req.user.email = j.email; req.user.verif = req.user.verif || {}; req.user.verif.email = true; }
+    audit("link_google", req.user.id); save();
+    res.json({ ok: true, user: publicUser(req.user) });
+  } catch { res.status(502).json({ error: "google_unreachable" }); }
+});
+app.post("/api/link/facebook", auth, rateLimit(60000, 10), async (req, res) => {
+  try {
+    const r = await fetch("https://graph.facebook.com/me?fields=id,name,email&access_token=" + encodeURIComponent(String(req.body?.accessToken || "")));
+    const j = await r.json();
+    if (!r.ok || !j.id) return res.status(401).json({ error: "invalid_facebook_token" });
+    const clash = Object.values(db.users).find(x => x.id !== req.user.id && x.social?.facebook === j.id);
+    if (clash) return res.status(409).json({ error: "already_linked" });
+    req.user.social = req.user.social || {}; req.user.social.facebook = j.id;
+    audit("link_facebook", req.user.id); save();
+    res.json({ ok: true, user: publicUser(req.user) });
+  } catch { res.status(502).json({ error: "facebook_unreachable" }); }
+});
+app.post("/api/link/unlink", auth, (req, res) => {
+  const p = String(req.body?.provider || "");
+  if (!["google", "facebook"].includes(p)) return res.status(400).json({ error: "bad_provider" });
+  if (req.user.social) delete req.user.social[p];
+  audit("unlink_" + p, req.user.id); save();
+  res.json({ ok: true, user: publicUser(req.user) });
+});
 
 // --- Account verification: email code, phone code, ID card review ---
 const nodemailer = require("nodemailer");
@@ -138,10 +219,11 @@ app.post("/api/verify/id/upload", express.json({ limit: "3mb" }), auth, rateLimi
   if (buf.length > 2 * 1024 * 1024) return res.status(400).json({ error: "image_too_large" });
   const dir = path.join(DATA_DIR, "ids");
   fs.mkdirSync(dir, { recursive: true });
-  const file = req.user.id + "-" + Date.now() + "." + (m[1] === "jpeg" ? "jpg" : m[1]);
-  fs.writeFileSync(path.join(dir, file), buf);
+  const file = req.user.id + "-" + Date.now() + "." + (m[1] === "jpeg" ? "jpg" : m[1]) + ".enc";
+  fs.writeFileSync(path.join(dir, file), encryptBuf(buf)); // encrypted at rest
   req.user.verif = req.user.verif || {};
   req.user.verif.id = "pending"; req.user.idFile = file;
+  audit("id_upload", req.user.id);
   save();
   res.json({ ok: true, status: "pending" });
 });
@@ -273,7 +355,10 @@ app.post("/api/orders/:id/cancel", auth, (req, res) => {
 });
 
 function adminOnly(req, res, next) {
-  if (!process.env.ADMIN_KEY || req.headers["x-admin-key"] !== process.env.ADMIN_KEY) return res.status(403).json({ error: "forbidden" });
+  const given = String(req.headers["x-admin-key"] || "");
+  const expected = process.env.ADMIN_KEY || "";
+  const ok = expected && given.length === expected.length && crypto.timingSafeEqual(Buffer.from(given), Buffer.from(expected));
+  if (!ok) { audit("admin_denied", req.ip || "?"); return res.status(403).json({ error: "forbidden" }); }
   next();
 }
 app.get("/api/admin/id/pending", adminOnly, (req, res) => {
@@ -371,10 +456,34 @@ app.post("/api/login", rateLimit(60000, 20), loginGuard, algeriaOnly, (req, res)
   if (!ok) {
     const rec = loginFails.get(username || "") || { count: 0, at: 0 };
     rec.count++; rec.at = Date.now(); loginFails.set(username || "", rec);
+    audit("login_fail", String(username || ""));
     return res.status(401).json({ error: "bad_credentials" });
   }
+  if (u.totpSecret && !totpValid(u.totpSecret, req.body?.totp)) return res.status(401).json({ error: "totp_required" });
   loginFails.delete(username || "");
+  audit("login_ok", u.id);
   res.json({ token: tokenFor(u), user: publicUser(u) });
+});
+
+// Two-factor setup (TOTP) + password change (old sessions die: token is bound to pwHash)
+app.post("/api/security/totp/setup", auth, (req, res) => {
+  req.user.totpPending = crypto.randomBytes(20).toString("hex"); save();
+  res.json({ secret: req.user.totpPending });
+});
+app.post("/api/security/totp/confirm", auth, (req, res) => {
+  if (!req.user.totpPending || !totpValid(req.user.totpPending, req.body?.code)) return res.status(400).json({ error: "bad_code" });
+  req.user.totpSecret = req.user.totpPending; delete req.user.totpPending;
+  audit("totp_enabled", req.user.id); save(); res.json({ ok: true });
+});
+app.post("/api/security/password", auth, (req, res) => {
+  const cur = hash(String(req.body?.current || ""), req.user.salt);
+  if (!crypto.timingSafeEqual(Buffer.from(cur), Buffer.from(req.user.pwHash))) return res.status(401).json({ error: "bad_credentials" });
+  const next = String(req.body?.next || "");
+  if (next.length < 8) return res.status(400).json({ error: "weak_password" });
+  req.user.salt = crypto.randomBytes(16).toString("hex");
+  req.user.pwHash = hash(next, req.user.salt);
+  audit("password_change", req.user.id); save();
+  res.json({ ok: true, token: tokenFor(req.user) });
 });
 
 app.get("/api/me", auth, (req, res) => res.json({ user: publicUser(req.user), contacts: req.user.contacts.map(id => db.users[id] && publicUser(db.users[id])).filter(Boolean) }));
@@ -417,7 +526,16 @@ const MOMENT_CATEGORIES = ["commercial", "entertainment", "news"];
 app.get("/api/moments", auth, (req, res) => {
   const visible = new Set([req.user.id, ...req.user.contacts]);
   const cat = MOMENT_CATEGORIES.includes(req.query.category) ? req.query.category : null;
-  res.json({ moments: db.moments.filter(m => visible.has(m.from) && (!cat || (m.category || "entertainment") === cat)).slice(-50).reverse().map(m => ({ ...m, user: db.users[m.from] ? publicUser(db.users[m.from]) : { name: m.from } })) });
+  // The rating system ranks the feed: author trust stars dominate, then engagement, then freshness.
+  const ranked = db.moments.filter(m => visible.has(m.from) && (!cat || (m.category || "entertainment") === cat)).map(m => {
+    const author = db.users[m.from];
+    const trustStars = author ? trustView(author).stars : 1;
+    const ageHours = Math.max(0, (Date.now() - m.at) / 3600000);
+    const freshness = Math.max(0, 20 - ageHours); // decays over ~20h
+    const rank = trustStars * 20 + (m.likes?.length || 0) * 3 + freshness;
+    return { m, rank, trustStars };
+  }).sort((a, b) => b.rank - a.rank).slice(0, 50);
+  res.json({ moments: ranked.map(({ m, trustStars }, i) => ({ ...m, featured: i < 3 && trustStars >= 3.5, authorStars: trustStars, user: db.users[m.from] ? publicUser(db.users[m.from]) : { name: m.from } })) });
 });
 app.post("/api/moments", express.json({ limit: "3mb" }), auth, (req, res) => {
   const text = String(req.body?.text || "").slice(0, 500);
@@ -449,6 +567,50 @@ app.post("/api/moments/:id/like", auth, (req, res) => {
   save(); res.json({ ok: true, likes: m.likes.length });
 });
 
+// --- Groups: one group per account (as creator) ---
+db.groups = db.groups || [];
+db.groupMessages = db.groupMessages || [];
+app.post("/api/groups", auth, rateLimit(60000, 5), (req, res) => {
+  if (db.groups.some(g => g.owner === req.user.id)) return res.status(409).json({ error: "one_group_only", note: "لا يُسمح بأكثر من مجموعة واحدة لكل حساب" });
+  const name = String(req.body?.name || "").trim().slice(0, 40);
+  if (!name) return res.status(400).json({ error: "name_required" });
+  const members = [...new Set((Array.isArray(req.body?.members) ? req.body.members : []).filter(id => req.user.contacts.includes(id)))].slice(0, 50);
+  const g = { id: crypto.randomBytes(6).toString("hex"), name, owner: req.user.id, members: [req.user.id, ...members], createdAt: Date.now() };
+  db.groups.push(g); audit("group_create", req.user.id); save();
+  res.json({ ok: true, group: g });
+});
+app.get("/api/groups", auth, (req, res) => {
+  res.json({ groups: db.groups.filter(g => g.members.includes(req.user.id)).map(g => ({ ...g, memberUsers: g.members.map(id => db.users[id] && publicUser(db.users[id])).filter(Boolean) })) });
+});
+app.post("/api/groups/:id/members", auth, (req, res) => {
+  const g = db.groups.find(x => x.id === req.params.id && x.owner === req.user.id);
+  if (!g) return res.status(403).json({ error: "owner_only" });
+  const target = String(req.body?.username || "");
+  if (!req.user.contacts.includes(target)) return res.status(400).json({ error: "contacts_only" });
+  if (!g.members.includes(target)) g.members.push(target);
+  save(); res.json({ ok: true, group: g });
+});
+app.post("/api/groups/:id/leave", auth, (req, res) => {
+  const g = db.groups.find(x => x.id === req.params.id && x.members.includes(req.user.id));
+  if (!g) return res.status(404).json({ error: "not_found" });
+  if (g.owner === req.user.id) return res.status(400).json({ error: "owner_cannot_leave", note: "المالك يحذف المجموعة بدل المغادرة" });
+  g.members = g.members.filter(id => id !== req.user.id); save();
+  res.json({ ok: true });
+});
+app.delete("/api/groups/:id", auth, (req, res) => {
+  const idx = db.groups.findIndex(x => x.id === req.params.id && x.owner === req.user.id);
+  if (idx < 0) return res.status(403).json({ error: "owner_only" });
+  const [g] = db.groups.splice(idx, 1);
+  db.groupMessages = db.groupMessages.filter(m => m.group !== g.id);
+  audit("group_delete", req.user.id); save();
+  res.json({ ok: true });
+});
+app.get("/api/groups/:id/messages", auth, (req, res) => {
+  const g = db.groups.find(x => x.id === req.params.id && x.members.includes(req.user.id));
+  if (!g) return res.status(403).json({ error: "not_member" });
+  res.json({ messages: db.groupMessages.filter(m => m.group === g.id).slice(-200) });
+});
+
 // Real-time messaging
 io.use((socket, next) => {
   const u = verifyToken(socket.handshake.auth?.token || "");
@@ -458,10 +620,28 @@ io.use((socket, next) => {
 const online = new Set();
 io.on("connection", (socket) => {
   socket.join("u:" + socket.user.id);
+  for (const g of db.groups.filter(g => g.members.includes(socket.user.id))) socket.join("g:" + g.id);
+  socket.on("groupSend", ({ groupId, text }) => {
+    const g = db.groups.find(x => x.id === String(groupId || "") && x.members.includes(socket.user.id));
+    if (!g) return;
+    const now = Date.now();
+    socket.msgTimes = (socket.msgTimes || []).filter(t => now - t < 10000);
+    if (socket.msgTimes.length >= 30) return;
+    socket.msgTimes.push(now);
+    const clean = String(text || "").slice(0, 2000);
+    if (!clean) return;
+    const msg = { id: crypto.randomBytes(6).toString("hex"), group: g.id, from: socket.user.id, text: clean, at: Date.now() };
+    db.groupMessages.push(msg); save();
+    io.to("g:" + g.id).emit("groupMessage", msg);
+  });
   online.add(socket.user.id);
   io.emit("presence", { user: socket.user.id, online: true });
   socket.on("disconnect", () => { online.delete(socket.user.id); io.emit("presence", { user: socket.user.id, online: false }); });
   socket.on("send", ({ to, text, kind, media, replyTo }) => {
+    const now = Date.now();
+    socket.msgTimes = (socket.msgTimes || []).filter(t => now - t < 10000);
+    if (socket.msgTimes.length >= 30) return; // anti-flood
+    socket.msgTimes.push(now);
     const target = db.users[String(to || "")];
     if (!target) return;
     const k = ["text", "image", "voice"].includes(kind) ? kind : "text";
