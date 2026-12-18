@@ -268,6 +268,7 @@ body.future .tabIcon{filter:drop-shadow(0 0 8px rgba(45,212,191,.9))}
       <div onclick="openSaved()" style="display:flex;align-items:center;gap:12px;padding:11px 8px;border-top:1px solid #f1f5f9;cursor:pointer"><span style="width:40px;height:40px;border-radius:12px;background:#fef9c3;display:flex;align-items:center;justify-content:center;font-size:19px">🔖</span><div style="flex:1"><b style="font-size:14px">محفوظاتي</b><div class="muted" style="font-size:12px">المنشورات التي حفظتها</div></div><span style="color:#94a3b8">‹</span></div>
       <div onclick="openProfile(me.id)" style="display:flex;align-items:center;gap:12px;padding:11px 8px;border-top:1px solid #f1f5f9;cursor:pointer"><span style="width:40px;height:40px;border-radius:12px;background:#e0e7ff;display:flex;align-items:center;justify-content:center;font-size:19px">👤</span><div style="flex:1"><b style="font-size:14px">صفحتي الشخصية</b><div class="muted" style="font-size:12px">منشوراتي ومتابِعيني</div></div><span style="color:#94a3b8">‹</span></div>
       <div onclick="toggleFuture()" style="display:flex;align-items:center;gap:12px;padding:11px 8px;border-top:1px solid #f1f5f9;cursor:pointer"><span style="width:40px;height:40px;border-radius:12px;background:linear-gradient(135deg,#0ea5e9,#8b5cf6);display:flex;align-items:center;justify-content:center;font-size:19px">🚀</span><div style="flex:1"><b style="font-size:14px">وضع المستقبل</b><div class="muted" style="font-size:12px">زجاج نيون وتدرّجات حية</div></div><span style="color:#94a3b8">‹</span></div>
+      <div onclick="openEvents()" style="display:flex;align-items:center;gap:12px;padding:11px 8px;border-top:1px solid #f1f5f9;cursor:pointer"><span style="width:40px;height:40px;border-radius:12px;background:#ffe4e6;display:flex;align-items:center;justify-content:center;font-size:19px">📅</span><div style="flex:1"><b style="font-size:14px">الفعاليات</b><div class="muted" style="font-size:12px">لقاءات ومناسبات قريبة</div></div><span style="color:#94a3b8">‹</span></div>
       <div onclick="showView('searchView',document.querySelector('[data-v=discoverView]'));openUnifiedSearch()" style="display:flex;align-items:center;gap:12px;padding:11px 8px;cursor:pointer"><span style="width:40px;height:40px;border-radius:12px;background:linear-gradient(135deg,#0d9488,#06b6d4);color:#fff;display:flex;align-items:center;justify-content:center;font-size:19px">🔎</span><div style="flex:1"><b style="font-size:14px">بحث شامل</b><div class="muted" style="font-size:12px">أشخاص · رسائل · قنوات · منشورات — من مكان واحد</div></div><span style="color:#94a3b8">‹</span></div>
       <h3 style="margin:0 4px 10px">🧭 اكتشف</h3>
       <div onclick="showView('momentsView',document.querySelector('[data-v=discoverView]'));setCat('',document.querySelector('[data-cat=&quot;&quot;]'))" style="display:flex;align-items:center;gap:12px;padding:11px 8px;border-top:1px solid #f1f5f9;cursor:pointer"><span style="width:40px;height:40px;border-radius:12px;background:#dbeafe;display:flex;align-items:center;justify-content:center;font-size:19px">📝</span><div style="flex:1"><b style="font-size:14px">منشورات المستخدمين</b><div class="muted" style="font-size:12px">كل منشورات المستخدمين</div></div><span style="color:#94a3b8">‹</span></div>
@@ -306,6 +307,7 @@ body.future .tabIcon{filter:drop-shadow(0 0 8px rgba(45,212,191,.9))}
   </section>
 
   <section id="profileView" style="display:none"><div id="profileBody"></div></section>
+<section id="eventsView" style="display:none"><div class="card"><h3>📅 الفعاليات</h3><button onclick="createEvent()">➕ أنشئ فعالية</button><div id="eventsList" style="margin-top:12px"></div></div></section>
 <section id="notifView" style="display:none"><div class="card"><h3>🔔 الإشعارات</h3><div id="notifList"></div></div></section>
 <section id="momentsView" style="display:none">
     <div class="card" style="padding-bottom:4px"><div id="storiesRow"></div><div id="peopleRail"></div><div id="trendRow"></div></div>
@@ -770,7 +772,7 @@ async function enter(){
 }
 async function logout(){ try { await api("/api/logout",{method:"POST",body:JSON.stringify({deviceId:deviceId()})}); } catch {} localStorage.removeItem("oc_token"); location.reload(); }
 function showView(id, btn){ const m = document.querySelector('main'); if (m) { m.style.animation = 'none'; void m.offsetWidth; m.style.animation = ''; }
-  ["chatsView","contactsView","discoverView","searchView","channelsView","momentsView","reelsView","meView","profileView","notifView"].forEach(v=>{ const el=document.getElementById(v); if(el) el.style.display = v===id?"block":"none"; });
+  ["chatsView","contactsView","discoverView","searchView","channelsView","momentsView","reelsView","meView","profileView","notifView","eventsView"].forEach(v=>{ const el=document.getElementById(v); if(el) el.style.display = v===id?"block":"none"; });
   document.getElementById("chatView").style.display="none"; peer=null;
   document.querySelectorAll("nav button").forEach(b=>b.classList.toggle("active", b.dataset.v===id));
   if (id==="chatsView") { loadChats(); loadGroups(); } if (id==="contactsView") loadContacts(); if (id==="momentsView") { loadMoments(); }
@@ -1464,6 +1466,29 @@ async function votePoll(id, option){
   const r = await api("/api/moments/"+id+"/vote",{method:"POST",body:JSON.stringify({option})});
   if (r.ok) { if (currentCat==="foryou") loadFeed(true); else loadMoments(); }
 }
+
+async function openEvents(){
+  showView("eventsView", document.querySelector('[data-v=discoverView]'));
+  const r = await api("/api/events");
+  document.getElementById("eventsList").innerHTML = (r.events||[]).map(e=>`
+    <div style="padding:14px 4px;border-bottom:8px solid var(--border)">
+      <b style="font-size:16px">📅 ${esc(e.title)}</b>
+      <div class="muted" style="font-size:13px;margin:4px 0">${new Date(e.at).toLocaleString("ar",{weekday:"long",day:"numeric",month:"long",hour:"2-digit",minute:"2-digit"})}${e.place?" · 📍 "+esc(e.place):""}</div>
+      <div class="muted" style="font-size:12px">ينظمها ${esc(e.user.name)} · ${e.attendees.length} حاضر</div>
+      <button class="${e.going?"ghost":""}" style="width:auto;padding:8px 26px;margin-top:8px" onclick="rsvpEvent('${e.id}')">${e.going?"سأحضر ✓":"سأحضر"}</button>
+    </div>`).join("") || '<p class="muted" style="text-align:center;padding:20px">لا فعاليات قريبة — أنشئ أول فعالية 📅</p>';
+}
+async function createEvent(){
+  const title = prompt("عنوان الفعالية:"); if (!title) return;
+  const when = prompt("التاريخ والوقت (مثال: 2026-12-25 18:00):"); if (!when) return;
+  const at = new Date(when.replace(" ","T")).getTime();
+  if (!at || at < Date.now()) return toast("تاريخ غير صالح");
+  const place = prompt("المكان (اختياري):") || "";
+  const r = await api("/api/events",{method:"POST",body:JSON.stringify({title,at,place})});
+  toast(r.ok ? "أُنشئت الفعالية 📅" : (r.note||"تعذّر الإنشاء"));
+  if (r.ok) openEvents();
+}
+async function rsvpEvent(id){ await api("/api/events/"+id+"/rsvp",{method:"POST",body:"{}"}); openEvents(); }
 async function openSaved(){
   showView("profileView", document.querySelector('nav button[data-v="discoverView"]'));
   const body=document.getElementById("profileBody");
