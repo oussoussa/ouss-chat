@@ -196,6 +196,7 @@ body.blurred main{filter:blur(18px)}
   <section id="discoverView" style="display:none">
     <div class="card" style="border-radius:24px;padding:18px 14px">
       <h3 style="margin:0 4px 10px">🧭 اكتشف</h3>
+      <div onclick="showView('momentsView',document.querySelector('[data-v=discoverView]'));setCat('',document.querySelector('[data-cat=&quot;&quot;]'))" style="display:flex;align-items:center;gap:12px;padding:11px 8px;border-top:1px solid #f1f5f9;cursor:pointer"><span style="width:40px;height:40px;border-radius:12px;background:#dbeafe;display:flex;align-items:center;justify-content:center;font-size:19px">📝</span><div style="flex:1"><b style="font-size:14px">منشورات المستخدمين</b><div class="muted" style="font-size:12px">كل منشورات المستخدمين مرتبة بـ RP</div></div><span style="color:#94a3b8">‹</span></div>
       <div onclick="showView('momentsView',document.querySelector('[data-v=discoverView]'));setCat('foryou',document.querySelector('[data-cat=foryou]'))" style="display:flex;align-items:center;gap:12px;padding:11px 8px;border-top:1px solid #f1f5f9;cursor:pointer"><span style="width:40px;height:40px;border-radius:12px;background:#ccfbf1;display:flex;align-items:center;justify-content:center;font-size:19px">✨</span><div style="flex:1"><b style="font-size:14px">لأجلك</b><div class="muted" style="font-size:12px">خلاصة خوارزمية حسب اهتماماتك وRP</div></div><span style="color:#94a3b8">‹</span></div>
       <div onclick="showView('reelsView',document.querySelector('[data-v=discoverView]'));loadReels()" style="display:flex;align-items:center;gap:12px;padding:11px 8px;border-top:1px solid #f1f5f9;cursor:pointer"><span style="width:40px;height:40px;border-radius:12px;background:#fce7f3;display:flex;align-items:center;justify-content:center;font-size:19px">🎬</span><div style="flex:1"><b style="font-size:14px">ريلز</b><div class="muted" style="font-size:12px">فيديوهات قصيرة مرتبة بـ RP</div></div><span style="color:#94a3b8">‹</span></div>
       <div onclick="showView('channelsView',document.querySelector('[data-v=discoverView]'));loadChannels()" style="display:flex;align-items:center;gap:12px;padding:11px 8px;border-top:1px solid #f1f5f9;cursor:pointer"><span style="width:40px;height:40px;border-radius:12px;background:#fef3c7;display:flex;align-items:center;justify-content:center;font-size:19px">📣</span><div style="flex:1"><b style="font-size:14px">قنوات</b><div class="muted" style="font-size:12px">تابع المتاجر والحسابات الرسمية</div></div><span style="color:#94a3b8">‹</span></div>
@@ -745,8 +746,9 @@ async function enter(){
   socket.on("typing", ({from}) => { if (from===peer) { document.getElementById("peerStatus").textContent = "يكتب الآن..."; const td = document.getElementById("typingDots"); if (td) td.style.display = "flex"; clearTimeout(window._tt); window._tt = setTimeout(()=>{ document.getElementById("peerStatus").textContent=""; if (td) td.style.display = "none"; }, 2200); } });
   socket.on("presence", ({user, online}) => { if (user===peer) document.getElementById("peerStatus").textContent = online ? "متصل الآن 🟢" : "غير متصل"; });
   document.getElementById("emojiBar").innerHTML = ["😀","😂","❤️","👍","🙏","🔥","😍","😢","😮","🎉","👏","🤔"].map(e=>`<button style="width:auto;background:#fff;border:1px solid var(--border);padding:6px 10px" onclick="addEmoji('${e}')">${e}</button>`).join("");
-  // Main interface first: the chats home is what shows when the app opens
-  showView("chatsView", document.querySelector('nav button[data-v="chatsView"]'));
+  // Main interface first: user posts are what shows when the app opens (owner decision 2026-12-18)
+  showView("momentsView", document.querySelector('nav button[data-v="discoverView"]'));
+  setCat("", document.querySelector('.catTab[data-cat=""]'));
   window.scrollTo(0, 0);
 }
 async function logout(){ try { await api("/api/logout",{method:"POST",body:JSON.stringify({deviceId:deviceId()})}); } catch {} localStorage.removeItem("oc_token"); location.reload(); }
