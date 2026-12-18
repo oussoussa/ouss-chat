@@ -126,6 +126,27 @@ html.dark #splash .tag{color:#a5f3fc}html.dark #splash .sub{color:#9fc6d4}
 html.dark a{color:#5eead4}
 html.dark hr{border-color:var(--border)}
 html.dark .bubble.them{background:#164e5e!important;color:#e6f6fb!important}
+
+/* ===== Pro design phase 1 ===== */
+.moment{background:var(--card,#fff);border:1px solid var(--border);border-radius:20px;padding:16px;margin:12px 0;box-shadow:0 2px 14px rgba(2,32,44,.06);animation:fadeUp .35s ease}
+.moment img{border-radius:16px!important;width:100%}
+.moment .like{cursor:pointer;padding:6px 10px;border-radius:999px;transition:.15s}
+.moment .like:active{transform:scale(1.25)}
+@keyframes fadeUp{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
+#storiesRow{display:flex;gap:16px;overflow-x:auto;padding:6px 2px 12px;scrollbar-width:none}
+#storiesRow::-webkit-scrollbar{display:none}
+.storyItem{text-align:center;font-size:11px;flex:none;cursor:pointer;width:66px}
+.storyRing{width:62px;height:62px;border-radius:50%;padding:3px;margin:auto;background:conic-gradient(#0ea5e9,#2dd4bf,#f59e0b,#0ea5e9)}
+.storyRing.seen{background:#cbd5e1}
+.storyRing>div{width:100%;height:100%;border-radius:50%;background:var(--card,#fff);display:flex;align-items:center;justify-content:center;font-size:27px;overflow:hidden;border:2px solid var(--bg,#fff)}
+.storyRing img{width:100%;height:100%;object-fit:cover}
+.skel{border-radius:20px;height:170px;margin:12px 0;background:linear-gradient(100deg,var(--border) 40%,transparent 50%,var(--border) 60%);background-size:200% 100%;animation:shimmer 1.2s infinite}
+@keyframes shimmer{to{background-position:-200% 0}}
+#storyViewer{position:fixed;inset:0;background:#000;z-index:200;display:none;flex-direction:column}
+#storyViewer .bar{height:3px;background:rgba(255,255,255,.35);border-radius:3px;flex:1;overflow:hidden}
+#storyViewer .bar i{display:block;height:100%;background:#fff;width:0}
+nav button{transition:.15s}
+nav button:active{transform:scale(.92)}
 </style>
 </head>
 <body>
@@ -254,6 +275,7 @@ html.dark .bubble.them{background:#164e5e!important;color:#e6f6fb!important}
   </section>
 
   <section id="momentsView" style="display:none">
+    <div class="card" style="padding-bottom:4px"><div id="storiesRow"></div></div>
     <div class="card"><h3>المنشورات</h3>
       <div style="display:flex;gap:6px;margin-bottom:10px">
         <button class="catTab" data-cat="foryou" onclick="setCat('foryou',this)">✨ لأجلك</button>
@@ -475,9 +497,17 @@ html.dark .bubble.them{background:#164e5e!important;color:#e6f6fb!important}
   </section>
 </main>
 <!-- Layout per owner's sketch: 2-6 circular buttons across the top, 1 = account bar at the bottom -->
+<div id="storyViewer">
+  <div style="display:flex;gap:5px;padding:14px 12px 8px" id="storyBars"></div>
+  <div style="display:flex;align-items:center;gap:10px;padding:2px 14px;color:#fff"><b id="storyWho"></b><span id="storyWhen" style="opacity:.75;font-size:12px"></span><span style="margin-inline-start:auto;font-size:24px;cursor:pointer" onclick="closeStory()">✕</span></div>
+  <div id="storyBody" style="flex:1;display:flex;align-items:center;justify-content:center;color:#fff;font-size:26px;font-weight:800;text-align:center;padding:20px;background-size:cover;background-position:center" onclick="nextStory()"></div>
+  <div id="storyViews" style="color:#fff;opacity:.85;font-size:13px;padding:12px 16px"></div>
+</div>
+<input id="storyImg" type="file" accept="image/*" style="display:none" onchange="publishStoryImg(this)">
 <nav id="mainNav" style="display:none">
+  <button data-v="momentsView" onclick="showView('momentsView',this);loadStories()"><span class="tabIcon">🏠</span>الرئيسية</button>
+  <button data-v="reelsView" onclick="showView('reelsView',this);loadReels()"><span class="tabIcon">🎬</span>ريلز</button>
   <button data-v="chatsView" onclick="showView('chatsView',this)"><span class="tabIcon">💬</span>المحادثات</button>
-  <button data-v="contactsView" onclick="showView('contactsView',this)"><span class="tabIcon">👥</span>جهات الاتصال</button>
   <button data-v="discoverView" onclick="showView('discoverView',this)"><span class="tabIcon">🧭</span>اكتشف</button>
   <button data-v="meView" onclick="openAccountHub()"><span class="tabIcon">👤</span>أنا</button>
 </nav>
@@ -696,7 +726,7 @@ async function enter(){
   socket.on("presence", ({user, online}) => { if (user===peer) document.getElementById("peerStatus").textContent = online ? "متصل الآن 🟢" : "غير متصل"; });
   document.getElementById("emojiBar").innerHTML = ["😀","😂","❤️","👍","🙏","🔥","😍","😢","😮","🎉","👏","🤔"].map(e=>`<button style="width:auto;background:#fff;border:1px solid var(--border);padding:6px 10px" onclick="addEmoji('${e}')">${e}</button>`).join("");
   // Main interface first: user posts are what shows when the app opens (owner decision 2026-12-18)
-  showView("momentsView", document.querySelector('nav button[data-v="discoverView"]'));
+  showView("momentsView", document.querySelector('nav button[data-v="momentsView"]')); loadStories().catch(()=>{});
   setCat("", document.querySelector('.catTab[data-cat=""]'));
   window.scrollTo(0, 0);
 }
@@ -1171,6 +1201,49 @@ async function uniOpenChannel(id){
   const i = channelsCache.findIndex(c=>c.id===id);
   if (i >= 0) openChannel(i);
 }
+
+// ===== Stories (24h) =====
+let storyGroups = [], storyGi = 0, storyIi = 0, storyTimer = null;
+async function loadStories(){
+  const row = document.getElementById("storiesRow"); if (!row) return;
+  try { const r = await api("/api/stories"); storyGroups = r.groups || []; } catch { storyGroups = []; }
+  const mine = storyGroups.find(g => g.user.username === me?.username);
+  let html = `<div class="storyItem" onclick="document.getElementById('storyImg').click()"><div class="storyRing ${mine ? "" : "seen"}"><div>${me?.photo ? `<img src="/api/media/${me.photo}?t=${token}">` : (me?.avatar || "🙂")}</div></div><div>قصتك ➕</div></div>`;
+  html += storyGroups.filter(g => g.user.username !== me?.username).map((g, i) => {
+    const seen = g.items.every(x => x.seen);
+    return `<div class="storyItem" onclick="openStory(${storyGroups.indexOf(g)})"><div class="storyRing ${seen ? "seen" : ""}"><div>${g.user.photo ? `<img src="/api/media/${g.user.photo}?t=${token}">` : g.user.avatar}</div></div><div style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(g.user.name.split(" ")[0])}</div></div>`;
+  }).join("");
+  row.innerHTML = html;
+}
+async function publishStoryImg(input){
+  const f = input.files?.[0]; input.value = ""; if (!f) return;
+  toast("جارٍ نشر قصتك… ⏳");
+  try {
+    const data = await readPostImage(f);
+    await api("/api/stories", { method: "POST", body: JSON.stringify({ image: data }) });
+    toast("نُشرت قصتك ✅ تختفي بعد 24 ساعة"); loadStories();
+  } catch (e) { toast(e.note || "تعذّر نشر القصة"); }
+}
+function openStory(gi){ storyGi = gi; storyIi = 0; document.getElementById("storyViewer").style.display = "flex"; showStoryItem(); }
+function closeStory(){ clearTimeout(storyTimer); document.getElementById("storyViewer").style.display = "none"; loadStories(); }
+function showStoryItem(){
+  const g = storyGroups[storyGi]; if (!g) return closeStory();
+  const it = g.items[storyIi]; if (!it) { storyGi++; storyIi = 0; return storyGi < storyGroups.length ? showStoryItem() : closeStory(); }
+  document.getElementById("storyBars").innerHTML = g.items.map((x, i) => `<div class="bar"><i style="width:${i < storyIi ? 100 : 0}%"></i></div>`).join("");
+  document.getElementById("storyWho").textContent = g.user.name + (g.user.official ? " 🏅" : "");
+  document.getElementById("storyWhen").textContent = relTime(it.at);
+  const body = document.getElementById("storyBody");
+  body.style.backgroundImage = it.image ? `url(/api/media/${it.image}?t=${token})` : "";
+  body.style.background = it.image ? "" : (POST_BG_CSS[it.bg] || "linear-gradient(160deg,#0ea5e9,#134e4a)");
+  if (it.image) body.style.backgroundImage = `url(/api/media/${it.image}?t=${token})`;
+  body.textContent = it.text || "";
+  document.getElementById("storyViews").textContent = it.views != null ? `👁️ شاهدها ${it.views}` : "";
+  api("/api/stories/" + it.id + "/view", { method: "POST", body: "{}" }).catch(() => {});
+  const bar = document.querySelectorAll("#storyBars .bar i")[storyIi];
+  if (bar) { bar.style.transition = "width 5s linear"; requestAnimationFrame(() => bar.style.width = "100%"); }
+  clearTimeout(storyTimer); storyTimer = setTimeout(nextStory, 5000);
+}
+function nextStory(){ storyIi++; showStoryItem(); }
 function momentCard(m){
   return `<div class="moment" id="post-${m.id}" style="${m.bg?`background:${POST_BG_CSS[m.bg]||""};color:#fff;border:none;`:""}">${m.status==="pending"?'<div style="color:#d97706;font-weight:bold">⏳ بانتظار موافقة المشرفين — لا يظهر للآخرين بعد</div>':""}${m.featured?'<div style="color:#f59e0b;font-weight:bold">🏆 مميّز — RP عالٍ</div>':""}${(m.reasons&&m.reasons.length)?`<div style="display:flex;gap:5px;flex-wrap:wrap;margin-bottom:6px">${m.reasons.map(r=>`<span style="background:#ccfbf1;color:#0f766e;border-radius:999px;padding:2px 10px;font-size:11px;font-weight:700">✨ ${esc(r)}</span>`).join("")}</div>`:""}<span style="float:left;cursor:pointer;font-size:18px" onclick="feedMenu('${m.id}','${m.from}','${m.category||"entertainment"}')" title="خيارات الخوارزمية">⋯</span><b>${esc(m.user.name)}${m.user.verified?" "+BADGE:""}${m.user.official?" 🏅":""}</b> <span class="muted">RP ${m.authorPercent||""}% · ${CAT_LABEL[m.category||"entertainment"]} · ${new Date(m.at).toLocaleString("ar")}</span><p>${esc(m.text)}</p>${m.productName?`<div style="font-weight:bold;font-size:17px">🏷️ ${esc(m.productName)}</div>`:""}${(m.image||m.productImage)?`<img src="/api/media/${m.image||m.productImage}?t=${token}" style="max-width:100%;border-radius:10px">`:""}${m.location?`<div class="muted">📍 ${esc(m.location.label||"")}${m.distanceKm!=null?` · على بعد ${m.distanceKm} كم`:""} <a href="https://www.openstreetmap.org/?mlat=${m.location.lat}&mlon=${m.location.lng}#map=15/${m.location.lat}/${m.location.lng}" target="_blank">عرض على الخريطة</a></div><iframe src="https://www.openstreetmap.org/export/embed.html?bbox=${m.location.lng-0.01}%2C${m.location.lat-0.01}%2C${m.location.lng+0.01}%2C${m.location.lat+0.01}&layer=mapnik&marker=${m.location.lat}%2C${m.location.lng}" style="width:100%;height:180px;border:0;border-radius:10px"></iframe>`:""}${m.currentPrice!=null?`<div style="font-weight:bold">💰 ${m.currentPrice} دج ${m.stock>0?`· متوفر ${m.stock}`:"· نفد المخزون"}</div>`:""}${m.sellerVerified?`<div class="muted">${BADGE} بائع موثّق الهوية</div><button onclick="orderPost('${m.id}')">🛒 اطلب الآن (دفع محمي)</button>`:""}<span class="like" onclick="likeMoment('${m.id}')">👍 ${m.likes.length}</span> <span class="like" style="opacity:.55" onclick="dislikeMoment('${m.id}')">👎 ${(m.dislikes||[]).length}</span> <span class="like" onclick="sharePost('${m.id}')">🔗 مشاركة</span> <span class="like" onclick="reportPost('${m.id}')">🚩 إبلاغ</span></div>`;
 }
@@ -1190,6 +1263,22 @@ function useMyLocation(){
 const POST_BG_CSS = { sea:"linear-gradient(135deg,#0ea5e9,#2dd4bf)", sunset:"linear-gradient(135deg,#f97316,#ec4899)", forest:"linear-gradient(135deg,#16a34a,#065f46)", rose:"linear-gradient(135deg,#f43f5e,#9f1239)", night:"linear-gradient(135deg,#1e293b,#312e81)", sand:"linear-gradient(135deg,#f59e0b,#b45309)", violet:"linear-gradient(135deg,#8b5cf6,#6d28d9)", mint:"linear-gradient(135deg,#6ee7b7,#0d9488)" };
 let postBg = "", postImgData = null;
 function setPostBg(bg){ postBg = bg; const t = document.getElementById("momentText"); t.style.background = bg ? POST_BG_CSS[bg] : ""; t.style.color = bg ? "#fff" : ""; }
+async function readPostImage(f){
+  try {
+    const bmp = await createImageBitmap(f);
+    const scale = Math.min(1, 1600 / Math.max(bmp.width, bmp.height));
+    const c = document.createElement("canvas");
+    c.width = Math.round(bmp.width * scale); c.height = Math.round(bmp.height * scale);
+    c.getContext("2d").drawImage(bmp, 0, 0, c.width, c.height);
+    return c.toDataURL("image/jpeg", 0.88);
+  } catch (e) {}
+  return new Promise((res, rej) => {
+    const r = new FileReader();
+    r.onload = () => /^data:image\/(jpeg|png|webp|gif);/.test(r.result) ? res(r.result) : rej({ note: "صيغة الصورة غير مدعومة — اختر JPG أو PNG" });
+    r.onerror = () => rej({ note: "تعذّرت قراءة الصورة — جرّب صورة أخرى" });
+    r.readAsDataURL(f);
+  });
+}
 async function previewMomentImg(input){
   const f = input.files[0]; if (!f) return;
   const show = (data) => { postImgData = data; document.getElementById("momentImgPreview").innerHTML = `<img src="${data}" style="max-width:100%;border-radius:12px;margin:4px 0">`; };
