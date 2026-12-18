@@ -249,7 +249,22 @@ html.dark .bubble.them{background:#164e5e!important;color:#e6f6fb!important}
         <button class="catTab ghost" data-cat="entertainment" onclick="setCat('entertainment',this)">🎭 ترفيهي</button>
         <button class="catTab ghost" data-cat="news" onclick="setCat('news',this)">📰 أحداث جارية</button>
       </div>
-      <textarea id="momentText" placeholder="شارك منشورًا..."></textarea>
+      <textarea id="momentText" placeholder="شارك منشورًا..." style="border-radius:14px;transition:background .3s"></textarea>
+      <div style="display:flex;align-items:center;gap:7px;margin:7px 0;flex-wrap:wrap">
+        <span class="muted" style="font-size:12px">خلفية:</span>
+        <span onclick="setPostBg('')" title="بدون" style="width:28px;height:28px;border-radius:50%;background:#fff;border:2px solid var(--border);cursor:pointer;display:inline-flex;align-items:center;justify-content:center;font-size:13px">∅</span>
+        <span onclick="setPostBg('sea')" style="width:28px;height:28px;border-radius:50%;background:linear-gradient(135deg,#0ea5e9,#2dd4bf);cursor:pointer"></span>
+        <span onclick="setPostBg('sunset')" style="width:28px;height:28px;border-radius:50%;background:linear-gradient(135deg,#f97316,#ec4899);cursor:pointer"></span>
+        <span onclick="setPostBg('forest')" style="width:28px;height:28px;border-radius:50%;background:linear-gradient(135deg,#16a34a,#065f46);cursor:pointer"></span>
+        <span onclick="setPostBg('rose')" style="width:28px;height:28px;border-radius:50%;background:linear-gradient(135deg,#f43f5e,#9f1239);cursor:pointer"></span>
+        <span onclick="setPostBg('night')" style="width:28px;height:28px;border-radius:50%;background:linear-gradient(135deg,#1e293b,#312e81);cursor:pointer"></span>
+        <span onclick="setPostBg('sand')" style="width:28px;height:28px;border-radius:50%;background:linear-gradient(135deg,#f59e0b,#b45309);cursor:pointer"></span>
+        <span onclick="setPostBg('violet')" style="width:28px;height:28px;border-radius:50%;background:linear-gradient(135deg,#8b5cf6,#6d28d9);cursor:pointer"></span>
+        <span onclick="setPostBg('mint')" style="width:28px;height:28px;border-radius:50%;background:linear-gradient(135deg,#6ee7b7,#0d9488);cursor:pointer"></span>
+        <button class="ghost" style="width:auto;padding:6px 14px" onclick="document.getElementById('momentImg').click()">🖼️ أضف صورة</button>
+        <input id="momentImg" type="file" accept="image/*" style="display:none" onchange="previewMomentImg(this)">
+      </div>
+      <div id="momentImgPreview"></div>
       <select id="momentCat" style="width:100%;padding:10px;border:1px solid var(--border);border-radius:10px;margin:6px 0">
         <option value="entertainment">🎭 ترفيهي</option>
         <option value="news">📰 أحداث جارية</option>
@@ -1091,7 +1106,7 @@ async function postToChannel(id){
 }
 async function likeChannelPost(cid,pid){ await api(`/api/channels/${cid}/posts/${pid}/like`,{method:"POST",body:"{}"}); await loadChannels(); openChannel(channelsCache.findIndex(c=>c.id===cid)); }
 function momentCard(m){
-  return `<div class="moment" id="post-${m.id}">${m.status==="pending"?'<div style="color:#d97706;font-weight:bold">⏳ بانتظار موافقة المشرفين — لا يظهر للآخرين بعد</div>':""}${m.featured?'<div style="color:#f59e0b;font-weight:bold">🏆 مميّز — RP عالٍ</div>':""}${(m.reasons&&m.reasons.length)?`<div style="display:flex;gap:5px;flex-wrap:wrap;margin-bottom:6px">${m.reasons.map(r=>`<span style="background:#ccfbf1;color:#0f766e;border-radius:999px;padding:2px 10px;font-size:11px;font-weight:700">✨ ${esc(r)}</span>`).join("")}</div>`:""}<span style="float:left;cursor:pointer;font-size:18px" onclick="feedMenu('${m.id}','${m.from}','${m.category||"entertainment"}')" title="خيارات الخوارزمية">⋯</span><b>${esc(m.user.name)}${m.user.verified?" "+BADGE:""}${m.user.official?" 🏅":""}</b> <span class="muted">RP ${m.authorPercent||""}% · ${CAT_LABEL[m.category||"entertainment"]} · ${new Date(m.at).toLocaleString("ar")}</span><p>${esc(m.text)}</p>${m.productName?`<div style="font-weight:bold;font-size:17px">🏷️ ${esc(m.productName)}</div>`:""}${(m.image||m.productImage)?`<img src="/api/media/${m.image||m.productImage}?t=${token}" style="max-width:100%;border-radius:10px">`:""}${m.location?`<div class="muted">📍 ${esc(m.location.label||"")}${m.distanceKm!=null?` · على بعد ${m.distanceKm} كم`:""} <a href="https://www.openstreetmap.org/?mlat=${m.location.lat}&mlon=${m.location.lng}#map=15/${m.location.lat}/${m.location.lng}" target="_blank">عرض على الخريطة</a></div><iframe src="https://www.openstreetmap.org/export/embed.html?bbox=${m.location.lng-0.01}%2C${m.location.lat-0.01}%2C${m.location.lng+0.01}%2C${m.location.lat+0.01}&layer=mapnik&marker=${m.location.lat}%2C${m.location.lng}" style="width:100%;height:180px;border:0;border-radius:10px"></iframe>`:""}${m.currentPrice!=null?`<div style="font-weight:bold">💰 ${m.currentPrice} دج ${m.stock>0?`· متوفر ${m.stock}`:"· نفد المخزون"}</div>`:""}${m.sellerVerified?`<div class="muted">${BADGE} بائع موثّق الهوية</div><button onclick="orderPost('${m.id}')">🛒 اطلب الآن (دفع محمي)</button>`:""}<span class="like" onclick="likeMoment('${m.id}')">👍 ${m.likes.length}</span> <span class="like" style="opacity:.55" onclick="dislikeMoment('${m.id}')">👎 ${(m.dislikes||[]).length}</span> <span class="like" onclick="sharePost('${m.id}')">🔗 مشاركة</span> <span class="like" onclick="reportPost('${m.id}')">🚩 إبلاغ</span></div>`;
+  return `<div class="moment" id="post-${m.id}" style="${m.bg?`background:${POST_BG_CSS[m.bg]||""};color:#fff;border:none;`:""}">${m.status==="pending"?'<div style="color:#d97706;font-weight:bold">⏳ بانتظار موافقة المشرفين — لا يظهر للآخرين بعد</div>':""}${m.featured?'<div style="color:#f59e0b;font-weight:bold">🏆 مميّز — RP عالٍ</div>':""}${(m.reasons&&m.reasons.length)?`<div style="display:flex;gap:5px;flex-wrap:wrap;margin-bottom:6px">${m.reasons.map(r=>`<span style="background:#ccfbf1;color:#0f766e;border-radius:999px;padding:2px 10px;font-size:11px;font-weight:700">✨ ${esc(r)}</span>`).join("")}</div>`:""}<span style="float:left;cursor:pointer;font-size:18px" onclick="feedMenu('${m.id}','${m.from}','${m.category||"entertainment"}')" title="خيارات الخوارزمية">⋯</span><b>${esc(m.user.name)}${m.user.verified?" "+BADGE:""}${m.user.official?" 🏅":""}</b> <span class="muted">RP ${m.authorPercent||""}% · ${CAT_LABEL[m.category||"entertainment"]} · ${new Date(m.at).toLocaleString("ar")}</span><p>${esc(m.text)}</p>${m.productName?`<div style="font-weight:bold;font-size:17px">🏷️ ${esc(m.productName)}</div>`:""}${(m.image||m.productImage)?`<img src="/api/media/${m.image||m.productImage}?t=${token}" style="max-width:100%;border-radius:10px">`:""}${m.location?`<div class="muted">📍 ${esc(m.location.label||"")}${m.distanceKm!=null?` · على بعد ${m.distanceKm} كم`:""} <a href="https://www.openstreetmap.org/?mlat=${m.location.lat}&mlon=${m.location.lng}#map=15/${m.location.lat}/${m.location.lng}" target="_blank">عرض على الخريطة</a></div><iframe src="https://www.openstreetmap.org/export/embed.html?bbox=${m.location.lng-0.01}%2C${m.location.lat-0.01}%2C${m.location.lng+0.01}%2C${m.location.lat+0.01}&layer=mapnik&marker=${m.location.lat}%2C${m.location.lng}" style="width:100%;height:180px;border:0;border-radius:10px"></iframe>`:""}${m.currentPrice!=null?`<div style="font-weight:bold">💰 ${m.currentPrice} دج ${m.stock>0?`· متوفر ${m.stock}`:"· نفد المخزون"}</div>`:""}${m.sellerVerified?`<div class="muted">${BADGE} بائع موثّق الهوية</div><button onclick="orderPost('${m.id}')">🛒 اطلب الآن (دفع محمي)</button>`:""}<span class="like" onclick="likeMoment('${m.id}')">👍 ${m.likes.length}</span> <span class="like" style="opacity:.55" onclick="dislikeMoment('${m.id}')">👎 ${(m.dislikes||[]).length}</span> <span class="like" onclick="sharePost('${m.id}')">🔗 مشاركة</span> <span class="like" onclick="reportPost('${m.id}')">🚩 إبلاغ</span></div>`;
 }
 async function loadMoments(){
   if (currentCat === "foryou") { feedPage = 0; await loadFeed(true); return; }
@@ -1106,10 +1121,20 @@ function useMyLocation(){
     document.getElementById("locStatus").textContent = `📍 حُدد الموقع: ${myLoc.lat.toFixed(4)}, ${myLoc.lng.toFixed(4)}`;
   }, () => toast("تعذّر تحديد الموقع — فعّل GPS"));
 }
+const POST_BG_CSS = { sea:"linear-gradient(135deg,#0ea5e9,#2dd4bf)", sunset:"linear-gradient(135deg,#f97316,#ec4899)", forest:"linear-gradient(135deg,#16a34a,#065f46)", rose:"linear-gradient(135deg,#f43f5e,#9f1239)", night:"linear-gradient(135deg,#1e293b,#312e81)", sand:"linear-gradient(135deg,#f59e0b,#b45309)", violet:"linear-gradient(135deg,#8b5cf6,#6d28d9)", mint:"linear-gradient(135deg,#6ee7b7,#0d9488)" };
+let postBg = "", postImgData = null;
+function setPostBg(bg){ postBg = bg; const t = document.getElementById("momentText"); t.style.background = bg ? POST_BG_CSS[bg] : ""; t.style.color = bg ? "#fff" : ""; }
+function previewMomentImg(input){
+  const f = input.files[0]; if (!f) return;
+  if (f.size > 2 * 1024 * 1024) return toast("الصورة أكبر من 2MB");
+  const r = new FileReader();
+  r.onload = () => { postImgData = r.result; document.getElementById("momentImgPreview").innerHTML = `<img src="${r.result}" style="max-width:100%;border-radius:12px;margin:4px 0">`; };
+  r.readAsDataURL(f);
+}
 async function postMoment(){
   const t = document.getElementById("momentText"); if (!t.value.trim()) return;
   const cat = document.getElementById("momentCat").value;
-  const body = { text: t.value, category: cat };
+  const body = { text: t.value, category: cat, bg: postBg || undefined, image: postImgData || undefined };
   if (cat === "commercial") {
     const f = document.getElementById("prodFile").files[0];
     if (!f) return toast("أرفق صورة السلعة");
@@ -1126,7 +1151,7 @@ async function postMoment(){
     body.lat = myLoc.lat; body.lng = myLoc.lng; body.placeLabel = document.getElementById("placeLabel").value;
   }
   const r = await api("/api/moments",{method:"POST",body:JSON.stringify(body)});
-  if (r.ok) { t.value=""; loadMoments(); toast(cat==="commercial" ? "أُرسل الإعلان — يظهر بعد موافقة المشرفين ⏳" : "نُشر ✅"); }
+  if (r.ok) { t.value=""; postImgData=null; document.getElementById("momentImgPreview").innerHTML=""; setPostBg(""); loadMoments(); toast(cat==="commercial" ? "أُرسل الإعلان — يظهر بعد موافقة المشرفين ⏳" : "نُشر ✅"); }
   else toast(r.note || "تعذّر النشر");
 }
 async function likeMoment(id){ await api("/api/moments/"+id+"/like",{method:"POST"}); loadMoments(); }
