@@ -1126,7 +1126,6 @@ let postBg = "", postImgData = null;
 function setPostBg(bg){ postBg = bg; const t = document.getElementById("momentText"); t.style.background = bg ? POST_BG_CSS[bg] : ""; t.style.color = bg ? "#fff" : ""; }
 function previewMomentImg(input){
   const f = input.files[0]; if (!f) return;
-  if (f.size > 2 * 1024 * 1024) return toast("الصورة أكبر من 2MB");
   const r = new FileReader();
   r.onload = () => { postImgData = r.result; document.getElementById("momentImgPreview").innerHTML = `<img src="${r.result}" style="max-width:100%;border-radius:12px;margin:4px 0">`; };
   r.readAsDataURL(f);
