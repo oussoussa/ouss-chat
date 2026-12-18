@@ -147,6 +147,10 @@ body.blurred main{filter:blur(18px)}
         <button class="igChip" onclick="igFilter('groups',this)" style="background:transparent;border:1px solid rgba(255,255,255,.5);color:#f0fdfa;border-radius:999px;padding:7px 16px;width:auto">المجموعات</button>
       </div>
       <div id="msgSearchResults"></div>
+      <div onclick="openChat(me.id,'📝 ملاحظاتي (مراسلة نفسي)')" style="display:flex;align-items:center;gap:12px;padding:10px 6px;border-bottom:1px solid rgba(255,255,255,.18);cursor:pointer">
+        <span style="width:52px;height:52px;border-radius:50%;background:linear-gradient(135deg,#f59e0b,#ec4899);display:flex;align-items:center;justify-content:center;font-size:24px;flex:none">📝</span>
+        <div style="flex:1;min-width:0"><b style="font-size:15px">ملاحظاتي</b><div style="font-size:12.5px;color:#ccfbf1">راسل حسابك من حسابك — احفظ ملاحظاتك وروابطك وملفاتك</div></div>
+      </div>
       <div id="chatList"></div>
       <div id="groupsPane" style="display:none">
         <div class="gcreate" id="groupCreateRow"><input id="groupName" placeholder="اسم مجموعتك الجديدة"><button id="groupCreateBtn" style="width:auto;background:linear-gradient(135deg,#2dd4bf,#0ea5e9);color:#fff;border-radius:14px;padding:8px 16px" onclick="createGroup()">إنشاء مجموعتي</button></div>
@@ -571,7 +575,7 @@ function notifyLocal(title, body){
 window.addEventListener("offline", () => toast("⚠️ لا اتصال بالشبكة — الرسائل ستُرسل عند عودة الاتصال"));
 window.addEventListener("online", () => toast("عاد الاتصال ✅"));
 // Professional splash: flows away smoothly; gentle ambient flow sound starts on first touch
-setTimeout(() => { const s = document.getElementById("splash"); if (s) { s.classList.add("gone"); setTimeout(() => s.remove(), 800); } }, 2100);
+setTimeout(() => { const s = document.getElementById("splash"); if (s) { s.classList.add("gone"); setTimeout(() => s.remove(), 500); } }, 900);
 let ambCtx = null, ambOn = localStorage.getItem("oc_amb") !== "off";
 function startAmbient(){
   if (!ambOn || ambCtx) return;
@@ -741,7 +745,9 @@ async function enter(){
   socket.on("typing", ({from}) => { if (from===peer) { document.getElementById("peerStatus").textContent = "يكتب الآن..."; const td = document.getElementById("typingDots"); if (td) td.style.display = "flex"; clearTimeout(window._tt); window._tt = setTimeout(()=>{ document.getElementById("peerStatus").textContent=""; if (td) td.style.display = "none"; }, 2200); } });
   socket.on("presence", ({user, online}) => { if (user===peer) document.getElementById("peerStatus").textContent = online ? "متصل الآن 🟢" : "غير متصل"; });
   document.getElementById("emojiBar").innerHTML = ["😀","😂","❤️","👍","🙏","🔥","😍","😢","😮","🎉","👏","🤔"].map(e=>`<button style="width:auto;background:#fff;border:1px solid var(--border);padding:6px 10px" onclick="addEmoji('${e}')">${e}</button>`).join("");
-  showView("chatsView", document.querySelector("nav button"));
+  // Main interface first: the chats home is what shows when the app opens
+  showView("chatsView", document.querySelector('nav button[data-v="chatsView"]'));
+  window.scrollTo(0, 0);
 }
 async function logout(){ try { await api("/api/logout",{method:"POST",body:JSON.stringify({deviceId:deviceId()})}); } catch {} localStorage.removeItem("oc_token"); location.reload(); }
 function showView(id, btn){ const m = document.querySelector('main'); if (m) { m.style.animation = 'none'; void m.offsetWidth; m.style.animation = ''; }
