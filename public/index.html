@@ -330,7 +330,8 @@ body.future .tabIcon{filter:drop-shadow(0 0 8px rgba(45,212,191,.9))}
         <span onclick="setPostBg('mint')" style="width:28px;height:28px;border-radius:50%;background:linear-gradient(135deg,#6ee7b7,#0d9488);cursor:pointer"></span>
         <button class="ghost" style="width:auto;padding:6px 14px" onclick="document.getElementById('momentImg').click()">🖼️ أضف صورة</button>
         <button class="ghost" id="voicePostBtn" style="width:auto;padding:6px 14px" onclick="toggleVoicePost()">🎙️ منشور صوتي</button>
-        <input id="momentImg" type="file" accept="image/*" style="display:none" onchange="previewMomentImg(this)">
+        <button class="ghost" style="width:auto;padding:6px 14px" onclick="makePoll()">📊 استطلاع</button>
+        <input id="momentImg" type="file" accept="image/*" multiple style="display:none" onchange="previewMomentImg(this)">
       </div>
       <div id="momentImgPreview"></div>
       <select id="momentCat" style="width:100%;padding:10px;border:1px solid var(--border);border-radius:10px;margin:6px 0">
@@ -1311,8 +1312,9 @@ function momentCard(m){
     <div class="muted" style="font-size:12px">${relTime(m.at)}</div></div>
     ${m.from===me?.id?`<span class="like" onclick="event.stopPropagation();editPost('${m.id}')" title="تعديل">✏️</span><span class="like" onclick="event.stopPropagation();deletePost('${m.id}')" title="حذف">🗑️</span>`:`<span class="like" onclick="event.stopPropagation();reportPost('${m.id}')" title="إبلاغ">🚩</span>`}</div>
   ${m.text?`<p style="margin:10px 0;font-size:16px;line-height:1.6">${linkifyText(m.text)}</p>`:""}
-  ${(m.image||m.productImage)?`<div style="position:relative" ondblclick="dblLike('${m.id}',this)"><img loading="lazy" decoding="async" src="/api/media/${m.image||m.productImage}?t=${token}" style="width:100%;border-radius:14px"></div>`:""}
+  ${(m.images&&m.images.length>1)?`<div style="display:flex;gap:6px;overflow-x:auto;scroll-snap-type:x mandatory" ondblclick="dblLike('${m.id}',this)">${m.images.map(f=>`<img loading="lazy" decoding="async" src="/api/media/${f}?t=${token}" style="width:86%;flex:none;scroll-snap-align:start;border-radius:14px">`).join("")}</div>`:((m.image||m.productImage)?`<div style="position:relative" ondblclick="dblLike('${m.id}',this)"><img loading="lazy" decoding="async" src="/api/media/${m.image||m.productImage}?t=${token}" style="width:100%;border-radius:14px"></div>`:"")}
   ${m.audio?`<div style="display:flex;align-items:center;gap:10px;background:rgba(13,148,136,.1);border-radius:999px;padding:8px 14px;margin-top:8px"><span style="font-size:20px">🎙️</span><audio controls src="/api/media/${m.audio}?t=${token}" style="flex:1;height:36px"></audio></div>`:""}
+  ${m.poll?pollHtml(m):""}
   <div style="display:flex;align-items:center;gap:6px;margin-top:8px">
     <span class="like" style="font-size:21px" onclick="likeMoment('${m.id}')">${liked?"❤️":"🤍"}</span>
     <span class="like" style="font-size:20px" onclick="toggleComments('${m.id}')">💬</span>
@@ -1433,6 +1435,35 @@ window.addEventListener("scroll", async () => {
   if (!btn) return;
   feedLoadingMore = true; feedPage++; await loadFeed(false); feedLoadingMore = false;
 }, { passive: true });
+
+let postPoll = null;
+function makePoll(){
+  const q = prompt("سؤال الاستطلاع:");
+  if (!q) return;
+  const opts = prompt("الخيارات مفصولة بـ | مثال: نعم|لا|ربما");
+  if (!opts) return;
+  const options = opts.split("|").map(x=>x.trim()).filter(Boolean).slice(0,4);
+  if (options.length < 2) return toast("خياران على الأقل");
+  postPoll = { question: q, options };
+  const t = document.getElementById("momentText");
+  if (!t.value.trim()) t.value = "📊 " + q;
+  toast("أُرفق الاستطلاع ✅ اضغط نشر");
+}
+function pollHtml(m){
+  const total = m.poll.options.reduce((n,o)=>n+o.votes.length,0);
+  const mine = m.poll.options.findIndex(o=>o.votes.includes(me?.id));
+  return `<div style="margin-top:10px"><b>📊 ${esc(m.poll.question)}</b>` + m.poll.options.map((o,i)=>{
+    const pct = total ? Math.round(o.votes.length/total*100) : 0;
+    return `<div onclick="votePoll('${m.id}',${i})" style="position:relative;cursor:pointer;border-radius:12px;padding:10px 14px;margin:7px 0;background:rgba(13,148,136,.08);overflow:hidden">
+      <div style="position:absolute;inset:0;width:${pct}%;background:rgba(45,212,191,.35)"></div>
+      <span style="position:relative">${mine===i?"✅ ":""}${esc(o.text)}</span>
+      <span style="position:relative;float:left;font-weight:700">${pct}%</span></div>`;
+  }).join("") + `<div class="muted" style="font-size:12px">${total} صوت</div></div>`;
+}
+async function votePoll(id, option){
+  const r = await api("/api/moments/"+id+"/vote",{method:"POST",body:JSON.stringify({option})});
+  if (r.ok) { if (currentCat==="foryou") loadFeed(true); else loadMoments(); }
+}
 async function openSaved(){
   showView("profileView", document.querySelector('nav button[data-v="discoverView"]'));
   const body=document.getElementById("profileBody");
@@ -1516,7 +1547,16 @@ async function readPostImage(f){
     r.readAsDataURL(f);
   });
 }
+let postImgsData = [];
 async function previewMomentImg(input){
+  if (input.files.length > 1) {
+    postImgsData = [];
+    for (const f of [...input.files].slice(0, 6)) { try { postImgsData.push(await readPostImage(f)); } catch {} }
+    postImgData = postImgsData[0] || null;
+    document.getElementById("momentImgPreview").innerHTML = postImgsData.map(d=>`<img src="${d}" style="width:31%;border-radius:10px;margin:2px">`).join("");
+    toast(postImgsData.length + " صور جاهزة 🖼️");
+    return;
+  }
   const f = input.files[0]; if (!f) return;
   const show = (data) => { postImgData = data; document.getElementById("momentImgPreview").innerHTML = `<img src="${data}" style="max-width:100%;border-radius:12px;margin:4px 0">`; };
   try {
@@ -1539,7 +1579,7 @@ async function previewMomentImg(input){
 async function postMoment(){
   const t = document.getElementById("momentText"); if (!t.value.trim() && !postImgData && !postAudioData) return toast("اكتب شيئًا أو أرفق صورة أو سجّل صوتك");
   const cat = document.getElementById("momentCat").value;
-  const body = { text: t.value, category: cat, bg: postBg || undefined, image: postImgData || undefined, audio: postAudioData || undefined };
+  const body = { text: t.value, category: cat, bg: postBg || undefined, image: postImgData || undefined, images: postImgsData.length>1 ? postImgsData : undefined, audio: postAudioData || undefined, poll: postPoll || undefined };
   if (cat === "commercial") {
     const f = document.getElementById("prodFile").files[0];
     if (!f) return toast("أرفق صورة السلعة");
@@ -1559,7 +1599,7 @@ async function postMoment(){
   try { r = await api("/api/moments",{method:"POST",body:JSON.stringify(body)}); }
   catch { return toast("تعذّر الاتصال بالخادم — تحقق من الإنترنت وحاول مجددًا"); }
   if (r.error === "verification_required") { toast("النشر يحتاج تأكيد البريد ورقم الهاتف معًا — أكملهما من حسابك 👤"); openAccountHub(); return; }
-  if (r.ok) { t.value=""; postImgData=null; postAudioData=null; document.getElementById("momentImgPreview").innerHTML=""; setPostBg(""); loadMoments(); toast(cat==="commercial" ? "أُرسل الإعلان — يظهر بعد موافقة المشرفين ⏳" : "نُشر ✅"); }
+  if (r.ok) { t.value=""; postImgData=null; postImgsData=[]; postAudioData=null; postPoll=null; document.getElementById("momentImgPreview").innerHTML=""; setPostBg(""); loadMoments(); toast(cat==="commercial" ? "أُرسل الإعلان — يظهر بعد موافقة المشرفين ⏳" : "نُشر ✅"); }
   else toast(r.note || "تعذّر النشر");
 }
 async function likeMoment(id){
