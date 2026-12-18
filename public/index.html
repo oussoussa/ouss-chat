@@ -1126,12 +1126,21 @@ let postBg = "", postImgData = null;
 function setPostBg(bg){ postBg = bg; const t = document.getElementById("momentText"); t.style.background = bg ? POST_BG_CSS[bg] : ""; t.style.color = bg ? "#fff" : ""; }
 function previewMomentImg(input){
   const f = input.files[0]; if (!f) return;
-  const r = new FileReader();
-  r.onload = () => { postImgData = r.result; document.getElementById("momentImgPreview").innerHTML = `<img src="${r.result}" style="max-width:100%;border-radius:12px;margin:4px 0">`; };
-  r.readAsDataURL(f);
+  const img = new Image();
+  img.onload = () => {
+    const scale = Math.min(1, 1600 / Math.max(img.width, img.height));
+    const c = document.createElement("canvas");
+    c.width = Math.round(img.width * scale); c.height = Math.round(img.height * scale);
+    c.getContext("2d").drawImage(img, 0, 0, c.width, c.height);
+    postImgData = c.toDataURL("image/jpeg", 0.88);
+    document.getElementById("momentImgPreview").innerHTML = `<img src="${postImgData}" style="max-width:100%;border-radius:12px;margin:4px 0">`;
+    URL.revokeObjectURL(img.src);
+  };
+  img.onerror = () => toast("تعذّرت قراءة الصورة — جرّب صورة أخرى");
+  img.src = URL.createObjectURL(f);
 }
 async function postMoment(){
-  const t = document.getElementById("momentText"); if (!t.value.trim()) return;
+  const t = document.getElementById("momentText"); if (!t.value.trim() && !postImgData) return toast("اكتب شيئًا أو أرفق صورة");
   const cat = document.getElementById("momentCat").value;
   const body = { text: t.value, category: cat, bg: postBg || undefined, image: postImgData || undefined };
   if (cat === "commercial") {
