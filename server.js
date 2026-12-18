@@ -1191,6 +1191,28 @@ app.get("/api/search/messages", auth, rateLimit(60000, 60), (req, res) => {
     .slice(-40).reverse().map(m => ({ id: m.id, peer: m.from === req.user.id ? m.to : m.from, text: m.text.slice(0, 160), at: m.at, mine: m.from === req.user.id }));
   res.json({ results });
 });
+// ===== Integrated chat system: per-chat preferences =====
+// mute notifications, archive, wallpaper theme, disappearing messages, mark unread, forward
+app.post("/api/chats/prefs", auth, (req, res) => {
+  const peer = String(req.body?.peer || "");
+  if (!db.users[peer]) return res.status(404).json({ error: "not_found" });
+  req.user.chatPrefs = req.user.chatPrefs || {};
+  const p = req.user.chatPrefs[peer] = req.user.chatPrefs[peer] || {};
+  const { muted, archived, wallpaper, disappearHours } = req.body || {};
+  if (typeof muted === "boolean") p.muted = muted;
+  if (typeof archived === "boolean") p.archived = archived;
+  if (typeof wallpaper === "string") p.wallpaper = ["sea", "night", "sand", "forest", "rose"].includes(wallpaper) ? wallpaper : "sea";
+  if (disappearHours !== undefined) p.disappearHours = [0, 1, 24, 168].includes(Number(disappearHours)) ? Number(disappearHours) : 0;
+  save(); res.json({ ok: true, prefs: p });
+});
+app.post("/api/chats/unread", auth, (req, res) => {
+  const peer = String(req.body?.peer || "");
+  const mine = db.messages.filter(m => m.from === peer && m.to === req.user.id);
+  if (mine.length) mine[mine.length - 1].read = false;
+  save(); res.json({ ok: true });
+});
+app.get("/api/chats/prefs", auth, (req, res) => res.json({ prefs: req.user.chatPrefs || {}, pinned: req.user.pinnedChats || [] }));
+
 app.post("/api/chats/pin", auth, (req, res) => {
   const peer = String(req.body?.peer || "");
   if (!db.users[peer]) return res.status(404).json({ error: "not_found" });
@@ -1296,7 +1318,10 @@ app.get("/api/chats", auth, (req, res) => {
 });
 app.get("/api/messages/:peer", auth, (req, res) => {
   const peer = req.params.peer;
-  res.json({ messages: db.messages.filter(m => (m.from === req.user.id && m.to === peer) || (m.from === peer && m.to === req.user.id)).slice(-200) });
+  const hours = Math.max(req.user.chatPrefs?.[peer]?.disappearHours || 0, db.users[peer]?.chatPrefs?.[req.user.id]?.disappearHours || 0);
+  const cutoff = hours ? Date.now() - hours * 3600000 : 0;
+  res.json({ messages: db.messages.filter(m => ((m.from === req.user.id && m.to === peer) || (m.from === peer && m.to === req.user.id)) && m.at >= cutoff).slice(-200),
+    prefs: req.user.chatPrefs?.[peer] || {} });
 });
 
 const MOMENT_CATEGORIES = ["commercial", "entertainment", "news"];
@@ -2330,7 +2355,7 @@ io.on("connection", (socket) => {
       if (!reqRec) { db.msgRequests.push({ id: crypto.randomBytes(6).toString("hex"), from: socket.user.id, to: target.id, status: "pending", at: Date.now() }); save(); io.to("u:" + target.id).emit("msgRequest", { from: socket.user.id, fromName: socket.user.name }); }
     }
     if (text && offenseCheck(socket.user, text)) { socket.emit("blocked", { error: "offensive_language", note: "الألفاظ المسيئة محظورة في OussChat" }); return; }
-    const k = ["text", "image", "voice", "video"].includes(kind) ? kind : "text";
+    const k = ["text", "image", "voice", "video", "sticker"].includes(kind) ? kind : "text";
     const clean = String(text || "").slice(0, 2000);
     let mediaFile = null;
     if (k !== "text" && preUploaded && /^up-[a-f0-9]+\.[a-z0-9]+$/.test(String(preUploaded)) && fs.existsSync(path.join(DATA_DIR, "media", String(preUploaded)))) {
