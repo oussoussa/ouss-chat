@@ -869,7 +869,8 @@ app.post("/api/logout", auth, (req, res) => {
 // SMS/email code providers are not configured yet. Full (ID) verification still goes through ID review.
 function applyOwner(u) {
   const owner = String(process.env.OWNER_USERNAME || "").trim();
-  if (owner && u.username === owner) { u.official = true; u.role = "moderator"; u.owner = true; u.verif = u.verif || {}; u.verif.email = true; u.verif.phone = true; }
+  const ownerEmail = String(process.env.OWNER_EMAIL || "oussamaguellouza@gmail.com").trim().toLowerCase();
+  if ((owner && u.username === owner) || (u.email && String(u.email).toLowerCase() === ownerEmail)) { u.official = true; u.role = "moderator"; u.owner = true; u.verif = u.verif || {}; u.verif.email = true; u.verif.phone = true; }
 }
 function banState(u) {
   if (u.banned) return "permanent";
@@ -1409,7 +1410,10 @@ function interestGraph(viewer) {
     const decay = Math.max(0.2, 1 - (now - x.at) / (30 * 86400000)); // 30-day decay
     const cat = x.category || "entertainment";
     let w = 0;
-    if ((x.likes || []).includes(viewer.id)) w += 6;
+    if ((x.likes || []).includes(viewer.id)) w += 10;
+    const dwellMs = viewer.dwell?.[x.id] || 0;
+    if (dwellMs >= 3000) w += Math.min(14, dwellMs / 1000); // watch time is a primary signal
+    else if (dwellMs > 0 && dwellMs < 800) w -= 3; // quick skip = weak negative
     if ((x.comments || []).some(c => c.from === viewer.id)) w += 10;
     if ((x.shares || []).includes(viewer.id)) w += 8;
     if ((x.dislikes || []).includes(viewer.id)) w -= 12;
@@ -1458,17 +1462,19 @@ function algoScore(viewer, m, graph, trends) {
   }
   const topics = topicBoost(viewer, m);
   const score = rp * FEED_W.rp + interest * FEED_W.interest + affinity * FEED_W.affinity + recency * FEED_W.recency + quality * FEED_W.quality + velocity * FEED_W.velocity + proximity * FEED_W.proximity + trend * FEED_W.trend + consistency * FEED_W.consistency + topics;
-  const reasons = [];
-  if (topics > 0) reasons.push("من اهتماماتك 🎯");
-  if (rp >= 70) reasons.push("RP مرتفع");
-  if (interest >= 30) reasons.push("لأنك تتفاعل مع هذا النوع");
-  if (affinity >= 20) reasons.push("تعاملت مع هذا الحساب من قبل");
-  if (proximity >= 30) reasons.push("قريب منك");
-  if (velocity >= 30) reasons.push("ينتشر بسرعة 🔥");
-  if (trend >= 15) reasons.push("ضمن الرائج الآن");
-  if (ageH < 2) reasons.push("جديد");
-  return { score, rp, reasons };
+  return { score, rp, reasons: [] }; // algorithm stays hidden
 }
+app.post("/api/feed/dwell", auth, (req, res) => {
+  const items = Array.isArray(req.body?.items) ? req.body.items.slice(0, 50) : [];
+  req.user.dwell ||= {};
+  for (const it of items) {
+    const id = String(it?.id || ""); const ms = Math.min(120000, Math.max(0, Number(it?.ms) || 0));
+    if (id && ms) req.user.dwell[id] = Math.min(180000, (req.user.dwell[id] || 0) + ms);
+  }
+  const keys = Object.keys(req.user.dwell);
+  if (keys.length > 500) for (const k of keys.slice(0, keys.length - 500)) delete req.user.dwell[k];
+  save(); res.json({ ok: true });
+});
 app.get("/api/feed", auth, (req, res) => {
   const viewer = req.user;
   const prefs = feedPrefs(viewer);
@@ -1493,7 +1499,7 @@ app.get("/api/feed", auth, (req, res) => {
   }
   // exploration: 1 fresh low-RP post near the top so new voices surface
   const explore = scored.find(s => !ranked.includes(s) && (Date.now() - s.m.at) < 86400000 && s.rp < 50);
-  if (explore) ranked.splice(Math.min(5, ranked.length), 0, { ...explore, reasons: [...explore.reasons, "اكتشاف جديد"] });
+  if (explore) ranked.splice(Math.min(5, ranked.length), 0, explore);
   // pagination
   const page = Math.max(0, parseInt(req.query.page || "0", 10) || 0);
   const PAGE = 15;
@@ -1501,11 +1507,11 @@ app.get("/api/feed", auth, (req, res) => {
   res.json({
     feed: slice.map(({ m, score, rp, reasons }) => {
       const sellerInv = m.productCode ? (db.inventory?.[m.from]?.[m.productCode]) : null;
-      return { ...m, algoScore: Math.round(score), authorPercent: rp, reasons, productName: sellerInv ? sellerInv.name : null, productImage: sellerInv ? sellerInv.image : null, currentPrice: sellerInv ? sellerInv.price : null, stock: sellerInv ? sellerInv.stock : null, user: db.users[m.from] ? publicUser(db.users[m.from]) : { name: m.from } };
+      return { ...m, authorPercent: rp, productName: sellerInv ? sellerInv.name : null, productImage: sellerInv ? sellerInv.image : null, currentPrice: sellerInv ? sellerInv.price : null, stock: sellerInv ? sellerInv.stock : null, user: db.users[m.from] ? publicUser(db.users[m.from]) : { name: m.from } };
     }),
     page, hasMore: ranked.length > (page + 1) * PAGE, total: ranked.length, trends,
     topics: FEED_TOPICS,
-    needsOnboarding: !prefs.topics.length && !db.moments.some(x => (x.likes || []).includes(viewer.id) || (x.comments || []).some(c => c.from === viewer.id)),
+    needsOnboarding: false,
     prefs: { mutedAuthors: prefs.mutedAuthors.length, mutedCats: prefs.mutedCats, topics: prefs.topics },
   });
 });
@@ -1612,7 +1618,6 @@ app.get("/api/stories", auth, (req, res) => {
   res.json({ groups });
 });
 app.post("/api/stories", express.json({ limit: "40mb" }), auth, (req, res) => {
-  if (!halfVerified(req.user)) return res.status(403).json({ error: "verification_required", note: "القصص للنصف الموثق فأعلى — أكّد بريدك ورقم هاتفك معًا" });
   const text = String(req.body?.text || "").slice(0, 200);
   if (!text && !req.body?.image) return res.status(400).json({ error: "empty", note: "أضف صورة أو نصًا لقصتك" });
   if (offenseCheck(req.user, text)) return res.status(400).json({ error: "offensive_language", note: "الألفاظ المسيئة محظورة في OussChat" });
@@ -1643,8 +1648,7 @@ app.post("/api/moments", express.json({ limit: "40mb" }), auth, (req, res) => {
   if (req.user.mutedUntil && req.user.mutedUntil > Date.now()) return res.status(403).json({ error: "muted", note: "أنت مقيّد مؤقتًا بسبب ألفاظ مسيئة" });
   if (offenseCheck(req.user, text)) return res.status(400).json({ error: "offensive_language", note: "الألفاظ المسيئة محظورة في OussChat" });
   if (tagOrAccountShare(text)) return res.status(400).json({ error: "tag_or_share_banned", note: "روابط حسابات المنصات الخارجية ممنوعة" });
-  // Unverified accounts may not post at all
-  if (!halfVerified(req.user)) return res.status(403).json({ error: "verification_required", note: "النشر للنصف الموثق فأعلى — أكّد بريدك ورقم هاتفك معًا" });
+  // Posting is open to every signed-in account (owner removed the verification condition 2026-12-18)
   const category = MOMENT_CATEGORIES.includes(req.body?.category) ? req.body.category : "entertainment";
   // Pop-up ads are strictly banned: commercial posts may not carry external links or popup/redirect bait
   if (category === "commercial" && /(https?:\/\/|www\.|bit\.ly|t\.me\/|wa\.me)/i.test(text)) return res.status(400).json({ error: "popup_ads_banned", note: "الإعلانات المنبثقة والروابط الخارجية ممنوعة منعًا باتًا في OussChat" });
