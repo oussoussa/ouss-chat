@@ -1840,6 +1840,29 @@ app.post("/api/moments/:id/vote", auth, (req, res) => {
   save();
   res.json({ ok: true, poll: m.poll });
 });
+
+// ---- Events ----
+app.get("/api/events", auth, (req, res) => {
+  const list = (db.events || []).filter(e => e.at > Date.now() - 86400000).sort((a,b)=>a.at-b.at)
+    .map(e => ({ ...e, going: e.attendees.includes(req.user.id), user: db.users[e.from] ? publicUser(db.users[e.from], req.user) : { name: e.from } }));
+  res.json({ events: list });
+});
+app.post("/api/events", auth, (req, res) => {
+  const title = String(req.body?.title || "").trim().slice(0, 80);
+  const at = Number(req.body?.at) || 0;
+  if (!title || at < Date.now()) return res.status(400).json({ error: "bad_event", note: "عنوان وتاريخ مستقبلي مطلوبان" });
+  if (offenseCheck(req.user, title)) return res.status(400).json({ error: "offensive_language" });
+  const e = { id: crypto.randomBytes(6).toString("hex"), from: req.user.id, title, place: String(req.body?.place || "").slice(0, 80), at, attendees: [req.user.id], createdAt: Date.now() };
+  (db.events ||= []).push(e); save(); res.json({ ok: true, event: e });
+});
+app.post("/api/events/:id/rsvp", auth, (req, res) => {
+  const e = (db.events || []).find(x => x.id === req.params.id);
+  if (!e) return res.status(404).json({ error: "not_found" });
+  const i = e.attendees.indexOf(req.user.id);
+  if (i >= 0) e.attendees.splice(i, 1);
+  else { e.attendees.push(req.user.id); if (e.from !== req.user.id) notify(e.from, "event", req.user.name + " سيحضر: " + e.title, e.id); }
+  save(); res.json({ ok: true, going: i < 0, count: e.attendees.length });
+});
 app.post("/api/moments/:id/like", auth, (req, res) => {
   const m = db.moments.find(x => x.id === req.params.id);
   if (!m) return res.status(404).json({ error: "not_found" });
