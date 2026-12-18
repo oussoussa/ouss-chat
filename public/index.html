@@ -473,13 +473,15 @@ body.blurred main{filter:blur(18px)}
     <div class="card" style="display:flex;align-items:center;gap:10px;padding:10px 12px">
       <button style="width:38px;height:38px;min-height:38px;border-radius:50%;background:#f0f9ff;color:#0369a1;font-size:18px;padding:0" onclick="closeChat()">›</button>
       <div id="peerAvatar" style="width:46px;height:46px;border-radius:50%;padding:2.5px;background:linear-gradient(45deg,#f59e0b,#ec4899,#8b5cf6);flex:none"><div style="width:100%;height:100%;border-radius:50%;background:linear-gradient(135deg,#2dd4bf,#0284c7);color:#fff;display:flex;align-items:center;justify-content:center;font-weight:800;border:2px solid #fff">🙂</div></div>
-      <div style="flex:1;min-width:0"><b id="peerName"></b> <span id="peerStatus" class="muted"></span><div id="peerRating" class="muted" style="font-size:12px"></div><div id="profileLike"></div><div id="rateStars"></div></div>
+      <div style="flex:1;min-width:0;overflow:hidden"><b id="peerName" style="display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:16px"></b><div style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:12px"><span id="peerStatus" class="muted"></span> <span id="peerRating" class="muted"></span></div></div>
       <button style="width:42px;height:42px;min-height:42px;border-radius:50%;background:#f0f9ff;color:#0369a1;font-size:18px;padding:0" onclick="startCall('audio')">📞</button>
       <button style="width:42px;height:42px;min-height:42px;border-radius:50%;background:#f0f9ff;color:#0369a1;font-size:18px;padding:0" onclick="startCall('video')">🎥</button>
       <button style="width:42px;height:42px;min-height:42px;border-radius:50%;background:#f0f9ff;color:#0369a1;font-size:18px;padding:0" onclick="chatMenu()" title="خيارات المحادثة">⋯</button>
       <button style="width:auto;background:#fff;color:#b91c1c;border:1px solid #fecaca" onclick="blockPeer()">🚫</button>
     </div>
     <div id="chatMenuPanel" class="card" style="display:none;padding:12px">
+      <div id="profileLike" style="margin-bottom:8px"></div>
+      <div id="rateStars" style="margin-bottom:10px"></div>
       <div style="display:flex;flex-wrap:wrap;gap:6px">
         <button class="ghost" style="width:auto" onclick="chatPref('muted')">🔕 كتم الإشعارات</button>
         <button class="ghost" style="width:auto" onclick="chatPref('archived')">🗄️ أرشفة</button>
@@ -1234,7 +1236,7 @@ async function loadRating(username){
   api("/api/profile-like/"+username).then(r => renderProfileLike(username, r));
   const r = await api("/api/ratings/"+username);
   if (!r.summary) return;
-  document.getElementById("peerRating").innerHTML = r.trust.percent==null ? `RP والمستوى: خاص 🔒 · تقييمات المستخدمين: ${Math.round(r.summary.average*20)}% (${r.summary.count})` : `RP: ${r.trust.percent}% · <span style="background:#e0f2fe;border-radius:8px;padding:1px 8px">المستوى ${r.trust.level} — ${esc(r.trust.levelName)}</span>${r.trust.nextLevelAt?` · المستوى التالي عند ${r.trust.nextLevelAt}%`:""} · تقييمات المستخدمين: ${Math.round(r.summary.average*20)}% (${r.summary.count})`;
+  document.getElementById("peerRating").textContent = r.trust.percent==null ? "RP: خاص 🔒" : `RP ${r.trust.percent}% · المستوى ${r.trust.level} ${r.trust.levelName}`;
   const mine = r.myRating || 0;
   document.getElementById("rateStars").innerHTML = r.eligibility?.eligible
     ? [20,40,60,80,100].map(p=>`<button style="width:auto;min-height:40px;padding:4px 10px;border-radius:10px;border:1px solid var(--border);background:${p<=mine*20?"#0284c7":"#f0f9ff"};color:${p<=mine*20?"#fff":"#0c4a6e"}" onclick="ratePeer(${p/20})">${p}%</button>`).join(" ") + ` <span class="muted">${r.eligibility.basis==="transaction"?"تقييم موثّق بمعاملة":"تقييم محادثة"}</span>`
