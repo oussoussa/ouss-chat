@@ -1611,6 +1611,18 @@ app.post("/api/moments", express.json({ limit: "3mb" }), auth, (req, res) => {
   if (category === "commercial" && bannedGood(text)) return res.status(403).json({ error: "banned_goods", note: "هذه السلعة محظورة بموجب القانون الجزائري" });
   // Advertising pages/posts are forbidden without approval of the app admin or a moderator
   const m = { id: crypto.randomBytes(6).toString("hex"), from: req.user.id, text, category, likes: [], at: Date.now(), status: category === "commercial" ? "pending" : "approved", productCode: String(req.body?.productCode || "").trim().slice(0, 40) || null };
+  const POST_BGS = ["sea", "sunset", "forest", "rose", "night", "sand", "violet", "mint"];
+  if (POST_BGS.includes(req.body?.bg)) m.bg = req.body.bg;
+  if (category !== "commercial" && req.body?.image) {
+    const img = String(req.body.image).match(/^data:image\/(jpeg|png|webp|gif);base64,([A-Za-z0-9+/=]+)$/);
+    if (!img) return res.status(400).json({ error: "bad_image", note: "صيغة الصورة غير مدعومة" });
+    const buf = Buffer.from(img[2], "base64");
+    if (buf.length > 2 * 1024 * 1024) return res.status(400).json({ error: "image_too_large", note: "الصورة أكبر من 2MB" });
+    const dir = path.join(DATA_DIR, "media"); fs.mkdirSync(dir, { recursive: true });
+    const file = "post-" + crypto.randomBytes(8).toString("hex") + "." + img[1].replace("jpeg", "jpg");
+    fs.writeFileSync(path.join(dir, file), buf);
+    m.image = file;
+  }
   if (category === "commercial") {
     // Strict commercial rules: verified seller identity + product photo + clear map point in Algeria
     if (req.user.verif?.id !== "approved") return res.status(403).json({ error: "seller_id_required", note: "النشر التجاري يتطلب توثيق الهوية" });
