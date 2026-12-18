@@ -1213,6 +1213,23 @@ app.post("/api/chats/unread", auth, (req, res) => {
 });
 app.get("/api/chats/prefs", auth, (req, res) => res.json({ prefs: req.user.chatPrefs || {}, pinned: req.user.pinnedChats || [] }));
 
+// ===== Personal account protection checkup =====
+app.get("/api/security/checkup", auth, (req, res) => {
+  const u = req.user; const v = verifLevel(u);
+  const items = [
+    { key: "google", label: "الدخول بجوجل (بريد موثّق)", ok: !!(u.email && u.verif?.email) },
+    { key: "phone", label: "رقم الهاتف مؤكد", ok: !!u.verif?.phone },
+    { key: "id", label: "الهوية موثّقة بالبطاقة", ok: v === "full" },
+    { key: "totp", label: "المصادقة الثنائية (تطبيق)", ok: !!u.totpSecret },
+    { key: "twofa", label: "المصادقة الثنائية (بريد/هاتف)", ok: !!u.twoFactor?.channel },
+    { key: "passkey", label: "البصمة / مفتاح المرور", ok: !!(u.passkeys && u.passkeys.length) },
+    { key: "device", label: "جهاز واحد فقط + تنبيه دخول جديد", ok: true },
+    { key: "lockout", label: "قفل تلقائي بعد محاولات فاشلة", ok: true }
+  ];
+  const score = Math.round(items.filter(i => i.ok).length / items.length * 100);
+  res.json({ score, items });
+});
+
 app.post("/api/chats/pin", auth, (req, res) => {
   const peer = String(req.body?.peer || "");
   if (!db.users[peer]) return res.status(404).json({ error: "not_found" });
