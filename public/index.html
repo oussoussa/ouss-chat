@@ -160,6 +160,7 @@ input,textarea,select{border:none!important;background:var(--surface-muted,rgba(
 <div id="splash"><img src="/logo-icon-512.png" alt="ouss"><div class="tag">OussChat™</div><div class="wave"></div><div class="sub">مراسلة وتجارة موثوقة — للجزائر 🇩🇿</div><div class="sub">👍 التقييم يقرّر 👍👎</div></div>
 <div id="watermark"></div>
 <header><img src="/logo-full.svg" alt="ouss" style="height:40px;vertical-align:middle"> <span class="muted">🇩🇿 للجزائر فقط</span>
+<button id="bellBtn" onclick="openNotifications()" title="الإشعارات" style="position:absolute;inset-inline-end:64px;top:50%;transform:translateY(-50%);width:40px;height:40px;min-height:40px;border-radius:50%;border:none;background:transparent;font-size:21px;padding:0;display:none">🔔<span id="bellBadge" style="position:absolute;top:2px;inset-inline-end:2px;background:#f43f5e;color:#fff;border-radius:999px;font-size:10px;padding:1px 5px;display:none"></span></button>
 <button id="myAvatarBtn" onclick="openAccountHub()" title="حسابي" style="position:absolute;inset-inline-end:12px;top:50%;transform:translateY(-50%);width:44px;height:44px;min-height:44px;border-radius:50%;border:2px solid #fff;background:linear-gradient(135deg,#2dd4bf,#0284c7);color:#fff;font-weight:800;font-size:18px;padding:0;display:none">🙂</button></header>
 <main>
   <section id="authView" class="card">
@@ -244,6 +245,8 @@ input,textarea,select{border:none!important;background:var(--surface-muted,rgba(
 
   <section id="discoverView" style="display:none">
     <div class="card" style="border-radius:24px;padding:18px 14px">
+      <div onclick="openSaved()" style="display:flex;align-items:center;gap:12px;padding:11px 8px;border-top:1px solid #f1f5f9;cursor:pointer"><span style="width:40px;height:40px;border-radius:12px;background:#fef9c3;display:flex;align-items:center;justify-content:center;font-size:19px">🔖</span><div style="flex:1"><b style="font-size:14px">محفوظاتي</b><div class="muted" style="font-size:12px">المنشورات التي حفظتها</div></div><span style="color:#94a3b8">‹</span></div>
+      <div onclick="openProfile(me.id)" style="display:flex;align-items:center;gap:12px;padding:11px 8px;border-top:1px solid #f1f5f9;cursor:pointer"><span style="width:40px;height:40px;border-radius:12px;background:#e0e7ff;display:flex;align-items:center;justify-content:center;font-size:19px">👤</span><div style="flex:1"><b style="font-size:14px">صفحتي الشخصية</b><div class="muted" style="font-size:12px">منشوراتي ومتابِعيني</div></div><span style="color:#94a3b8">‹</span></div>
       <div onclick="showView('searchView',document.querySelector('[data-v=discoverView]'));openUnifiedSearch()" style="display:flex;align-items:center;gap:12px;padding:11px 8px;cursor:pointer"><span style="width:40px;height:40px;border-radius:12px;background:linear-gradient(135deg,#0d9488,#06b6d4);color:#fff;display:flex;align-items:center;justify-content:center;font-size:19px">🔎</span><div style="flex:1"><b style="font-size:14px">بحث شامل</b><div class="muted" style="font-size:12px">أشخاص · رسائل · قنوات · منشورات — من مكان واحد</div></div><span style="color:#94a3b8">‹</span></div>
       <h3 style="margin:0 4px 10px">🧭 اكتشف</h3>
       <div onclick="showView('momentsView',document.querySelector('[data-v=discoverView]'));setCat('',document.querySelector('[data-cat=&quot;&quot;]'))" style="display:flex;align-items:center;gap:12px;padding:11px 8px;border-top:1px solid #f1f5f9;cursor:pointer"><span style="width:40px;height:40px;border-radius:12px;background:#dbeafe;display:flex;align-items:center;justify-content:center;font-size:19px">📝</span><div style="flex:1"><b style="font-size:14px">منشورات المستخدمين</b><div class="muted" style="font-size:12px">كل منشورات المستخدمين مرتبة بـ RP</div></div><span style="color:#94a3b8">‹</span></div>
@@ -259,7 +262,7 @@ input,textarea,select{border:none!important;background:var(--surface-muted,rgba(
   <section id="channelsView" style="display:none">
     <div class="card" style="border-radius:24px;padding:18px 14px">
       <h3 style="margin:0 4px 4px">📣 القنوات</h3>
-      <p class="muted" style="margin:0 4px 10px">بث أحادي الاتجاه من الحسابات الرسمية والمبدعين — مرتبة بـ RP والمتابعين</p>
+      <p class="muted" style="margin:0 4px 10px">بث أحادي الاتجاه من الحسابات الرسمية والمبدعين</p>
       <div id="channelCreate">
         <input id="channelName" placeholder="اسم قناتك (قناة واحدة لكل حساب)">
         <input id="channelDesc" placeholder="وصف قصير للقناة">
@@ -281,8 +284,10 @@ input,textarea,select{border:none!important;background:var(--surface-muted,rgba(
     </div>
   </section>
 
-  <section id="momentsView" style="display:none">
-    <div class="card" style="padding-bottom:4px"><div id="storiesRow"></div></div>
+  <section id="profileView" style="display:none"><div id="profileBody"></div></section>
+<section id="notifView" style="display:none"><div class="card"><h3>🔔 الإشعارات</h3><div id="notifList"></div></div></section>
+<section id="momentsView" style="display:none">
+    <div class="card" style="padding-bottom:4px"><div id="storiesRow"></div><div id="peopleRail"></div><div id="trendRow"></div></div>
     <div class="card"><h3>المنشورات</h3>
       <div style="display:flex;gap:6px;margin-bottom:10px">
         <button class="catTab" data-cat="foryou" onclick="setCat('foryou',this)">✨ لأجلك</button>
@@ -317,7 +322,7 @@ input,textarea,select{border:none!important;background:var(--surface-muted,rgba(
 
   <section id="reelsView" style="display:none">
     <div class="card"><h3>🎬 الريلز</h3>
-      <p class="muted">مقاطع قصيرة مرتبة بـ RP — النشر يتطلب توثيق البريد والهاتف</p>
+      <p class="muted">مقاطع قصيرة لك</p>
       <input id="reelFile" type="file" accept="video/*" style="display:none" onchange="postReel(this)">
       <button onclick="document.getElementById('reelFile').click()">➕ انشر ريلز (حتى 50MB — جودة أصلية)</button>
     </div>
@@ -328,7 +333,6 @@ input,textarea,select{border:none!important;background:var(--surface-muted,rgba(
       <div style="width:96px;height:96px;margin:2px auto;border-radius:50%;padding:3px;background:conic-gradient(from 30deg,#2dd4bf,#38bdf8,#818cf8,#2dd4bf)"><div id="hubAvatar" style="width:100%;height:100%;border-radius:50%;background:linear-gradient(135deg,#2dd4bf,#0284c7);color:#fff;display:flex;align-items:center;justify-content:center;font-size:38px;font-weight:800;overflow:hidden;border:3px solid #fff">🙂</div></div>
       <div id="hubName" style="font-weight:800;font-size:20px;margin-top:8px"></div>
       <div id="hubChips" style="display:flex;gap:6px;justify-content:center;flex-wrap:wrap;margin-top:8px"></div>
-      <div class="muted" style="font-size:11px;margin-top:4px">RP = Reputation · السمعة</div>
       <div style="text-align:right;background:#fff;border:1px solid var(--border);border-radius:18px;overflow:hidden;margin-top:12px">
         <div style="padding:11px 14px;font-weight:700">حسابي</div>
         <div onclick="hubGo('verifCard')" style="display:flex;align-items:center;gap:12px;padding:10px 14px;border-top:1px solid #f1f5f9;cursor:pointer"><span style="width:38px;height:38px;border-radius:50%;background:#e0f2fe;display:flex;align-items:center;justify-content:center">🛡️</span><div style="flex:1"><div style="font-size:14px;font-weight:600">التوثيق والهوية</div><div class="muted" style="font-size:12px">بطاقة الهوية · الهاتف · البريد</div></div><span style="color:#94a3b8">‹</span></div>
@@ -675,7 +679,7 @@ async function loadSecCheckup(){
 }
 function renderHub(){ if(!me) return; const btn=document.getElementById("myAvatarBtn"); btn.style.display="block"; btn.innerHTML = me.avatarPhoto?`<img src="${me.avatarPhoto}" style="width:100%;height:100%;object-fit:cover;border-radius:50%">`:esc((me.name||"🙂")[0]); document.getElementById("hubAvatar").innerHTML = me.avatarPhoto?`<img src="${me.avatarPhoto}" style="width:100%;height:100%;object-fit:cover">`:esc((me.name||"🙂")[0]); document.getElementById("hubName").innerHTML = esc(me.name||"")+(me.official?" 🏅":""); document.getElementById("hubMeta").textContent = "@"+me.username+" · 🆔 "+(me.accountId||"")+(me.email?" · 📧 "+me.email:"");
  const v = me.verif||{}; const full = v.id==="approved"; const half = v.email && v.phone;
- document.getElementById("hubChips").innerHTML = `<span style="background:${full?"#e0f2fe":"#f1f5f9"};color:${full?"#0369a1":"#64748b"};border-radius:999px;padding:3px 12px;font-size:12px;font-weight:700">${full?"موثّق بالكامل 🛡️":half?"نصف موثّق":"غير موثّق"}</span>` + (me.trust?`<span style="background:#ccfbf1;color:#0f766e;border-radius:999px;padding:3px 12px;font-size:12px;font-weight:700">RP ${me.trust.percent}%</span><span style="background:#fef3c7;color:#b45309;border-radius:999px;padding:3px 12px;font-size:12px;font-weight:700">المستوى ${me.trust.level} ${esc(me.trust.levelName||"")}</span>`:"");
+ document.getElementById("hubChips").innerHTML = `<span style="background:${full?"#e0f2fe":"#f1f5f9"};color:${full?"#0369a1":"#64748b"};border-radius:999px;padding:3px 12px;font-size:12px;font-weight:700">${full?"موثّق بالكامل 🛡️":half?"نصف موثّق":"غير موثّق"}</span>`;
  document.getElementById("barAvatar").innerHTML = me.avatarPhoto?`<img src="${me.avatarPhoto}" style="width:100%;height:100%;object-fit:cover;border-radius:50%">`:esc((me.name||"🙂")[0]); document.getElementById("barName").innerHTML = esc(me.name||"")+(me.official?" 🏅":""); document.getElementById("barMeta").textContent = "🆔 "+(me.accountId||"")+" · اضغط لفتح حسابك"; }
 async function enter(){
   const r = await api("/api/me"); if (!r.user) return logout();
@@ -685,7 +689,7 @@ async function enter(){
   document.getElementById("meCard").innerHTML = `<div class="row"><div class="avatar">${me.avatar}</div><div><b>${esc(me.name)}${me.verified?" "+BADGE:""}${me.official?' <span style="color:#0284c7">🏅 رسمي</span>':""}</b><div class="muted">@${me.username} · 🆔 ${me.accountId||""}</div></div></div><div class="muted" style="text-align:center">OussChat™ علامة محمية — الحسابات الرسمية تحمل شارة 🏅 فقط</div>`;
   const v = me.verif || {};
   document.getElementById("verifStatus").textContent = `التوثيق: ${me.verifLevel==="full"?"كامل ✅":me.verifLevel==="half"?"نصف موثق ◐":"غير موثق"} · البريد: ${v.email?"موثّق ✅":"غير موثّق"} · الهاتف: ${v.phone?"موثّق ✅":"غير موثّق"} · الهوية: ${v.id==="approved"?"موثّقة ✅":v.id==="pending"?"قيد المراجعة ⏳":v.id==="rejected"?"مرفوضة ❌":"غير موثّقة"}`;
-  api("/api/ratings/"+me.username).then(r => { if (r.trust) document.getElementById("myLevel").innerHTML = `<span style="background:#e0f2fe;border-radius:10px;padding:6px 12px;display:inline-block">🏅 المستوى ${r.trust.level} — ${esc(r.trust.levelName)} · RP ${r.trust.percent}%${r.trust.nextLevelAt?` · التالي عند ${r.trust.nextLevelAt}%`:""}</span>`; });
+  
   renderLinkStatus(); refreshWatermark(); renderHub();
   if (LANG !== "ar") setTimeout(applyLang, 300);
   document.getElementById("dobBox").innerHTML = me.dob ? `<p class="muted">تاريخ الميلاد مسجّل 🎂</p>` : `<label class="muted">تاريخ ميلادك (دون 18 حساب عادي فقط)</label><input id="dobMe" type="date" style="width:100%"><button class="ghost" onclick="saveDob()">حفظ تاريخ الميلاد</button>`;
@@ -733,13 +737,13 @@ async function enter(){
   socket.on("presence", ({user, online}) => { if (user===peer) document.getElementById("peerStatus").textContent = online ? "متصل الآن 🟢" : "غير متصل"; });
   document.getElementById("emojiBar").innerHTML = ["😀","😂","❤️","👍","🙏","🔥","😍","😢","😮","🎉","👏","🤔"].map(e=>`<button style="width:auto;background:#fff;border:1px solid var(--border);padding:6px 10px" onclick="addEmoji('${e}')">${e}</button>`).join("");
   // Main interface first: user posts are what shows when the app opens (owner decision 2026-12-18)
-  showView("momentsView", document.querySelector('nav button[data-v="momentsView"]')); loadStories().catch(()=>{});
+  showView("momentsView", document.querySelector('nav button[data-v="momentsView"]')); loadStories().catch(()=>{}); loadPeopleSuggestions().catch(()=>{}); loadTrending().catch(()=>{}); refreshBell().catch(()=>{});
   setCat("", document.querySelector('.catTab[data-cat=""]'));
   window.scrollTo(0, 0);
 }
 async function logout(){ try { await api("/api/logout",{method:"POST",body:JSON.stringify({deviceId:deviceId()})}); } catch {} localStorage.removeItem("oc_token"); location.reload(); }
 function showView(id, btn){ const m = document.querySelector('main'); if (m) { m.style.animation = 'none'; void m.offsetWidth; m.style.animation = ''; }
-  ["chatsView","contactsView","discoverView","searchView","channelsView","momentsView","reelsView","meView"].forEach(v=>{ const el=document.getElementById(v); if(el) el.style.display = v===id?"block":"none"; });
+  ["chatsView","contactsView","discoverView","searchView","channelsView","momentsView","reelsView","meView","profileView","notifView"].forEach(v=>{ const el=document.getElementById(v); if(el) el.style.display = v===id?"block":"none"; });
   document.getElementById("chatView").style.display="none"; peer=null;
   document.querySelectorAll("nav button").forEach(b=>b.classList.toggle("active", b.dataset.v===id));
   if (id==="chatsView") { loadChats(); loadGroups(); } if (id==="contactsView") loadContacts(); if (id==="momentsView") { loadMoments(); }
@@ -1112,7 +1116,7 @@ async function loadFeed(reset){
 async function loadSuggestions(){
   const r = await api("/api/feed/suggestions");
   const rail = document.getElementById("suggestRail"); if (!rail || !(r.suggestions||[]).length) return;
-  rail.innerHTML = `<div style="font-weight:700;margin:6px 0">👥 حسابات قد تعرفها</div><div style="display:flex;gap:10px;overflow-x:auto;padding-bottom:10px">${r.suggestions.map(s=>`<div style="flex:none;width:110px;text-align:center;background:#f8fafd;border:1px solid var(--border);border-radius:16px;padding:10px 6px"><div style="width:52px;height:52px;border-radius:50%;margin:auto;background:linear-gradient(135deg,#2dd4bf,#0284c7);color:#fff;display:flex;align-items:center;justify-content:center;font-size:22px;overflow:hidden">${s.user.avatarPhoto?`<img src="${s.user.avatarPhoto}" style="width:100%;height:100%;object-fit:cover">`:esc((s.user.name||"🙂")[0])}</div><div style="font-size:12px;font-weight:700;margin-top:5px">${esc(s.user.name)}${s.user.verified?" "+BADGE:""}</div><div class="muted" style="font-size:11px">RP ${s.rp}%${s.mutual?` · ${s.mutual} مشترك`:""}</div><button style="width:auto;padding:5px 14px;margin-top:5px" onclick="addContact('${s.user.id}')">إضافة</button></div>`).join("")}</div>`;
+  rail.innerHTML = `<div style="font-weight:700;margin:6px 0">👥 حسابات قد تعرفها</div><div style="display:flex;gap:10px;overflow-x:auto;padding-bottom:10px">${r.suggestions.map(s=>`<div style="flex:none;width:110px;text-align:center;background:#f8fafd;border:1px solid var(--border);border-radius:16px;padding:10px 6px"><div style="width:52px;height:52px;border-radius:50%;margin:auto;background:linear-gradient(135deg,#2dd4bf,#0284c7);color:#fff;display:flex;align-items:center;justify-content:center;font-size:22px;overflow:hidden">${s.user.avatarPhoto?`<img src="${s.user.avatarPhoto}" style="width:100%;height:100%;object-fit:cover">`:esc((s.user.name||"🙂")[0])}</div><div style="font-size:12px;font-weight:700;margin-top:5px">${esc(s.user.name)}${s.user.verified?" "+BADGE:""}</div><div class="muted" style="font-size:11px">${s.mutual?`${s.mutual} مشترك`:""}</div><button style="width:auto;padding:5px 14px;margin-top:5px" onclick="addContact('${s.user.id}')">إضافة</button></div>`).join("")}</div>`;
 }
 async function feedMenu(postId, authorId, category){
   const choice = prompt("خيارات الخوارزمية:\n1 = غير مهتم بهذا المنشور\n2 = كتم هذا الحساب\n3 = كتم هذا النوع من المنشورات\nاكتب الرقم:");
@@ -1128,7 +1132,7 @@ async function loadChannels(){
   const r = await api("/api/channels");
   channelsCache = r.channels || [];
   document.getElementById("channelCreate").style.display = channelsCache.some(c=>c.mine) ? "none" : "block";
-  document.getElementById("channelList").innerHTML = channelsCache.map((c,i)=>`<div style="display:flex;align-items:center;gap:12px;padding:11px 8px;border-top:1px solid #f1f5f9;cursor:pointer" onclick="openChannel(${i})"><span style="width:46px;height:46px;border-radius:50%;background:linear-gradient(135deg,#f59e0b,#f97316);color:#fff;display:flex;align-items:center;justify-content:center;font-size:20px">📣</span><div style="flex:1"><b style="font-size:14px">${esc(c.name)}${c.ownerVerified?" "+BADGE:""}${c.ownerOfficial?" 🏅":""}</b><div class="muted" style="font-size:12px">${esc(c.desc||c.ownerName)} · ${c.followers} متابع · RP ${c.rp}%</div></div><button style="width:auto;padding:6px 14px" class="${c.following?"ghost":""}" onclick="event.stopPropagation();followChannel('${c.id}')">${c.mine?"قناتي":c.following?"أتابعها ✓":"متابعة"}</button></div>`).join("") || '<p class="muted">لا قنوات بعد — أنشئ أول قناة</p>';
+  document.getElementById("channelList").innerHTML = channelsCache.map((c,i)=>`<div style="display:flex;align-items:center;gap:12px;padding:11px 8px;border-top:1px solid #f1f5f9;cursor:pointer" onclick="openChannel(${i})"><span style="width:46px;height:46px;border-radius:50%;background:linear-gradient(135deg,#f59e0b,#f97316);color:#fff;display:flex;align-items:center;justify-content:center;font-size:20px">📣</span><div style="flex:1"><b style="font-size:14px">${esc(c.name)}${c.ownerVerified?" "+BADGE:""}${c.ownerOfficial?" 🏅":""}</b><div class="muted" style="font-size:12px">${esc(c.desc||c.ownerName)} · ${c.followers} متابع</div></div><button style="width:auto;padding:6px 14px" class="${c.following?"ghost":""}" onclick="event.stopPropagation();followChannel('${c.id}')">${c.mine?"قناتي":c.following?"أتابعها ✓":"متابعة"}</button></div>`).join("") || '<p class="muted">لا قنوات بعد — أنشئ أول قناة</p>';
 }
 async function createChannel(){
   const name = document.getElementById("channelName").value.trim();
@@ -1142,7 +1146,7 @@ function openChannel(i){
   const c = channelsCache[i]; if (!c) return;
   document.getElementById("channelPage").innerHTML = `<div style="margin-top:14px;background:#fffbeb;border:1px solid #fde68a;border-radius:18px;padding:14px">
     <b style="font-size:17px">📣 ${esc(c.name)}${c.ownerVerified?" "+BADGE:""}${c.ownerOfficial?" 🏅":""}</b>
-    <div class="muted" style="font-size:12px">${esc(c.desc||"")} · ${c.followers} متابع · RP ${c.rp}%</div>
+    <div class="muted" style="font-size:12px">${esc(c.desc||"")} · ${c.followers} متابع</div>
     ${c.mine?`<div style="display:flex;gap:6px;margin-top:10px"><input id="channelPostText" placeholder="انشر في قناتك…" style="flex:1"><button style="width:auto" onclick="postToChannel('${c.id}')">نشر</button></div>`:""}
     <div style="margin-top:10px">${(c.posts||[]).map(p=>`<div style="background:#fff;border-radius:14px;padding:10px 12px;margin-bottom:8px"><p style="margin:0">${esc(p.text)}</p><div class="muted" style="font-size:11px;margin-top:5px">${new Date(p.at).toLocaleString("ar")} · <span style="cursor:pointer" onclick="likeChannelPost('${c.id}','${p.id}')">👍 ${(p.likes||[]).length}</span></div></div>`).join("") || '<p class="muted">لا منشورات في هذه القناة بعد</p>'}</div>
   </div>`;
@@ -1197,7 +1201,7 @@ async function uniSearch(){
   const peopleHtml = (users.users||[]).map(u=>`<div class="row" onclick="openChat('${u.id}','')"><div class="avatar">${u.avatar||"🙂"}</div><div style="flex:1"><b>${esc(u.name)}${u.verified?" "+BADGE:""}</b><div class="muted">@${esc(u.username)}${u.accountId?" · "+esc(u.accountId):""}</div></div><button style="width:auto;padding:6px 14px" onclick="event.stopPropagation();addContact('${u.username}')">إضافة</button></div>`).join("");
   const msgsHtml = (msgs.results||[]).slice(0,15).map(m=>`<div class="row" onclick="openChat('${m.peer}','')"><div style="flex:1"><div>${esc(m.text)}</div><div class="muted">${m.mine?"أنت":"@"+esc(m.peer)} · ${relTime(m.at)}</div></div></div>`).join("");
   const chanList = (chans.channels||[]).filter(c=>(c.name+" "+(c.desc||"")+" "+(c.ownerName||"")).toLowerCase().includes(low));
-  const chansHtml = chanList.map(c=>`<div class="row" onclick="uniOpenChannel('${c.id}')"><span style="width:42px;height:42px;border-radius:50%;background:linear-gradient(135deg,#f59e0b,#f97316);color:#fff;display:flex;align-items:center;justify-content:center;font-size:18px;flex:none">📣</span><div style="flex:1"><b>${esc(c.name)}${c.ownerVerified?" "+BADGE:""}${c.ownerOfficial?" 🏅":""}</b><div class="muted">${esc(c.desc||c.ownerName||"")} · ${c.followers} متابع · RP ${c.rp}%</div></div></div>`).join("");
+  const chansHtml = chanList.map(c=>`<div class="row" onclick="uniOpenChannel('${c.id}')"><span style="width:42px;height:42px;border-radius:50%;background:linear-gradient(135deg,#f59e0b,#f97316);color:#fff;display:flex;align-items:center;justify-content:center;font-size:18px;flex:none">📣</span><div style="flex:1"><b>${esc(c.name)}${c.ownerVerified?" "+BADGE:""}${c.ownerOfficial?" 🏅":""}</b><div class="muted">${esc(c.desc||c.ownerName||"")} · ${c.followers} متابع</div></div></div>`).join("");
   const postList = (moments.moments||[]).filter(m=>((m.text||"")+" "+(m.user?.name||"")).toLowerCase().includes(low)).slice(0,10);
   const postsHtml = postList.map(momentCard).join("");
   const html = uniSection("👥 أشخاص", peopleHtml) + uniSection("💬 رسائل", msgsHtml) + uniSection("📣 قنوات", chansHtml) + uniSection("📝 منشورات", postsHtml);
@@ -1272,8 +1276,146 @@ async function flushDwell(){
 setInterval(flushDwell, 15000);
 document.addEventListener("visibilitychange", () => { if (document.hidden) flushDwell(); });
 function momentCard(m){
-  return `<div class="moment" id="post-${m.id}" style="${m.bg?`background:${POST_BG_CSS[m.bg]||""};color:#fff;border:none;`:""}">${m.status==="pending"?'<div style="color:#d97706;font-weight:bold">⏳ بانتظار موافقة المشرفين — لا يظهر للآخرين بعد</div>':""}${m.featured?'<div style="color:#f59e0b;font-weight:bold">🏆 مميّز — RP عالٍ</div>':""}<b>${esc(m.user.name)}${m.user.verified?" "+BADGE:""}${m.user.official?" 🏅":""}</b> <span class="muted">RP ${m.authorPercent||""}% · ${CAT_LABEL[m.category||"entertainment"]} · ${new Date(m.at).toLocaleString("ar")}</span><p>${esc(m.text)}</p>${m.productName?`<div style="font-weight:bold;font-size:17px">🏷️ ${esc(m.productName)}</div>`:""}${(m.image||m.productImage)?`<img src="/api/media/${m.image||m.productImage}?t=${token}" style="max-width:100%;border-radius:10px">`:""}${m.location?`<div class="muted">📍 ${esc(m.location.label||"")}${m.distanceKm!=null?` · على بعد ${m.distanceKm} كم`:""} <a href="https://www.openstreetmap.org/?mlat=${m.location.lat}&mlon=${m.location.lng}#map=15/${m.location.lat}/${m.location.lng}" target="_blank">عرض على الخريطة</a></div><iframe src="https://www.openstreetmap.org/export/embed.html?bbox=${m.location.lng-0.01}%2C${m.location.lat-0.01}%2C${m.location.lng+0.01}%2C${m.location.lat+0.01}&layer=mapnik&marker=${m.location.lat}%2C${m.location.lng}" style="width:100%;height:180px;border:0;border-radius:10px"></iframe>`:""}${m.currentPrice!=null?`<div style="font-weight:bold">💰 ${m.currentPrice} دج ${m.stock>0?`· متوفر ${m.stock}`:"· نفد المخزون"}</div>`:""}${m.sellerVerified?`<div class="muted">${BADGE} بائع موثّق الهوية</div><button onclick="orderPost('${m.id}')">🛒 اطلب الآن (دفع محمي)</button>`:""}<span class="like" onclick="likeMoment('${m.id}')">👍 ${m.likes.length}</span> <span class="like" style="opacity:.55" onclick="dislikeMoment('${m.id}')">👎 ${(m.dislikes||[]).length}</span> <span class="like" onclick="sharePost('${m.id}')">🔗 مشاركة</span> <span class="like" onclick="reportPost('${m.id}')">🚩 إبلاغ</span></div>`;
+  const liked = (m.likes||[]).includes(me?.id);
+  const av = m.user.avatarPhoto ? `<img src="/api/media/${m.user.avatarPhoto}?t=${token}" style="width:44px;height:44px;border-radius:50%;object-fit:cover">` : `<span style="width:44px;height:44px;border-radius:50%;background:linear-gradient(135deg,#0ea5e9,#2dd4bf);color:#fff;display:inline-flex;align-items:center;justify-content:center;font-size:21px;flex:none">${m.user.avatar||"🙂"}</span>`;
+  return `<div class="moment" id="post-${m.id}" style="${m.bg?`background:${POST_BG_CSS[m.bg]||""};color:#fff;`:""}">
+  ${m.status==="pending"?'<div style="color:#d97706;font-weight:bold">⏳ بانتظار موافقة المشرفين</div>':""}
+  <div style="display:flex;align-items:center;gap:10px;cursor:pointer" onclick="openProfile('${m.from}')">${av}
+    <div style="flex:1;min-width:0"><b>${esc(m.user.name)}${m.user.verified?" "+BADGE:""}${m.user.official?" 🏅":""}</b>
+    <div class="muted" style="font-size:12px">${relTime(m.at)}</div></div>
+    ${m.from===me?.id?`<span class="like" onclick="event.stopPropagation();editPost('${m.id}')" title="تعديل">✏️</span><span class="like" onclick="event.stopPropagation();deletePost('${m.id}')" title="حذف">🗑️</span>`:`<span class="like" onclick="event.stopPropagation();reportPost('${m.id}')" title="إبلاغ">🚩</span>`}</div>
+  ${m.text?`<p style="margin:10px 0;font-size:16px;line-height:1.6">${linkifyText(m.text)}</p>`:""}
+  ${(m.image||m.productImage)?`<div style="position:relative" ondblclick="dblLike('${m.id}',this)"><img src="/api/media/${m.image||m.productImage}?t=${token}" style="width:100%;border-radius:14px"></div>`:""}
+  <div style="display:flex;align-items:center;gap:6px;margin-top:8px">
+    <span class="like" style="font-size:21px" onclick="likeMoment('${m.id}')">${liked?"❤️":"🤍"}</span>
+    <span class="like" style="font-size:20px" onclick="toggleComments('${m.id}')">💬</span>
+    <span class="like" style="font-size:19px" onclick="sharePost('${m.id}')">↗️</span>
+    <span class="like" style="font-size:19px;margin-inline-start:auto" onclick="savePost('${m.id}',this)">🔖</span>
+  </div>
+  <div style="font-size:13px"><b>${(m.likes||[]).length} إعجاب</b>${m.views?` · 👁️ ${m.views}`:""}${(m.comments||[]).length?` · <span style="cursor:pointer" onclick="toggleComments('${m.id}')">${m.comments.length} تعليق</span>`:""}</div>
+  <div id="comments-${m.id}" style="display:none;margin-top:8px"></div>
+  </div>`;
 }
+async function toggleComments(id){
+  const box = document.getElementById("comments-"+id);
+  if (box.style.display !== "none") { box.style.display = "none"; return; }
+  box.style.display = ""; box.innerHTML = '<p class="muted">جارٍ التحميل…</p>';
+  const r = await api("/api/moments/"+id+"/comments");
+  box.innerHTML = (r.comments||[]).map(c=>`<div style="display:flex;gap:8px;margin:8px 0"><span style="font-size:19px">${c.user.avatar||"🙂"}</span><div><b style="font-size:13px">${esc(c.user.name)}</b> <span style="font-size:14px">${esc(c.text)}</span><div class="muted" style="font-size:11px">${relTime(c.at)}</div></div></div>`).join("")
+    + `<div style="display:flex;gap:8px;margin-top:10px"><input id="ci-${id}" placeholder="اكتب تعليقًا…" style="flex:1" onkeydown="if(event.key==='Enter')addComment('${id}')"><button style="width:auto;padding:8px 18px" onclick="addComment('${id}')">نشر</button></div>`;
+  document.getElementById("ci-"+id)?.focus();
+}
+async function addComment(id){
+  const inp = document.getElementById("ci-"+id); const text = inp.value.trim(); if (!text) return;
+  const r = await api("/api/moments/"+id+"/comments",{method:"POST",body:JSON.stringify({text})});
+  if (r.ok) { inp.value=""; const box=document.getElementById("comments-"+id); box.style.display="none"; toggleComments(id); }
+  else toast(r.note || "تعذّر التعليق");
+}
+async function savePost(id, el){
+  const r = await api("/api/moments/"+id+"/save",{method:"POST",body:"{}"});
+  el.style.opacity = r.saved ? "1" : ".45"; toast(r.saved ? "حُفظ في محفوظاتك 🔖" : "أُزيل من المحفوظات");
+}
+function dblLike(id, el){
+  const heart = document.createElement("div");
+  heart.textContent = "❤️"; heart.style.cssText = "position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font-size:96px;pointer-events:none;animation:fadeUp .7s ease";
+  el.appendChild(heart); setTimeout(()=>heart.remove(), 750);
+  likeMoment(id);
+}
+
+
+async function deletePost(id){
+  if (!confirm("حذف هذا المنشور نهائيًا؟")) return;
+  const r = await api("/api/moments/"+id,{method:"DELETE"});
+  if (r.ok) { document.getElementById("post-"+id)?.remove(); toast("حُذف المنشور 🗑️"); }
+}
+async function editPost(id){
+  const el = document.querySelector("#post-"+id+" p");
+  const text = prompt("عدّل منشورك:", el ? el.textContent : "");
+  if (text === null) return;
+  const r = await api("/api/moments/"+id,{method:"PATCH",body:JSON.stringify({text})});
+  if (r.ok) { if (el) el.textContent = text; toast("عُدّل المنشور ✅"); } else toast(r.note||"تعذّر التعديل");
+}
+async function loadPeopleSuggestions(){
+  const rail = document.getElementById("peopleRail"); if (!rail) return;
+  const r = await api("/api/suggestions/people").catch(()=>({}));
+  if (!(r.people||[]).length) { rail.innerHTML=""; return; }
+  rail.innerHTML = '<div style="font-weight:800;margin:6px 2px">👥 أشخاص قد تعرفهم</div><div style="display:flex;gap:12px;overflow-x:auto;padding-bottom:10px">'
+    + r.people.map(u=>`<div style="flex:none;width:128px;text-align:center;padding:14px 8px;background:rgba(13,148,136,.06);border-radius:18px">
+      <div style="font-size:36px;cursor:pointer" onclick="openProfile('${u.id}')">${u.avatar||"🙂"}</div>
+      <b style="font-size:13px;display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(u.name)}${u.official?" 🏅":""}</b>
+      <div class="muted" style="font-size:11px">${u.followers} متابِع</div>
+      <button style="margin-top:8px;padding:6px 0;font-size:13px" onclick="followUser('${u.id}');this.textContent='أتابع ✓'">متابعة</button></div>`).join("") + '</div>';
+}
+
+function linkifyText(t){
+  return esc(t)
+    .replace(/#([\p{L}\p{N}_]+)/gu, '<span style="color:#0284c7;font-weight:700;cursor:pointer" onclick="hashtagSearch(\'$1\')">#$1</span>')
+    .replace(/@([\p{L}\p{N}_.-]+)/gu, '<span style="color:#0d9488;font-weight:700;cursor:pointer" onclick="openProfile(\'$1\')">@$1</span>');
+}
+function hashtagSearch(tag){
+  showView("searchView", document.querySelector('[data-v=discoverView]'));
+  openUnifiedSearch();
+  setTimeout(()=>{ document.getElementById("uniSearchQ").value = "#"+tag; uniSearch(); }, 80);
+}
+async function loadTrending(){
+  const el = document.getElementById("trendRow"); if (!el) return;
+  const r = await api("/api/feed/trending").catch(()=>({}));
+  el.innerHTML = (r.trends||[]).length
+    ? '<div style="font-weight:800;margin:4px 2px">🔥 الرائج في الجزائر</div><div style="display:flex;gap:8px;flex-wrap:wrap;padding-bottom:10px">'
+      + r.trends.map(t=>`<span onclick="hashtagSearch('${esc(t.tag.replace("#",""))}')" style="cursor:pointer;border-radius:999px;padding:7px 16px;font-size:13px;font-weight:700;background:rgba(245,158,11,.14);color:#b45309">${esc(t.tag)}</span>`).join("") + '</div>'
+    : "";
+}
+async function openSaved(){
+  showView("profileView", document.querySelector('nav button[data-v="discoverView"]'));
+  const body=document.getElementById("profileBody");
+  body.innerHTML='<h3 style="padding:8px 4px">🔖 محفوظاتي</h3><div class="skel"></div>';
+  const r=await api("/api/saved");
+  body.innerHTML='<h3 style="padding:8px 4px">🔖 محفوظاتي</h3>'+((r.posts||[]).map(momentCard).join("")||'<p class="muted" style="text-align:center;padding:24px">لا محفوظات بعد — اضغط 🔖 على أي منشور</p>');
+  observeDwell();
+}
+async function openProfile(id){
+  showView("profileView", document.querySelector('nav button[data-v="momentsView"]'));
+  const body = document.getElementById("profileBody");
+  body.innerHTML = '<div class="skel"></div>';
+  const r = await api("/api/profile/"+id);
+  if (!r.user) { body.innerHTML = '<p class="muted">الحساب غير موجود</p>'; return; }
+  const u = r.user;
+  body.innerHTML = `<div style="text-align:center;padding:18px 0 6px">
+    <div style="width:92px;height:92px;border-radius:50%;margin:auto;padding:3px;background:conic-gradient(#0ea5e9,#2dd4bf,#f59e0b,#0ea5e9)"><div style="width:100%;height:100%;border-radius:50%;background:var(--card,#fff);display:flex;align-items:center;justify-content:center;font-size:44px;overflow:hidden">${u.avatarPhoto?`<img src="/api/media/${u.avatarPhoto}?t=${token}" style="width:100%;height:100%;object-fit:cover">`:(u.avatar||"🙂")}</div></div>
+    <h3 style="margin:10px 0 2px">${esc(u.name)}${u.verified?" "+BADGE:""}${u.official?" 🏅":""}</h3>
+    <div class="muted">@${esc(u.username)}</div>
+    ${u.bio?`<p style="margin:8px 20px">${esc(u.bio)}</p>`:""}
+    <div style="display:flex;justify-content:center;gap:34px;margin:14px 0">
+      <div><b>${u.postsCount}</b><div class="muted" style="font-size:12px">منشور</div></div>
+      <div><b id="followersCount">${u.followers}</b><div class="muted" style="font-size:12px">متابِع</div></div>
+      <div><b>${u.following}</b><div class="muted" style="font-size:12px">يتابع</div></div>
+    </div>
+    ${u.isMe ? '<button class="ghost" onclick="openAccountHub()">تعديل حسابي</button>' : `<div style="display:flex;gap:10px;justify-content:center"><button id="followBtn" style="width:auto;padding:10px 34px" onclick="followUser('${u.id}')">${u.isFollowing?"أتابع ✓":"متابعة"}</button><button class="ghost" style="width:auto;padding:10px 28px" onclick="openChat('${u.id}','')">مراسلة 💬</button></div>`}
+  </div>` + (r.posts||[]).map(momentCard).join("") || '<p class="muted" style="text-align:center">لا منشورات بعد</p>';
+  observeDwell();
+}
+async function followUser(id){
+  const r = await api("/api/users/"+id+"/follow",{method:"POST",body:"{}"});
+  const b = document.getElementById("followBtn"); if (b) b.textContent = r.following ? "أتابع ✓" : "متابعة";
+  const c = document.getElementById("followersCount"); if (c) c.textContent = r.followers;
+}
+async function openNotifications(){
+  showView("notifView", document.querySelector('nav button[data-v="momentsView"]'));
+  const r = await api("/api/notifications");
+  document.getElementById("notifList").innerHTML = (r.notifications||[]).length
+    ? r.notifications.map(n=>`<div class="row" style="${n.read?"":"background:rgba(13,148,136,.08);border-radius:14px"}"><span style="font-size:20px">${n.kind==="like"?"❤️":n.kind==="comment"?"💬":"👥"}</span><div style="flex:1">${esc(n.text)}<div class="muted" style="font-size:11px">${relTime(n.at)}</div></div></div>`).join("")
+    : '<p class="muted" style="text-align:center;padding:20px">لا إشعارات بعد 🔔</p>';
+  await api("/api/notifications/read",{method:"POST",body:"{}"}); refreshBell();
+}
+async function refreshBell(){
+  if (!token) return;
+  const r = await api("/api/notifications").catch(()=>({}));
+  const b = document.getElementById("bellBadge"), btn = document.getElementById("bellBtn");
+  if (btn) btn.style.display = "";
+  if (b) { b.style.display = r.unread ? "" : "none"; b.textContent = r.unread || ""; }
+}
+setInterval(refreshBell, 30000);
+
 async function loadMoments(){
   if (currentCat === "foryou") { feedPage = 0; await loadFeed(true); return; }
   const r = await api("/api/moments" + (currentCat ? "?category=" + currentCat : ""));
@@ -1352,7 +1494,7 @@ async function postMoment(){
   if (r.ok) { t.value=""; postImgData=null; document.getElementById("momentImgPreview").innerHTML=""; setPostBg(""); loadMoments(); toast(cat==="commercial" ? "أُرسل الإعلان — يظهر بعد موافقة المشرفين ⏳" : "نُشر ✅"); }
   else toast(r.note || "تعذّر النشر");
 }
-async function likeMoment(id){ await api("/api/moments/"+id+"/like",{method:"POST"}); loadMoments(); }
+async function likeMoment(id){ await api("/api/moments/"+id+"/like",{method:"POST",body:"{}"}); if (currentCat==="foryou") loadFeed(true); else loadMoments(); }
 async function dislikeMoment(id){ await api("/api/moments/"+id+"/dislike",{method:"POST"}); loadMoments(); }
 async function vStart(kind){
   const val = document.getElementById(kind==="email"?"vEmail":"vPhone").value.trim();
@@ -1408,7 +1550,7 @@ async function loadRating(username){
   api("/api/profile-like/"+username).then(r => renderProfileLike(username, r));
   const r = await api("/api/ratings/"+username);
   if (!r.summary) return;
-  document.getElementById("peerRating").textContent = r.trust.percent==null ? "RP: خاص 🔒" : `RP ${r.trust.percent}% · المستوى ${r.trust.level} ${r.trust.levelName}`;
+  document.getElementById("peerRating").textContent = "";
   const mine = r.myRating || 0;
   document.getElementById("rateStars").innerHTML = r.eligibility?.eligible
     ? [20,40,60,80,100].map(p=>`<button style="width:auto;min-height:40px;padding:4px 10px;border-radius:10px;border:1px solid var(--border);background:${p<=mine*20?"#0284c7":"#f0f9ff"};color:${p<=mine*20?"#fff":"#0c4a6e"}" onclick="ratePeer(${p/20})">${p}%</button>`).join(" ") + ` <span class="muted">${r.eligibility.basis==="transaction"?"تقييم موثّق بمعاملة":"تقييم محادثة"}</span>`
@@ -1746,14 +1888,7 @@ document.addEventListener("keydown", e => {
   if ((e.ctrlKey || e.metaKey) && ["p", "s"].includes(e.key.toLowerCase())) { e.preventDefault(); toast("المحادثات محمية 🛡️"); }
   if (e.key === "PrintScreen") { document.body.classList.add("blurred"); setTimeout(() => document.body.classList.remove("blurred"), 1200); }
 });
-function refreshWatermark(){
-  const wm = document.getElementById("watermark");
-  if (!me) { wm.style.display = "none"; return; }
-  wm.style.display = "block";
-  const label = `@${me.username} · ${new Date().toLocaleString("ar")}`;
-  wm.innerHTML = Array.from({length: 12}, (_, i) => `<span style="top:${(i % 4) * 26 + 4}%;left:${Math.floor(i / 4) * 36}%">${label}</span>`).join("");
-}
-setInterval(refreshWatermark, 60000);
+function refreshWatermark(){ const wm=document.getElementById("watermark"); if(wm){wm.style.display="none";wm.innerHTML="";} }
 let bizLoc = null, currentBizType = "";
 function bizLocate(){
   navigator.geolocation?.getCurrentPosition(p => { bizLoc = { lat: p.coords.latitude, lng: p.coords.longitude }; toast("حُدد موقع المحل 📍"); }, () => toast("فعّل GPS"));
@@ -1775,7 +1910,7 @@ async function commercialTab(which){
   if (which === "offers") { panel.innerHTML = ""; setCat("commercial", document.querySelector('.catTab[data-cat="commercial"]')); panel.scrollIntoView({behavior:"smooth"}); return; }
   if (which === "shops" || which === "freelance") {
     const r = await api("/api/business/directory?type=" + (which === "shops" ? "shop" : "freelance"));
-    panel.innerHTML = `<h3>${which === "shops" ? "🏬 المتاجر" : "🧑‍💻 الأعمال الحرة"}</h3>` + ((r.businesses||[]).map(b=>`<div class="row"><div class="avatar">${b.business.type==="freelance"?"🧑‍💻":"🏬"}</div><div style="flex:1"><b>${esc(b.business.name)} ${BADGE}${b.trustedShop?' <span style="color:#f59e0b">🏆 محل موثوق</span>':""}</b><div class="muted">${esc(b.business.activity)} · ${esc(b.business.wilaya)} · RP ${b.trust.percent}%${b.business.skills?.length?" · "+esc(b.business.skills.join("، ")):""}${b.business.rate?" · "+esc(b.business.rate):""}</div></div><button style="width:auto" onclick="openChat('${b.user.id}','${esc(b.user.name)}')">مراسلة</button><button style="width:auto" class="ghost" onclick="openCatalog('${b.user.id}')">🛍️ الكتالوج</button><button style="width:auto" class="ghost" onclick="openShop('${b.user.id}')">🏬 صفحة المحل</button></div>`).join("") || '<p class="muted">لا شيء مسجل بعد</p>');
+    panel.innerHTML = `<h3>${which === "shops" ? "🏬 المتاجر" : "🧑‍💻 الأعمال الحرة"}</h3>` + ((r.businesses||[]).map(b=>`<div class="row"><div class="avatar">${b.business.type==="freelance"?"🧑‍💻":"🏬"}</div><div style="flex:1"><b>${esc(b.business.name)} ${BADGE}${b.trustedShop?' <span style="color:#f59e0b">🏆 محل موثوق</span>':""}</b><div class="muted">${esc(b.business.activity)} · ${esc(b.business.wilaya)}${b.business.skills?.length?" · "+esc(b.business.skills.join("، ")):""}${b.business.rate?" · "+esc(b.business.rate):""}</div></div><button style="width:auto" onclick="openChat('${b.user.id}','${esc(b.user.name)}')">مراسلة</button><button style="width:auto" class="ghost" onclick="openCatalog('${b.user.id}')">🛍️ الكتالوج</button><button style="width:auto" class="ghost" onclick="openShop('${b.user.id}')">🏬 صفحة المحل</button></div>`).join("") || '<p class="muted">لا شيء مسجل بعد</p>');
     return;
   }
   if (which === "delivery") {
@@ -1790,7 +1925,7 @@ async function loadAds(){
   const r = await api("/api/ads");
   document.getElementById("adList").innerHTML = (r.ads||[]).map(a=>`<div style="scroll-snap-align:start;background:linear-gradient(135deg,#fff7ed,#ffedd5);border:1.5px solid #fdba74;border-radius:16px;padding:12px;margin:8px 0;cursor:pointer" onclick="openShop('${a.from}')">
     ${a.media?`<img src="/api/media/${a.media}?t=${token}" style="width:100%;border-radius:12px;max-height:240px;object-fit:cover">`:""}
-    <div style="font-weight:700;margin-top:6px">🏬 ${esc(a.shopName)} ${BADGE} <span class="muted">RP ${a.trust ?? "—"}%</span></div>
+    <div style="font-weight:700;margin-top:6px">🏬 ${esc(a.shopName)} ${BADGE}</div>
     <div>${esc(a.text)}</div>
     <div style="color:#ea580c;font-weight:700;margin-top:4px">زيارة المتجر مباشرة ←</div></div>`).join("") || '<p class="muted">لا إعلانات بعد — المساحة للمتاجر الموثقة فقط</p>';
   if (me?.business?.type === "shop" && me.business.status === "approved") document.getElementById("adComposer").style.display = "block";
@@ -1806,7 +1941,7 @@ async function loadBusinesses(type){
   currentBizType = type;
   const q = document.getElementById("bizSearch")?.value || "";
   const r = await api(`/api/business/directory?type=${type}&q=${encodeURIComponent(q)}`);
-  document.getElementById("bizList").innerHTML = (r.businesses||[]).map(b=>`<div class="row"><div class="avatar">${b.business.type==="freelance"?"🧑‍💻":"🏬"}</div><div style="flex:1"><b>${esc(b.business.name)} ${BADGE}${b.trustedShop?' <span style="color:#f59e0b">🏆 محل موثوق</span>':""}</b><div class="muted">${esc(b.business.activity)} · ${esc(b.business.wilaya)} · RP ${b.trust.percent}% · المستوى ${b.trust.level} ${esc(b.trust.levelName)}${b.business.skills?.length?" · "+esc(b.business.skills.join("، ")):""}${b.business.rate?" · "+esc(b.business.rate):""}</div></div><button style="width:auto" onclick="openChat('${b.user.id}','${esc(b.user.name)}')">مراسلة</button><button style="width:auto" class="ghost" onclick="openCatalog('${b.user.id}')">🛍️ الكتالوج</button><button style="width:auto" class="ghost" onclick="openShop('${b.user.id}')">🏬 صفحة المحل</button></div>`).join("") || '<p class="muted">لا أعمال مسجلة بعد</p>';
+  document.getElementById("bizList").innerHTML = (r.businesses||[]).map(b=>`<div class="row"><div class="avatar">${b.business.type==="freelance"?"🧑‍💻":"🏬"}</div><div style="flex:1"><b>${esc(b.business.name)} ${BADGE}${b.trustedShop?' <span style="color:#f59e0b">🏆 محل موثوق</span>':""}</b><div class="muted">${esc(b.business.activity)} · ${esc(b.business.wilaya)} · المستوى ${b.trust.level} ${esc(b.trust.levelName)}${b.business.skills?.length?" · "+esc(b.business.skills.join("، ")):""}${b.business.rate?" · "+esc(b.business.rate):""}</div></div><button style="width:auto" onclick="openChat('${b.user.id}','${esc(b.user.name)}')">مراسلة</button><button style="width:auto" class="ghost" onclick="openCatalog('${b.user.id}')">🛍️ الكتالوج</button><button style="width:auto" class="ghost" onclick="openShop('${b.user.id}')">🏬 صفحة المحل</button></div>`).join("") || '<p class="muted">لا أعمال مسجلة بعد</p>';
 }
 async function viewOnceImg(id, btn){
   const r = await api(`/api/messages/${id}/view-once`,{method:"POST"});
@@ -1852,16 +1987,25 @@ async function loadReels(){
     <div style="position:absolute;inset-inline-end:10px;bottom:90px;display:flex;flex-direction:column;gap:14px;align-items:center">
       <button style="width:52px;height:52px;min-height:52px;border-radius:50%;background:rgba(255,255,255,.92);font-size:20px;padding:0" onclick="reactReel('${x.id}',true)">👍</button><span style="color:#fff;font-size:12px;margin-top:-10px">${x.likes.length}</span>
       <button style="width:52px;height:52px;min-height:52px;border-radius:50%;background:rgba(255,255,255,.92);font-size:20px;padding:0" onclick="reactReel('${x.id}',false)">👎</button><span style="color:#fff;font-size:12px;margin-top:-10px">${x.dislikes.length}</span>
-      <button style="width:52px;height:52px;min-height:52px;border-radius:50%;background:rgba(255,255,255,.92);font-size:20px;padding:0" onclick="openChat('${x.from}','${esc(x.user.name)}')">💬</button><span style="color:#fff;font-size:12px;margin-top:-10px">مراسلة</span>
+      <button style="width:52px;height:52px;min-height:52px;border-radius:50%;background:rgba(255,255,255,.92);font-size:20px;padding:0" onclick="reelComments('${x.id}')">💬</button><span style="color:#fff;font-size:12px;margin-top:-10px">${(x.comments||[]).length}</span>
       <button style="width:52px;height:52px;min-height:52px;border-radius:50%;background:rgba(255,255,255,.92);font-size:20px;padding:0" onclick="shareReel('${x.from}')">↗️</button><span style="color:#fff;font-size:12px;margin-top:-10px">مشاركة</span>
       <button style="width:auto;min-height:40px;border-radius:999px;background:#0284c7;font-size:13px;padding:6px 14px" onclick="addContact('${x.from}')">➕ متابعة</button>
       <span style="color:#fff;font-size:12px">👁️ ${x.views}</span>
     </div>
     <div style="position:absolute;bottom:0;left:0;right:0;padding:14px;color:#fff;background:linear-gradient(transparent,rgba(0,0,0,.65))">
-      <b>@${esc(x.from)}${x.user.verified?" "+BADGE:""}</b> <span style="background:rgba(255,255,255,.25);border-radius:999px;padding:1px 8px;font-size:12px">RP ${x.authorPercent}%</span>
+      <b>@${esc(x.from)}${x.user.verified?" "+BADGE:""}</b>
       ${x.caption?`<div style="margin-top:4px">${esc(x.caption)}</div>`:""}
       <div style="font-size:12px;opacity:.85;margin-top:2px">اضغط الفيديو للصوت 🔊</div>
     </div></div>`).join("") || '<p class="muted">لا ريلز بعد — كن أول من ينشر 🎬</p>'; observeReels();
+}
+
+async function reelComments(id){
+  const r = await api("/api/reels/"+id+"/comments");
+  const list = (r.comments||[]).map(c=>c.user.name+": "+c.text).join("\n") || "لا تعليقات بعد";
+  const text = prompt("💬 تعليقات الريلز:\n"+list+"\n\nاكتب تعليقك:");
+  if (!text || !text.trim()) return;
+  const res = await api("/api/reels/"+id+"/comments",{method:"POST",body:JSON.stringify({text:text.trim()})});
+  toast(res.ok ? "نُشر تعليقك ✅" : (res.note||"تعذّر التعليق")); loadReels();
 }
 async function reactReel(id, like){ await api("/api/reels/"+id+"/react",{method:"POST",body:JSON.stringify({like})}); loadReels(); }
 // Short videos autoplay (muted) when scrolled into view; tap a video to toggle sound
