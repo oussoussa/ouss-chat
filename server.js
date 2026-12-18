@@ -1682,6 +1682,24 @@ app.post("/api/moments", express.json({ limit: "40mb" }), auth, (req, res) => {
     fs.writeFileSync(path.join(dir, file), buf);
     m.audio = file;
   }
+  if (req.body?.poll?.question && Array.isArray(req.body.poll.options)) {
+    const options = req.body.poll.options.map(o => String(o).trim().slice(0, 60)).filter(Boolean).slice(0, 4);
+    if (options.length >= 2) m.poll = { question: String(req.body.poll.question).slice(0, 140), options: options.map(text => ({ text, votes: [] })) };
+  }
+  if (Array.isArray(req.body?.images) && req.body.images.length) {
+    m.images = [];
+    for (const raw of req.body.images.slice(0, 6)) {
+      const img = String(raw).match(/^data:image\/(jpeg|png|webp|gif);base64,([A-Za-z0-9+/=]+)$/);
+      if (!img) continue;
+      const buf = Buffer.from(img[2], "base64");
+      if (buf.length > 30 * 1024 * 1024) continue;
+      const dir = path.join(DATA_DIR, "media"); fs.mkdirSync(dir, { recursive: true });
+      const file = "post-" + crypto.randomBytes(8).toString("hex") + "." + img[1].replace("jpeg", "jpg");
+      fs.writeFileSync(path.join(dir, file), buf);
+      m.images.push(file);
+    }
+    if (m.images.length && !m.image) m.image = m.images[0];
+  }
   if (category === "commercial") {
     // Strict commercial rules: verified seller identity + product photo + clear map point in Algeria
     if (req.user.verif?.id !== "approved") return res.status(403).json({ error: "seller_id_required", note: "النشر التجاري يتطلب توثيق الهوية" });
@@ -1811,6 +1829,17 @@ app.get("/api/suggestions/people", auth, (req, res) => {
   res.json({ people });
 });
 
+
+app.post("/api/moments/:id/vote", auth, (req, res) => {
+  const m = db.moments.find(x => x.id === req.params.id);
+  if (!m?.poll) return res.status(404).json({ error: "no_poll" });
+  const idx = Number(req.body?.option);
+  if (!m.poll.options[idx]) return res.status(400).json({ error: "bad_option" });
+  m.poll.options.forEach(o => o.votes = o.votes.filter(id => id !== req.user.id));
+  m.poll.options[idx].votes.push(req.user.id);
+  save();
+  res.json({ ok: true, poll: m.poll });
+});
 app.post("/api/moments/:id/like", auth, (req, res) => {
   const m = db.moments.find(x => x.id === req.params.id);
   if (!m) return res.status(404).json({ error: "not_found" });
