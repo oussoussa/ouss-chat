@@ -2290,8 +2290,8 @@ io.on("connection", (socket) => {
     socket.msgTimes.push(now);
     const clean = String(text || "").slice(0, 2000);
     if (!clean) return;
-    if (socket.user.mutedUntil && socket.user.mutedUntil > Date.now()) { socket.emit("blocked", { error: "muted", note: "أنت مقيّد مؤقتًا بسبب ألفاظ مسيئة" }); return; }
-    if (offenseCheck(socket.user, clean)) { socket.emit("blocked", { error: "offensive_language", note: "الألفاظ المسيئة محظورة في OussChat" }); return; }
+    if (socket.user.mutedUntil && socket.user.mutedUntil > Date.now()) return fail("muted", "أنت مقيّد مؤقتًا بسبب ألفاظ مسيئة");
+    if (offenseCheck(socket.user, clean)) return fail("offensive_language", "الألفاظ المسيئة محظورة في OussChat");
     if (tagOrAccountShare(clean)) { socket.emit("blocked", { error: "tag_or_share_banned", note: "روابط حسابات المنصات الخارجية ممنوعة" }); return; }
     const msg = { id: crypto.randomBytes(6).toString("hex"), group: g.id, from: socket.user.id, text: clean, at: Date.now() };
     db.groupMessages.push(msg); save();
@@ -2332,16 +2332,17 @@ io.on("connection", (socket) => {
   });
   socket.on("call:end", ({ to }) => io.to("u:" + String(to || "")).emit("call:ended", { from: socket.user.id }));
   socket.on("disconnect", () => { online.delete(socket.user.id); socket.user.lastSeenAt = Date.now(); save(); io.emit("presence", { user: socket.user.id, online: false }); });
-  socket.on("send", ({ to, text, kind, media, mediaFile: preUploaded, mediaUrl, replyTo, viewOnce }) => {
+  socket.on("send", ({ to, text, kind, media, mediaFile: preUploaded, mediaUrl, replyTo, viewOnce, clientId }, ack) => {
+    const fail = (error, note) => { socket.emit("blocked", { error, note, clientId }); if (typeof ack === "function") ack({ ok: false, error, note }); };
     const now = Date.now();
     socket.msgTimes = (socket.msgTimes || []).filter(t => now - t < 10000);
-    if (socket.msgTimes.length >= 30) return; // anti-flood
+    if (socket.msgTimes.length >= 30) return fail("flood", "أرسلت بسرعة كبيرة — انتظر لحظة");
     socket.msgTimes.push(now);
     const target = db.users[String(to || "")];
-    if (!target) return;
-    if (socket.user.mutedUntil && socket.user.mutedUntil > Date.now()) { socket.emit("blocked", { error: "muted", note: "أنت مقيّد مؤقتًا بسبب ألفاظ مسيئة" }); return; }
-    if (socket.user.blocked?.includes(target.id) || target.blocked?.includes(socket.user.id)) { socket.emit("blocked", { error: "user_blocked", note: "الحظر مفعّل بينكما" }); return; }
-    if (text && tagOrAccountShare(text, target.id)) { socket.emit("blocked", { error: "tag_or_share_banned", note: "مشاركة حسابات المنصات الخارجية ممنوعة" }); return; }
+    if (!target) return fail("not_found", "المستلم غير موجود");
+    if (socket.user.mutedUntil && socket.user.mutedUntil > Date.now()) return fail("muted", "أنت مقيّد مؤقتًا بسبب ألفاظ مسيئة");
+    if (socket.user.blocked?.includes(target.id) || target.blocked?.includes(socket.user.id)) return fail("user_blocked", "الحظر مفعّل بينكما");
+    if (text && tagOrAccountShare(text, target.id)) return fail("tag_or_share_banned", "مشاركة حسابات المنصات الخارجية ممنوعة");
     // Message requests: messaging must be accepted by the other party. Until acceptance,
     // the sender may send exactly ONE message (the request) — no more.
     db.msgRequests = db.msgRequests || [];
@@ -2349,12 +2350,12 @@ io.on("connection", (socket) => {
     const reqRec = db.msgRequests.find(r => (r.from === socket.user.id && r.to === target.id) || (r.from === target.id && r.to === socket.user.id));
     const accepted = mutual || reqRec?.status === "accepted" || db.messages.some(m => m.from === target.id && m.to === socket.user.id);
     if (!accepted) {
-      if (reqRec?.status === "declined") { socket.emit("blocked", { error: "request_declined", note: "رفض الطرف الآخر طلب المراسلة" }); return; }
+      if (reqRec?.status === "declined") return fail("request_declined", "رفض الطرف الآخر طلب المراسلة");
       const alreadySent = db.messages.some(m => m.from === socket.user.id && m.to === target.id);
-      if (alreadySent) { socket.emit("blocked", { error: "awaiting_acceptance", note: "أرسلت رسالة الطلب — انتظر قبول الطرف الآخر قبل إرسال المزيد" }); return; }
+      if (alreadySent) return fail("awaiting_acceptance", "أرسلت رسالة الطلب — انتظر قبول الطرف الآخر قبل إرسال المزيد");
       if (!reqRec) { db.msgRequests.push({ id: crypto.randomBytes(6).toString("hex"), from: socket.user.id, to: target.id, status: "pending", at: Date.now() }); save(); io.to("u:" + target.id).emit("msgRequest", { from: socket.user.id, fromName: socket.user.name }); }
     }
-    if (text && offenseCheck(socket.user, text)) { socket.emit("blocked", { error: "offensive_language", note: "الألفاظ المسيئة محظورة في OussChat" }); return; }
+    if (text && offenseCheck(socket.user, text)) return fail("offensive_language", "الألفاظ المسيئة محظورة في OussChat");
     const k = ["text", "image", "voice", "video", "sticker"].includes(kind) ? kind : "text";
     const clean = String(text || "").slice(0, 2000);
     let mediaFile = null;
@@ -2362,22 +2363,24 @@ io.on("connection", (socket) => {
       mediaFile = String(preUploaded); // pre-uploaded via /api/media/upload (video clips up to 10MB)
     } else if (k !== "text") {
       const m = String(media || "").match(/^data:(image\/(jpeg|png|webp|gif)|audio\/(webm|ogg|mp4));base64,([A-Za-z0-9+/=]+)$/);
-      if (!m) return;
+      if (!m) return fail("bad_media", "صيغة الوسائط غير مدعومة");
       const buf = Buffer.from(m[4], "base64");
-      if (buf.length > 2 * 1024 * 1024) return;
+      if (buf.length > 2 * 1024 * 1024) return fail("too_large", "الملف أكبر من الحد المسموح");
       const dir = path.join(DATA_DIR, "media"); fs.mkdirSync(dir, { recursive: true });
       const ext = m[1].split("/")[1].replace("jpeg", "jpg");
       mediaFile = crypto.randomBytes(8).toString("hex") + "." + ext;
       fs.writeFileSync(path.join(dir, mediaFile), buf);
-    } else if (!clean) return;
+    } else if (!clean) return fail("empty", "الرسالة فارغة");
     // GIFs from trusted GIF libraries (GIPHY/Tenor CDNs only), sent at full quality
     let gifUrl = null;
     if (k === "image" && mediaUrl && /^https:\/\/[a-z0-9.-]+\.(giphy\.com|tenor\.com)\//i.test(String(mediaUrl))) gifUrl = String(mediaUrl).slice(0, 500);
     const msg = { id: crypto.randomBytes(6).toString("hex"), from: socket.user.id, to: target.id, kind: k, text: clean, media: mediaFile, mediaUrl: gifUrl, viewOnce: k === "image" && !!viewOnce && !gifUrl, viewed: false, replyTo: replyTo || null, read: false, edited: false, at: Date.now() };
+    msg.clientId = clientId || null;
     db.messages.push(msg); save();
-    io.to("u:" + target.id).emit("message", msg);
+    if (target.id !== socket.user.id) io.to("u:" + target.id).emit("message", msg);
     if (msg.text) notifyMentions(socket.user.id, msg.text, "رسالة");
     socket.emit("message", msg);
+    if (typeof ack === "function") ack({ ok: true, id: msg.id });
     pushTo(target.id, socket.user.name, k === "text" ? clean : k === "image" ? "📷 صورة" : k === "video" ? "🎬 مقطع فيديو" : "🎤 رسالة صوتية");
   });
   socket.on("read", ({ peer }) => {
