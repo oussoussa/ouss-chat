@@ -27,9 +27,11 @@ button.ghost{background:#fff;color:var(--green);border:1.5px solid var(--green);
 .row:hover,.row:active{background:#f0f9ff}
 .avatar{width:48px;height:48px;border-radius:50%;background:linear-gradient(135deg,#bae6fd,#a5f3fc);display:flex;align-items:center;justify-content:center;font-size:24px;flex:none;box-shadow:0 2px 8px rgba(2,132,199,.18)}
 .muted{color:var(--muted);font-size:13px}
-nav{position:sticky;top:66px;z-index:4;background:rgba(240,249,255,.92);display:flex;justify-content:space-around;padding:8px 10px;backdrop-filter:blur(10px)}
-nav button{width:52px;height:52px;min-height:52px;border-radius:50%;background:#fff;color:var(--muted);border:1.5px solid var(--border);font-size:22px;padding:0;display:flex;align-items:center;justify-content:center;box-shadow:0 2px 8px rgba(2,132,199,.12)}
-nav button.active{color:#fff;font-weight:800;background:linear-gradient(135deg,var(--green2),#2dd4bf);border-color:transparent;transform:scale(1.08)}
+nav{position:fixed;bottom:0;left:0;right:0;z-index:6;background:rgba(255,255,255,.97);border-top:1.5px solid var(--border);display:flex;justify-content:space-around;padding:6px 6px calc(6px + env(safe-area-inset-bottom));backdrop-filter:blur(10px);box-shadow:0 -4px 18px rgba(2,132,199,.12)}
+nav button{flex:1;height:auto;min-height:52px;border-radius:14px;background:transparent;color:var(--muted);border:none;font-size:11px;font-weight:600;padding:4px 0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;box-shadow:none}
+nav button .tabIcon{font-size:22px;line-height:1}
+nav button.active{color:#0d9488;font-weight:800;background:#f0fdfa;transform:none}
+body{padding-bottom:76px}
 #accountBar{position:fixed;bottom:0;left:0;right:0;z-index:5;background:rgba(255,255,255,.97);border-top:1.5px solid var(--border);display:flex;align-items:center;gap:12px;padding:10px 16px calc(10px + env(safe-area-inset-bottom));cursor:pointer;box-shadow:0 -4px 18px rgba(2,132,199,.14)}
 #barAvatar{width:52px;height:52px;border-radius:50%;background:linear-gradient(135deg,#2dd4bf,#0284c7);color:#fff;display:flex;align-items:center;justify-content:center;font-weight:800;font-size:22px;overflow:hidden;flex:none}
 .moment{background:#fff;border:1px solid #e0f2fe;border-radius:var(--radius);padding:14px;margin-bottom:12px;box-shadow:var(--shadow)}
@@ -184,6 +186,17 @@ body.blurred main{filter:blur(18px)}
       <button id="scanCancel" class="ghost" style="display:none" onclick="stopScan()">إيقاف المسح</button></div>
       <input id="searchQ" placeholder="ابحث باسم المستخدم لإضافته"><button onclick="searchUsers()">بحث</button>
       <div id="searchRes"></div><hr><div id="contactList"></div>
+    </div>
+  </section>
+
+  <section id="discoverView" style="display:none">
+    <div class="card" style="border-radius:24px;padding:18px 14px">
+      <h3 style="margin:0 4px 10px">🧭 اكتشف</h3>
+      <div onclick="showView('momentsView',document.querySelector('[data-v=discoverView]'));setCat('foryou',document.querySelector('[data-cat=foryou]'))" style="display:flex;align-items:center;gap:12px;padding:11px 8px;border-top:1px solid #f1f5f9;cursor:pointer"><span style="width:40px;height:40px;border-radius:12px;background:#ccfbf1;display:flex;align-items:center;justify-content:center;font-size:19px">✨</span><div style="flex:1"><b style="font-size:14px">لأجلك</b><div class="muted" style="font-size:12px">خلاصة خوارزمية حسب اهتماماتك وRP</div></div><span style="color:#94a3b8">‹</span></div>
+      <div onclick="showView('reelsView',document.querySelector('[data-v=discoverView]'));loadReels()" style="display:flex;align-items:center;gap:12px;padding:11px 8px;border-top:1px solid #f1f5f9;cursor:pointer"><span style="width:40px;height:40px;border-radius:12px;background:#fce7f3;display:flex;align-items:center;justify-content:center;font-size:19px">🎬</span><div style="flex:1"><b style="font-size:14px">ريلز</b><div class="muted" style="font-size:12px">فيديوهات قصيرة مرتبة بـ RP</div></div><span style="color:#94a3b8">‹</span></div>
+      <div onclick="showView('momentsView',document.querySelector('[data-v=discoverView]'))" style="display:flex;align-items:center;gap:12px;padding:11px 8px;border-top:1px solid #f1f5f9;cursor:pointer"><span style="width:40px;height:40px;border-radius:12px;background:#ffedd5;display:flex;align-items:center;justify-content:center;font-size:19px">🛍️</span><div style="flex:1"><b style="font-size:14px">مساحة تجارية</b><div class="muted" style="font-size:12px">عروض · متاجر · أعمال حرة · إعلانات</div></div><span style="color:#94a3b8">‹</span></div>
+      <div onclick="showView('momentsView',document.querySelector('[data-v=discoverView]'));commercialTab('delivery')" style="display:flex;align-items:center;gap:12px;padding:11px 8px;border-top:1px solid #f1f5f9;cursor:pointer"><span style="width:40px;height:40px;border-radius:12px;background:#ede9fe;display:flex;align-items:center;justify-content:center;font-size:19px">🚚</span><div style="flex:1"><b style="font-size:14px">خدمة التوصيل</b><div class="muted" style="font-size:12px">تتبع طلباتك على الخريطة</div></div><span style="color:#94a3b8">‹</span></div>
+      <div onclick="showView('contactsView',document.querySelector('[data-v=contactsView]'))" style="display:flex;align-items:center;gap:12px;padding:11px 8px;border-top:1px solid #f1f5f9;cursor:pointer"><span style="width:40px;height:40px;border-radius:12px;background:#e0f2fe;display:flex;align-items:center;justify-content:center;font-size:19px">📷</span><div style="flex:1"><b style="font-size:14px">مسح رمز QR</b><div class="muted" style="font-size:12px">أضف أصدقاء بمسح الرمز</div></div><span style="color:#94a3b8">‹</span></div>
     </div>
   </section>
 
@@ -482,10 +495,10 @@ body.blurred main{filter:blur(18px)}
 </main>
 <!-- Layout per owner's sketch: 2-6 circular buttons across the top, 1 = account bar at the bottom -->
 <nav id="mainNav" style="display:none">
-  <button data-v="reelsView" onclick="showView('reelsView',this);loadReels()" title="3 · ريلز">🎬</button>
-  <button data-v="momentsView" onclick="showView('momentsView',this)" title="4 · مساحة تجارية">🛍️</button>
-  <button data-v="contactsView" onclick="showView('contactsView',this)" title="5 · جهات الاتصال">👥</button>
-  <button data-v="momentsView" onclick="showView('momentsView',this);commercialTab('delivery')" title="6 · خدمة التوصيل">🚚</button>
+  <button data-v="chatsView" onclick="showView('chatsView',this)"><span class="tabIcon">💬</span>المحادثات</button>
+  <button data-v="contactsView" onclick="showView('contactsView',this)"><span class="tabIcon">👥</span>جهات الاتصال</button>
+  <button data-v="discoverView" onclick="showView('discoverView',this)"><span class="tabIcon">🧭</span>اكتشف</button>
+  <button data-v="meView" onclick="openAccountHub()"><span class="tabIcon">👤</span>أنا</button>
 </nav>
 <div id="accountBar" onclick="openAccountHub()" style="display:none">
   <div id="barAvatar">🙂</div>
@@ -691,7 +704,7 @@ async function enter(){
 }
 async function logout(){ try { await api("/api/logout",{method:"POST",body:JSON.stringify({deviceId:deviceId()})}); } catch {} localStorage.removeItem("oc_token"); location.reload(); }
 function showView(id, btn){ const m = document.querySelector('main'); if (m) { m.style.animation = 'none'; void m.offsetWidth; m.style.animation = ''; }
-  ["chatsView","contactsView","momentsView","meView"].forEach(v=>document.getElementById(v).style.display = v===id?"block":"none");
+  ["chatsView","contactsView","discoverView","momentsView","reelsView","meView"].forEach(v=>{ const el=document.getElementById(v); if(el) el.style.display = v===id?"block":"none"; });
   document.getElementById("chatView").style.display="none"; peer=null;
   document.querySelectorAll("nav button").forEach(b=>b.classList.toggle("active", b.dataset.v===id));
   if (id==="chatsView") { loadChats(); loadGroups(); } if (id==="contactsView") loadContacts(); if (id==="momentsView") { loadMoments(); loadBusinesses(currentBizType); loadAds(); }
@@ -952,7 +965,11 @@ async function searchProducts(){
 let feedPage = 0, pickedTopics = new Set();
 function topicChip(t, on){ return `<span onclick="toggleTopic('${t}',this)" style="cursor:pointer;border-radius:999px;padding:6px 14px;font-size:13px;font-weight:700;${on?"background:#0d9488;color:#fff":"background:#ecfeff;color:#0f766e;border:1px solid #99f6e4"}">#${esc(t)}</span>`; }
 function toggleTopic(t, el){ pickedTopics.has(t) ? pickedTopics.delete(t) : pickedTopics.add(t); el.outerHTML = topicChip(t, pickedTopics.has(t)); }
-async function saveInterests(){ await api("/api/feed/interests", { method: "POST", body: JSON.stringify({ topics: [...pickedTopics] }) }); toast("تم — الخوارزمية ستعرض ما يناسب اهتماماتك 🎯"); feedPage = 0; loadFeed(true); }
+async function saveInterests(){ if (!pickedTopics.size) return toast("اختر موضوعًا واحدًا على الأقل 🎯"); await api("/api/feed/interests", { method: "POST", body: JSON.stringify({ topics: [...pickedTopics] }) }); toast("تم — الخوارزمية ستعرض ما يناسب اهتماماتك 🎯"); feedPage = 0; loadFeed(true); }
+const TOPIC_STARTERS = { "رياضة": "من تتوقع يفوز في مباراة اليوم؟ ⚽ #رياضة", "تقنية": "ما هو التطبيق الذي لا تستغني عنه في هاتفك؟ 📱 #تقنية", "طبخ": "وصفتي السريعة اليوم: … 🍳 #طبخ", "سيارات": "ما رأيكم في أسعار السيارات هذه الأيام؟ 🚗 #سيارات", "عقارات": "أبحث عن سكن في … من لديه عرض؟ 🏠 #عقارات", "وظائف": "أبحث عن عمل في مجال … 💼 #وظائف", "دراسة": "سؤال في الدراسة: … 📚 #دراسة", "فن": "شاركونا أجمل ما رسمتم أو صوّرتم 🎨 #فن", "أزياء": "ما آخر صيحة أعجبتكم؟ 👗 #أزياء", "سفر": "أجمل مكان زرته في الجزائر: … ✈️ #سفر", "صحة": "نصيحة صحية جرّبتها ونفعت: … 💪 #صحة", "أعمال": "فكرة مشروع صغير أعمل عليها: … 🚀 #أعمال" };
+function starterDraft(t){ return TOPIC_STARTERS[t] || ("أول منشور لي في #" + t + " — شاركونا رأيكم"); }
+function useStarter(t){ const box = document.getElementById("momentText"); box.value = starterDraft(t); document.getElementById("momentCat").value = "entertainment"; box.scrollIntoView({ behavior: "smooth", block: "center" }); box.focus(); toast("عدّله كما تحب ثم انشر ✍️"); }
+function starterChips(topics){ const list = (topics && topics.length ? topics : ["تقنية", "رياضة", "أعمال"]).slice(0, 3); return `<div style="display:flex;gap:6px;flex-wrap:wrap;justify-content:center;margin-top:8px">${list.map(t=>`<button class="ghost" style="width:auto;padding:6px 14px" onclick="useStarter('${t}')">✍️ ابدأ بـ #${esc(t)}</button>`).join("")}</div>`; }
 function onboardingCard(r){
   pickedTopics = new Set((r.prefs && r.prefs.topics) || []);
   return `<div style="background:#f0fdfa;border:1.5px solid #5eead4;border-radius:16px;padding:14px;margin-bottom:10px"><b>🎯 ما الذي يهمّك؟</b><div class="muted" style="font-size:12px;margin:4px 0 8px">اختر مواضيعك وسترتّب الخوارزمية خلاصتك عليها من أول يوم — جرّب أيضًا الوسوم مثل #رياضة في منشوراتك</div><div style="display:flex;gap:6px;flex-wrap:wrap">${(r.topics||[]).map(t=>topicChip(t, pickedTopics.has(t))).join("")}</div><button style="margin-top:10px" onclick="saveInterests()">حفظ اهتماماتي ✨</button></div>`;
@@ -964,7 +981,7 @@ async function loadFeed(reset){
   const header = `<div style="background:linear-gradient(135deg,#0d9488,#06b6d4);color:#f0fdfa;border-radius:16px;padding:12px 14px;margin-bottom:10px"><b>✨ لأجلك — OussFeed Pro</b><div style="font-size:12px;opacity:.92">خوارزمية متعددة المراحل: RP أولًا، ثم اهتماماتك وتعاملك وسرعة الانتشار والقرب والرواج — والمتابعة لا ترفع الظهور أبدًا. اضغط ⋯ على أي منشور لتدريبها</div></div>${trends}${onboard}<div id="suggestRail"></div>`;
   const cards = (r.feed||[]).map(momentCard).join("");
   const more = r.hasMore ? `<button class="ghost" onclick="feedPage++;loadFeed(false)">عرض المزيد ⬇️</button>` : "";
-  const empty = '<div style="text-align:center;padding:18px 10px"><div style="font-size:34px">🌱</div><b>خلاصتك تبدأ من هنا</b><p class="muted">لا منشورات بعد — انشر أول منشور مع وسم مثل #تقنية، وأعجب وعلّق على ما يعجبك، وستتعلم الخوارزمية ذوقك بسرعة</p></div>';
+  const empty = `<div style="text-align:center;padding:18px 10px"><div style="font-size:34px">🌱</div><b>خلاصتك تبدأ من هنا</b><p class="muted">لا منشورات بعد — اختر بداية جاهزة وعدّلها، أو اكتب منشورك بنفسك. كل إعجاب وتعليق يعلّم الخوارزمية ذوقك</p>${starterChips(r.prefs && r.prefs.topics)}<p class="muted" style="font-size:11px;margin-top:8px">النشر يتطلب التوثيق النصفي (تأكيد البريد ورقم الهاتف معًا)</p></div>`;
   if (reset) document.getElementById("momentList").innerHTML = header + (cards || empty) + more;
   else { const btn = document.querySelector("#momentList > button.ghost:last-child"); if (btn) btn.remove(); document.getElementById("momentList").insertAdjacentHTML("beforeend", cards + more); }
   if (reset) loadSuggestions();
