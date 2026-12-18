@@ -220,7 +220,7 @@ html.dark .bubble.them{background:#164e5e!important;color:#e6f6fb!important}
       <div onclick="showView('momentsView',document.querySelector('[data-v=discoverView]'));setCat('',document.querySelector('[data-cat=&quot;&quot;]'))" style="display:flex;align-items:center;gap:12px;padding:11px 8px;border-top:1px solid #f1f5f9;cursor:pointer"><span style="width:40px;height:40px;border-radius:12px;background:#dbeafe;display:flex;align-items:center;justify-content:center;font-size:19px">📝</span><div style="flex:1"><b style="font-size:14px">منشورات المستخدمين</b><div class="muted" style="font-size:12px">كل منشورات المستخدمين مرتبة بـ RP</div></div><span style="color:#94a3b8">‹</span></div>
       <div onclick="showView('momentsView',document.querySelector('[data-v=discoverView]'));setCat('foryou',document.querySelector('[data-cat=foryou]'))" style="display:flex;align-items:center;gap:12px;padding:11px 8px;border-top:1px solid #f1f5f9;cursor:pointer"><span style="width:40px;height:40px;border-radius:12px;background:#ccfbf1;display:flex;align-items:center;justify-content:center;font-size:19px">✨</span><div style="flex:1"><b style="font-size:14px">لأجلك</b><div class="muted" style="font-size:12px">خلاصة خوارزمية حسب اهتماماتك وRP</div></div><span style="color:#94a3b8">‹</span></div>
       <div onclick="showView('reelsView',document.querySelector('[data-v=discoverView]'));loadReels()" style="display:flex;align-items:center;gap:12px;padding:11px 8px;border-top:1px solid #f1f5f9;cursor:pointer"><span style="width:40px;height:40px;border-radius:12px;background:#fce7f3;display:flex;align-items:center;justify-content:center;font-size:19px">🎬</span><div style="flex:1"><b style="font-size:14px">ريلز</b><div class="muted" style="font-size:12px">فيديوهات قصيرة مرتبة بـ RP</div></div><span style="color:#94a3b8">‹</span></div>
-      <div onclick="showView('channelsView',document.querySelector('[data-v=discoverView]'));loadChannels()" style="display:flex;align-items:center;gap:12px;padding:11px 8px;border-top:1px solid #f1f5f9;cursor:pointer"><span style="width:40px;height:40px;border-radius:12px;background:#fef3c7;display:flex;align-items:center;justify-content:center;font-size:19px">📣</span><div style="flex:1"><b style="font-size:14px">قنوات</b><div class="muted" style="font-size:12px">تابع المتاجر والحسابات الرسمية</div></div><span style="color:#94a3b8">‹</span></div>
+      <div onclick="showView('channelsView',document.querySelector('[data-v=discoverView]'));loadChannels()" style="display:flex;align-items:center;gap:12px;padding:11px 8px;border-top:1px solid #f1f5f9;cursor:pointer"><span style="width:40px;height:40px;border-radius:12px;background:#fef3c7;display:flex;align-items:center;justify-content:center;font-size:19px">📣</span><div style="flex:1"><b style="font-size:14px">قنوات</b><div class="muted" style="font-size:12px">تابع الحسابات الرسمية والمبدعين</div></div><span style="color:#94a3b8">‹</span></div>
       
       
       <div onclick="showView('contactsView',document.querySelector('[data-v=contactsView]'))" style="display:flex;align-items:center;gap:12px;padding:11px 8px;border-top:1px solid #f1f5f9;cursor:pointer"><span style="width:40px;height:40px;border-radius:12px;background:#e0f2fe;display:flex;align-items:center;justify-content:center;font-size:19px">📷</span><div style="flex:1"><b style="font-size:14px">مسح رمز QR</b><div class="muted" style="font-size:12px">أضف أصدقاء بمسح الرمز</div></div><span style="color:#94a3b8">‹</span></div>
@@ -230,7 +230,7 @@ html.dark .bubble.them{background:#164e5e!important;color:#e6f6fb!important}
   <section id="channelsView" style="display:none">
     <div class="card" style="border-radius:24px;padding:18px 14px">
       <h3 style="margin:0 4px 4px">📣 القنوات</h3>
-      <p class="muted" style="margin:0 4px 10px">بث أحادي الاتجاه من المتاجر والحسابات الرسمية — مرتبة بـ RP والمتابعين</p>
+      <p class="muted" style="margin:0 4px 10px">بث أحادي الاتجاه من الحسابات الرسمية والمبدعين — مرتبة بـ RP والمتابعين</p>
       <div id="channelCreate">
         <input id="channelName" placeholder="اسم قناتك (قناة واحدة لكل حساب)">
         <input id="channelDesc" placeholder="وصف قصير للقناة">
@@ -297,7 +297,7 @@ html.dark .bubble.them{background:#164e5e!important;color:#e6f6fb!important}
     </div>
     <div class="card" id="meCard"></div>
     <div class="card" id="refCard"><h3>🎁 الإحالة والشعبية</h3>
-      <p class="muted">ادعُ أصدقاءك: كل صديق يوثّق هويته يرفع شعبيتك وتقييمك، وأول عملية شراء له ترفعه أكثر.</p>
+      <p class="muted">ادعُ أصدقاءك: كل صديق يوثّق هويته يرفع شعبيتك وتقييمك.</p>
       <input id="refLink" readonly><button onclick="copyRef()">نسخ رابط الدعوة</button><button class="ghost" onclick="shareRef()">↗️ مشاركة الدعوة</button>
       <button class="ghost" onclick="loadReferrals()">إحصاءات إحالاتي</button>
       <div id="refStats"></div>
@@ -319,8 +319,6 @@ html.dark .bubble.them{background:#164e5e!important;color:#e6f6fb!important}
     <div class="card"><h3>برامج مصغرة</h3>
       <div class="appgrid">
         <a href="https://t.me/OussDailyBot/daily" target="_blank"><div class="appicon">🎁</div>إعلانات وهدايا</a>
-        <a href="#" onclick="showWallet();return false"><div class="appicon">💳</div>المحفظة</a>
-        <a href="#" onclick="toast('قريبًا');return false"><div class="appicon">🛒</div>متجر</a>
         <a href="#" onclick="toast('قريبًا');return false"><div class="appicon">🎮</div>ألعاب</a>
       </div>
     </div>
@@ -331,12 +329,7 @@ html.dark .bubble.them{background:#164e5e!important;color:#e6f6fb!important}
       <button class="ghost" onclick="unlinkPlatform('google')">فك ربط Google</button>
       <button class="ghost" onclick="unlinkPlatform('facebook')">فك ربط فيسبوك</button>
     </div>
-    <div class="card" id="modCard" style="display:none"><h3>🛡️ لوحة المشرف — إعلانات بانتظار الموافقة</h3>
-      <button class="ghost" onclick="loadPending()">تحديث القائمة</button>
-      <div id="pendingList"></div>
-    </div>
     <div class="card" id="privacyCard"><h3>🔒 الخصوصية</h3>
-      <p class="muted" id="bizPrivacyNote" style="display:none">حسابات العمل ظاهرة دائمًا لزبائنها — لا خيار إخفاء. يمكنك فقط رفع صورة الحساب.</p>
       <p class="muted">صورة حسابك لا تظهر للعامة إلا بموافقتك</p>
       <div style="display:flex;gap:8px">
         <label style="flex:1"><input id="avatarCam" type="file" accept="image/*" capture="user" style="display:none" onchange="uploadAvatarFrom(this)"><span class="ghost" style="display:block;text-align:center;padding:14px;border:1.5px solid var(--green);border-radius:14px;color:var(--green);font-weight:700;cursor:pointer">📷 تصوير بالكاميرا</span></label>
@@ -351,8 +344,8 @@ html.dark .bubble.them{background:#164e5e!important;color:#e6f6fb!important}
       <select id="pvMsgs" style="width:100%;padding:10px;border:1px solid var(--border);border-radius:10px"><option value="contacts">جهات اتصالي فقط</option><option value="everyone">الجميع</option></select>
       <label style="display:block;margin:6px 0"><input type="checkbox" id="pvDiscover" style="width:auto"> الظهور في البحث</label>
       <label style="display:block;margin:6px 0"><input type="checkbox" id="pvReceipts" style="width:auto"> إيصالات القراءة</label>
-      <label style="display:block;margin:6px 0"><input type="checkbox" id="pvLocation" style="width:auto"> مشاركة الموقع لترتيب العروض القريبة</label>
-      <label class="muted">المكالمات الواردة (الحسابات التجارية يحددها الطلب النشط)</label>
+      <label style="display:block;margin:6px 0"><input type="checkbox" id="pvLocation" style="width:auto"> مشاركة موقعي</label>
+      <label class="muted">المكالمات الواردة</label>
       <select id="pvCalls" style="width:100%;padding:10px;border:1px solid var(--border);border-radius:10px"><option value="contacts">جهات اتصالي بموافقتي</option><option value="nobody">إيقاف المكالمات</option></select>
       <label class="muted">من يرى آخر ظهور لي؟</label>
       <select id="pvLastSeen" style="width:100%;padding:10px;border:1px solid var(--border);border-radius:10px"><option value="private">لا أحد</option><option value="contacts">جهات اتصالي فقط</option><option value="public">العامة</option></select>
@@ -360,11 +353,13 @@ html.dark .bubble.them{background:#164e5e!important;color:#e6f6fb!important}
       <select id="pvPosts" style="width:100%;padding:10px;border:1px solid var(--border);border-radius:10px"><option value="contacts">جهات اتصالي فقط</option><option value="public">العامة</option></select>
       <label style="display:block;margin:6px 0"><input type="checkbox" id="pvTrust" style="width:auto"> إظهار نسبة ثقتي ومستواي للآخرين</label>
       <label style="display:block;margin:6px 0"><input type="checkbox" id="pvTyping" style="width:auto"> إظهار «جارٍ الكتابة»</label>
-      <button style="background:#0c4a6e" onclick="maxPrivacy()">🔒 وضع الخصوصية العالية (للحسابات العادية)</button>
+      <button style="background:#0c4a6e" onclick="maxPrivacy()">🔒 وضع الخصوصية العالية</button>
       <button onclick="savePrivacy()">حفظ الخصوصية</button>
       <button class="ghost" onclick="enableNotifications()">🔔 تفعيل الإشعارات</button>
     </div>
-    <div class="card" id="securityCard"><h3>🛡️ الأمان</h3>
+    <div class="card" id="securityCard"><h3>🛡️ حماية حسابي الشخصي</h3>
+      <div id="secCheckup" style="margin-bottom:10px"></div>
+      <button class="ghost" onclick="loadSecCheckup()">🔍 فحص حماية حسابي</button>
       <button class="ghost" onclick="revokeSessions()">🚪 إنهاء كل الجلسات الأخرى</button>
       <button class="ghost" onclick="showLogins()">📋 سجل تسجيلات الدخول</button>
       <div id="loginHistory" class="muted"></div>
@@ -376,15 +371,6 @@ html.dark .bubble.them{background:#164e5e!important;color:#e6f6fb!important}
       <button class="ghost" onclick="disable2fa()">تعطيل المصادقة الثنائية</button>
       <button class="ghost" onclick="changePassword()">تغيير كلمة المرور</button>
       <div id="secStatus" class="muted"></div>
-    </div>
-    <div class="card"><h3>🚚 طلباتي والتوصيل</h3><button class="ghost" onclick="loadOrders()">عرض الطلبات</button><div id="orderList"></div></div>
-    <div class="card"><h3>🛵 عامل توصيل</h3>
-      <p class="muted">يشترط حساب موثّق ووسيلة توصيل موثقة (نوع + لوحة + صورة). كل عملية توثَّق بصورتين: عند البائع وعند المشتري. السعر حسب المسافة والطلب.</p>
-      <input id="vehType" placeholder="نوع الوسيلة (دراجة نارية/سيارة...)"><input id="vehPlate" placeholder="رقم اللوحة"><input id="vehPhoto" type="file" accept="image/*">
-      <input id="vehCapKg" type="number" placeholder="مساحة التخزين: الحمولة القصوى (كغ)"><input id="vehCapL" type="number" placeholder="مساحة التخزين: الحجم (لتر)">
-      <button onclick="courierApply()">طلب اعتماد وسيلة التوصيل</button>
-      <button class="ghost" onclick="loadJobs()">📋 مهام توصيل متاحة</button>
-      <div id="jobList"></div>
     </div>
     <button class="ghost" onclick="logout()">تسجيل الخروج</button>
   </section>
@@ -615,7 +601,14 @@ async function openBubbleChat(id){
   openChat(id, id);
 }
 function openAccountHub(){ const b=document.querySelector('button[data-v="meView"]'); showView("meView", b); window.scrollTo({top:0,behavior:"smooth"}); loadReferrals().catch(()=>{}); }
-function hubGo(id){ if(id==="walletCard") showWallet(true); const el=document.getElementById(id); if(el) el.scrollIntoView({behavior:"smooth",block:"start"}); }
+function hubGo(id){ if(id==="securityCard") loadSecCheckup(); const el=document.getElementById(id); if(el) el.scrollIntoView({behavior:"smooth",block:"start"}); }
+async function loadSecCheckup(){
+  const r = await api("/api/security/checkup"); if (!r.items) return;
+  document.getElementById("secCheckup").innerHTML =
+    `<div style="font-size:26px;font-weight:800;color:${r.score>=70?"#0d9488":"#d97706"}">${r.score}%</div>
+     <div style="height:9px;background:#e2e8f0;border-radius:999px;overflow:hidden;margin:4px 0 10px"><div style="width:${r.score}%;height:100%;background:linear-gradient(90deg,#2dd4bf,#0ea5e9)"></div></div>` +
+    r.items.map(i=>`<div style="display:flex;justify-content:space-between;padding:6px 2px;border-top:1px solid #f1f5f9;font-size:13.5px"><span>${i.label}</span><b>${i.ok?"✅ مفعّلة":"⚠️ غير مفعّلة"}</b></div>`).join("");
+}
 function renderHub(){ if(!me) return; const btn=document.getElementById("myAvatarBtn"); btn.style.display="block"; btn.innerHTML = me.avatarPhoto?`<img src="${me.avatarPhoto}" style="width:100%;height:100%;object-fit:cover;border-radius:50%">`:esc((me.name||"🙂")[0]); document.getElementById("hubAvatar").innerHTML = me.avatarPhoto?`<img src="${me.avatarPhoto}" style="width:100%;height:100%;object-fit:cover">`:esc((me.name||"🙂")[0]); document.getElementById("hubName").innerHTML = esc(me.name||"")+(me.official?" 🏅":""); document.getElementById("hubMeta").textContent = "@"+me.username+" · 🆔 "+(me.accountId||"")+(me.email?" · 📧 "+me.email:"");
  const v = me.verif||{}; const full = v.id==="approved"; const half = v.email && v.phone;
  document.getElementById("hubChips").innerHTML = `<span style="background:${full?"#e0f2fe":"#f1f5f9"};color:${full?"#0369a1":"#64748b"};border-radius:999px;padding:3px 12px;font-size:12px;font-weight:700">${full?"موثّق بالكامل 🛡️":half?"نصف موثّق":"غير موثّق"}</span>` + (me.trust?`<span style="background:#ccfbf1;color:#0f766e;border-radius:999px;padding:3px 12px;font-size:12px;font-weight:700">RP ${me.trust.percent}%</span><span style="background:#fef3c7;color:#b45309;border-radius:999px;padding:3px 12px;font-size:12px;font-weight:700">المستوى ${me.trust.level} ${esc(me.trust.levelName||"")}</span>`:"");
@@ -629,11 +622,10 @@ async function enter(){
   const v = me.verif || {};
   document.getElementById("verifStatus").textContent = `التوثيق: ${me.verifLevel==="full"?"كامل ✅":me.verifLevel==="half"?"نصف موثق ◐":"غير موثق"} · البريد: ${v.email?"موثّق ✅":"غير موثّق"} · الهاتف: ${v.phone?"موثّق ✅":"غير موثّق"} · الهوية: ${v.id==="approved"?"موثّقة ✅":v.id==="pending"?"قيد المراجعة ⏳":v.id==="rejected"?"مرفوضة ❌":"غير موثّقة"}`;
   api("/api/ratings/"+me.username).then(r => { if (r.trust) document.getElementById("myLevel").innerHTML = `<span style="background:#e0f2fe;border-radius:10px;padding:6px 12px;display:inline-block">🏅 المستوى ${r.trust.level} — ${esc(r.trust.levelName)} · RP ${r.trust.percent}%${r.trust.nextLevelAt?` · التالي عند ${r.trust.nextLevelAt}%`:""}</span>`; });
-  renderLinkStatus(); refreshWatermark(); renderBizStatus(); renderHub();
+  renderLinkStatus(); refreshWatermark(); renderHub();
   if (LANG !== "ar") setTimeout(applyLang, 300);
-  document.getElementById("dobBox").innerHTML = me.dob ? `<p class="muted">تاريخ الميلاد مسجّل 🎂</p>` : `<label class="muted">تاريخ ميلادك (لازم للتجارة والشراء — دون 18 حساب عادي فقط)</label><input id="dobMe" type="date" style="width:100%"><button class="ghost" onclick="saveDob()">حفظ تاريخ الميلاد</button>`;
-  if (me.role === "moderator") { document.getElementById("modCard").style.display = "block"; loadPending(); }
-  loadPrivacy(); loadInventory(); loadTransactions(); loadBannedWall(); loadMsgRequests();
+  document.getElementById("dobBox").innerHTML = me.dob ? `<p class="muted">تاريخ الميلاد مسجّل 🎂</p>` : `<label class="muted">تاريخ ميلادك (دون 18 حساب عادي فقط)</label><input id="dobMe" type="date" style="width:100%"><button class="ghost" onclick="saveDob()">حفظ تاريخ الميلاد</button>`;
+  loadPrivacy(); loadBannedWall(); loadMsgRequests();
   if ("Notification" in window && Notification.permission === "default" && !localStorage.getItem("oc_notif_asked")) {
     localStorage.setItem("oc_notif_asked", "1");
     if (confirm("تفعيل الإشعارات لتصلك الرسائل والمكالمات فورًا؟ 🔔")) enableNotifications();
@@ -643,14 +635,17 @@ async function enter(){
   if (addParam && addParam !== me.username) { await addContact(addParam); toast("أُضيف " + addParam + " ✅"); history.replaceState({}, "", "/"); }
   const addIdParam = new URLSearchParams(location.search).get("addid");
   if (addIdParam) { const r = await api("/api/by-id/" + addIdParam); if (r.user) { await addContact(r.user.username); toast("أُضيف " + r.user.name + " ✅"); } history.replaceState({}, "", "/"); }
-  socket = io({ auth: { token } });
+  socket = io({ auth: { token }, reconnection: true, reconnectionAttempts: Infinity, reconnectionDelay: 800, timeout: 20000 });
+  socket.on("connect_error", () => toast("⚠️ انقطع الاتصال — ستُرسل رسائلك عند عودته"));
+  socket.on("reconnect", () => toast("عاد الاتصال ✅"));
   socket.on("message", m => {
-    if (peer && (m.from===peer || m.to===peer)) { addBubble(m); if (m.from===peer) socket.emit("read",{peer}); }
+    if (m.clientId) { const tmp = document.getElementById("tmp-" + m.clientId); if (tmp) tmp.remove(); }
+    if (peer && (m.from===peer || m.to===peer)) { if (!document.getElementById("msg-" + m.id)) addBubble(m); if (m.from===peer && m.from!==me.id) socket.emit("read",{peer}); }
     if (m.from !== me.id && m.from !== peer) { notifyLocal("رسالة جديدة", m.kind==="text" ? m.text : "📷 وسائط"); showChatBubble(m.from); }
     loadChats();
   });
   socket.on("groupMessage", m => { if (currentGroup === m.group) { const box = document.getElementById("groupMsgs"); box.insertAdjacentHTML("beforeend", groupBubble(m)); box.scrollTop = box.scrollHeight; } });
-  socket.on("blocked", b => toast(b.note || "محظور"));
+  socket.on("blocked", b => { toast("⚠️ " + (b.note || "لم تُرسل الرسالة")); if (b.clientId) markSendFailed(b.clientId); });
   socket.on("mention", m => { toast("🔔 @" + m.from + " أشار إليك في " + m.kind); notifyLocal("إشارة إليك", "@" + m.from + " أشار إليك في " + m.kind); });
   socket.on("msgRequest", r => { toast(`📨 طلب مراسلة من ${r.fromName||r.from}`); loadMsgRequests(); });
   socket.on("msgRequestAccepted", r => { toast("✅ قُبل طلب المراسلة — يمكنك المتابعة"); loadChats(); });
@@ -931,7 +926,36 @@ async function translateMsg(id){
 let typingSent = 0;
 function onTyping(){ const now = Date.now(); if (now - typingSent > 1500) { typingSent = now; socket.emit("typing",{to:peer}); } }
 async function reactMsg(id, emoji){ const r = await api("/api/messages/"+id+"/react",{method:"POST",body:JSON.stringify({emoji})}); const el = document.getElementById("reactShown-"+id); if (el && r.reactions) el.textContent = Object.values(r.reactions).join(" "); const b = document.getElementById("react-"+id); if (b) b.style.display="none"; }
-function sendMsg(){ const i=document.getElementById("msgInput"); const text=i.value.trim(); if(!text||!peer) return; socket.emit("send",{to:peer,text,kind:"text",replyTo}); replyTo=null; document.getElementById("replyBar").style.display="none"; i.value=""; }
+const pendingSends = {};
+function sendMsg(){
+  const i = document.getElementById("msgInput"); const text = i.value.trim();
+  if (!text || !peer) return;
+  const clientId = "c" + Date.now() + Math.random().toString(36).slice(2, 7);
+  pendingSends[clientId] = { to: peer, text, replyTo };
+  const box = document.getElementById("msgs");
+  const d = document.createElement("div"); d.className = "bubble me"; d.id = "tmp-" + clientId; d.style.opacity = ".65";
+  d.innerHTML = `<span class="mtext">${esc(text)}</span><div class="muted" style="font-size:11px;text-align:left">⏳ جارٍ الإرسال…</div>`;
+  box.appendChild(d); box.scrollTop = box.scrollHeight;
+  const payload = { to: peer, text, kind: "text", replyTo, clientId };
+  replyTo = null; document.getElementById("replyBar").style.display = "none"; i.value = "";
+  let settled = false;
+  const timer = setTimeout(() => { if (!settled) markSendFailed(clientId); }, 12000);
+  socket.emit("send", payload, res => {
+    settled = true; clearTimeout(timer);
+    if (res && res.ok) delete pendingSends[clientId];
+    else markSendFailed(clientId);
+  });
+}
+function markSendFailed(clientId){
+  const d = document.getElementById("tmp-" + clientId); if (!d) return;
+  d.style.opacity = "1";
+  d.querySelector(".muted").innerHTML = `❌ لم تُرسل · <a href="#" onclick="retrySend('${clientId}');return false">إعادة المحاولة</a>`;
+}
+function retrySend(clientId){
+  const p = pendingSends[clientId]; if (!p) return;
+  const d = document.getElementById("tmp-" + clientId); if (d) d.remove();
+  peer = p.to; document.getElementById("msgInput").value = p.text; replyTo = p.replyTo; sendMsg();
+}
 async function sendImage(input){
   const f = input.files[0]; if (!f || !peer) return;
   const img = await new Promise(res => { const r = new FileReader(); r.onload = () => res(r.result); r.readAsDataURL(f); });
@@ -1774,10 +1798,6 @@ async function showLogins(){
 }
 async function loadPrivacy(){
   const r = await api("/api/privacy"); const p = r.privacy || {};
-  if (me?.business?.status === "approved") {
-    document.getElementById("bizPrivacyNote").style.display = "block";
-    document.querySelectorAll("#privacyCard select, #privacyCard input[type=checkbox], #privacyCard button:not(.ghost)").forEach(el => el.disabled = true);
-  }
   document.getElementById("pvAvatar").value = p.avatar || "contacts";
   document.getElementById("pvOnline").value = p.online || "contacts";
   document.getElementById("pvMsgs").value = p.messagesFrom || "contacts";
@@ -1789,10 +1809,9 @@ async function loadPrivacy(){
   document.getElementById("pvPosts").value = p.postsAudience || "contacts";
   document.getElementById("pvTrust").checked = p.showTrust !== false;
   document.getElementById("pvTyping").checked = p.showTyping !== false;
-  document.getElementById("pvBusiness").checked = p.showBusiness !== false;
 }
 async function savePrivacy(){
-  const body = { avatar: document.getElementById("pvAvatar").value, online: document.getElementById("pvOnline").value, messagesFrom: document.getElementById("pvMsgs").value, discoverable: document.getElementById("pvDiscover").checked, readReceipts: document.getElementById("pvReceipts").checked, locationShare: document.getElementById("pvLocation").checked, allowCalls: document.getElementById("pvCalls").value, lastSeen: document.getElementById("pvLastSeen").value, postsAudience: document.getElementById("pvPosts").value, showTrust: document.getElementById("pvTrust").checked, showTyping: document.getElementById("pvTyping").checked, showBusiness: document.getElementById("pvBusiness").checked };
+  const body = { avatar: document.getElementById("pvAvatar").value, online: document.getElementById("pvOnline").value, messagesFrom: document.getElementById("pvMsgs").value, discoverable: document.getElementById("pvDiscover").checked, readReceipts: document.getElementById("pvReceipts").checked, locationShare: document.getElementById("pvLocation").checked, allowCalls: document.getElementById("pvCalls").value, lastSeen: document.getElementById("pvLastSeen").value, postsAudience: document.getElementById("pvPosts").value, showTrust: document.getElementById("pvTrust").checked, showTyping: document.getElementById("pvTyping").checked, showBusiness: false };
   const r = await api("/api/privacy",{method:"POST",body:JSON.stringify(body)});
   toast(r.ok ? "حُفظت الخصوصية 🔒" : "تعذّر الحفظ");
 }
