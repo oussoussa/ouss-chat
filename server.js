@@ -1682,6 +1682,7 @@ app.post("/api/moments", express.json({ limit: "40mb" }), auth, (req, res) => {
     fs.writeFileSync(path.join(dir, file), buf);
     m.audio = file;
   }
+  if (req.body?.feeling) m.feeling = String(req.body.feeling).slice(0, 40);
   if (req.body?.poll?.question && Array.isArray(req.body.poll.options)) {
     const options = req.body.poll.options.map(o => String(o).trim().slice(0, 60)).filter(Boolean).slice(0, 4);
     if (options.length >= 2) m.poll = { question: String(req.body.poll.question).slice(0, 140), options: options.map(text => ({ text, votes: [] })) };
@@ -1783,7 +1784,7 @@ app.post("/api/users/:id/follow", auth, (req, res) => {
 app.get("/api/profile/:id", auth, (req, res) => {
   const u = db.users[req.params.id] || Object.values(db.users).find(x => x.username === req.params.id);
   if (!u) return res.status(404).json({ error: "not_found" });
-  const posts = db.moments.filter(m => m.from === u.id && m.status !== "pending").sort((a, b) => b.at - a.at);
+  const posts = db.moments.filter(m => m.from === u.id && m.status !== "pending").sort((a, b) => (b.pinned?1:0) - (a.pinned?1:0) || b.at - a.at);
   res.json({ user: { ...publicUser(u, req.user), rp: trustView(u).percent, followers: (u.followers || []).length, following: (u.following || []).length, postsCount: posts.length, isFollowing: (req.user.following || []).includes(u.id), isMe: u.id === req.user.id },
     posts: posts.map(m => ({ ...m, authorPercent: trustView(u).percent, user: publicUser(u, req.user) })) });
 });
@@ -1862,6 +1863,76 @@ app.post("/api/events/:id/rsvp", auth, (req, res) => {
   if (i >= 0) e.attendees.splice(i, 1);
   else { e.attendees.push(req.user.id); if (e.from !== req.user.id) notify(e.from, "event", req.user.name + " سيحضر: " + e.title, e.id); }
   save(); res.json({ ok: true, going: i < 0, count: e.attendees.length });
+});
+
+app.post("/api/moments/:id/pin", auth, (req, res) => {
+  const m = db.moments.find(x => x.id === req.params.id);
+  if (!m || m.from !== req.user.id) return res.status(404).json({ error: "not_found" });
+  db.moments.forEach(x => { if (x.from === req.user.id) x.pinned = false; });
+  m.pinned = true; save(); res.json({ ok: true });
+});
+
+// ---- Live rooms (text, realtime via polling) ----
+app.get("/api/rooms", auth, (req, res) => {
+  const list = (db.rooms || []).filter(r => r.live).map(r => ({ id: r.id, title: r.title, host: db.users[r.host] ? publicUser(db.users[r.host], req.user) : { name: r.host }, listeners: r.listeners.length, startedAt: r.startedAt }));
+  res.json({ rooms: list });
+});
+app.post("/api/rooms", auth, (req, res) => {
+  const title = String(req.body?.title || "").trim().slice(0, 80);
+  if (!title) return res.status(400).json({ error: "empty", note: "عنوان الغرفة مطلوب" });
+  if (offenseCheck(req.user, title)) return res.status(400).json({ error: "offensive_language" });
+  (db.rooms ||= []).forEach(r => { if (r.host === req.user.id) r.live = false; });
+  const room = { id: crypto.randomBytes(6).toString("hex"), host: req.user.id, title, live: true, listeners: [req.user.id], messages: [], startedAt: Date.now() };
+  db.rooms.push(room); save(); res.json({ ok: true, room: { id: room.id, title } });
+});
+app.post("/api/rooms/:id/end", auth, (req, res) => {
+  const r = (db.rooms || []).find(x => x.id === req.params.id);
+  if (!r || r.host !== req.user.id) return res.status(404).json({ error: "not_found" });
+  r.live = false; save(); res.json({ ok: true });
+});
+app.get("/api/rooms/:id", auth, (req, res) => {
+  const r = (db.rooms || []).find(x => x.id === req.params.id);
+  if (!r) return res.status(404).json({ error: "not_found" });
+  if (!r.listeners.includes(req.user.id)) { r.listeners.push(req.user.id); save(); }
+  res.json({ room: { id: r.id, title: r.title, live: r.live, host: r.host, listeners: r.listeners.length,
+    messages: r.messages.slice(-60).map(m => ({ ...m, user: db.users[m.from] ? publicUser(db.users[m.from], req.user) : { name: m.from } })) } });
+});
+app.post("/api/rooms/:id/messages", auth, (req, res) => {
+  const r = (db.rooms || []).find(x => x.id === req.params.id && x.live);
+  if (!r) return res.status(404).json({ error: "not_live", note: "الغرفة انتهت" });
+  const text = String(req.body?.text || "").trim().slice(0, 300);
+  if (!text) return res.status(400).json({ error: "empty" });
+  if (offenseCheck(req.user, text)) return res.status(400).json({ error: "offensive_language", note: "الألفاظ المسيئة محظورة" });
+  r.messages.push({ id: crypto.randomBytes(5).toString("hex"), from: req.user.id, text, at: Date.now() });
+  save(); res.json({ ok: true });
+});
+
+// ---- Creator insights, memories, data export ----
+app.get("/api/insights", auth, (req, res) => {
+  const mine = db.moments.filter(m => m.from === req.user.id);
+  const reels = (db.reels || []).filter(r => r.from === req.user.id);
+  res.json({ insights: {
+    posts: mine.length, reels: reels.length,
+    likes: mine.reduce((n,m)=>n+(m.likes||[]).length,0) + reels.reduce((n,r)=>n+(r.likes||[]).length,0),
+    comments: mine.reduce((n,m)=>n+(m.comments||[]).length,0),
+    views: mine.reduce((n,m)=>n+(m.views||0),0) + reels.reduce((n,r)=>n+(r.views||0),0),
+    followers: (req.user.followers||[]).length, following: (req.user.following||[]).length,
+    topPost: mine.slice().sort((a,b)=>((b.likes||[]).length+(b.views||0)) - ((a.likes||[]).length+(a.views||0)))[0] || null,
+  }});
+});
+app.get("/api/memories", auth, (req, res) => {
+  const now = new Date();
+  const list = db.moments.filter(m => m.from === req.user.id && Date.now() - m.at > 86400000)
+    .map(m => ({ ...m, user: publicUser(req.user, req.user) }));
+  res.json({ memories: list.slice(0, 10) });
+});
+app.get("/api/export", auth, (req, res) => {
+  const u = req.user;
+  res.json({ exportedAt: new Date().toISOString(),
+    profile: { username: u.username, name: u.name, email: u.email || null, createdAt: u.createdAt },
+    posts: db.moments.filter(m => m.from === u.id).map(m => ({ text: m.text, at: m.at, likes: (m.likes||[]).length })),
+    followers: (u.followers||[]).length, following: (u.following||[]).length,
+    contacts: u.contacts || [] });
 });
 app.post("/api/moments/:id/like", auth, (req, res) => {
   const m = db.moments.find(x => x.id === req.params.id);
