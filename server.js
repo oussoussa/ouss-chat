@@ -1703,11 +1703,104 @@ app.post("/api/moments/:id/dislike", auth, (req, res) => {
   else { m.dislikes.push(req.user.id); m.likes = (m.likes || []).filter(id => id !== req.user.id); }
   save(); res.json({ ok: true, dislikes: m.dislikes.length, likes: m.likes.length });
 });
+
+// ---- Social core: comments, saves, follows, notifications, profiles ----
+function notify(toId, kind, text, refId) {
+  if (!toId || toId === undefined) return;
+  const u = db.users[toId]; if (!u) return;
+  (u.notifications ||= []).unshift({ id: crypto.randomBytes(5).toString("hex"), kind, text, refId: refId || null, at: Date.now(), read: false });
+  u.notifications = u.notifications.slice(0, 100);
+}
+app.post("/api/moments/:id/comments", auth, (req, res) => {
+  const m = db.moments.find(x => x.id === req.params.id);
+  if (!m) return res.status(404).json({ error: "not_found" });
+  const text = String(req.body?.text || "").trim().slice(0, 300);
+  if (!text) return res.status(400).json({ error: "empty", note: "اكتب تعليقًا" });
+  if (offenseCheck(req.user, text)) return res.status(400).json({ error: "offensive_language", note: "الألفاظ المسيئة محظورة في OussChat" });
+  const c = { id: crypto.randomBytes(5).toString("hex"), from: req.user.id, text, at: Date.now(), likes: [] };
+  (m.comments ||= []).push(c);
+  if (m.from !== req.user.id) notify(m.from, "comment", req.user.name + " علّق على منشورك: " + text.slice(0, 60), m.id);
+  save();
+  res.json({ ok: true, comment: { ...c, user: publicUser(req.user, req.user) }, count: m.comments.length });
+});
+app.get("/api/moments/:id/comments", auth, (req, res) => {
+  const m = db.moments.find(x => x.id === req.params.id);
+  if (!m) return res.status(404).json({ error: "not_found" });
+  res.json({ comments: (m.comments || []).map(c => ({ ...c, user: db.users[c.from] ? publicUser(db.users[c.from], req.user) : { name: c.from } })) });
+});
+app.post("/api/moments/:id/save", auth, (req, res) => {
+  req.user.savedPosts ||= [];
+  const i = req.user.savedPosts.indexOf(req.params.id);
+  if (i >= 0) req.user.savedPosts.splice(i, 1); else req.user.savedPosts.unshift(req.params.id);
+  save(); res.json({ ok: true, saved: i < 0 });
+});
+app.get("/api/saved", auth, (req, res) => {
+  const ids = req.user.savedPosts || [];
+  res.json({ posts: ids.map(id => db.moments.find(m => m.id === id)).filter(Boolean).map(m => ({ ...m, authorPercent: db.users[m.from] ? trustView(db.users[m.from]).percent : 5, user: db.users[m.from] ? publicUser(db.users[m.from], req.user) : { name: m.from } })) });
+});
+app.post("/api/users/:id/follow", auth, (req, res) => {
+  const target = db.users[req.params.id];
+  if (!target || target.id === req.user.id) return res.status(404).json({ error: "not_found" });
+  req.user.following ||= []; target.followers ||= [];
+  const i = req.user.following.indexOf(target.id);
+  if (i >= 0) { req.user.following.splice(i, 1); target.followers = target.followers.filter(id => id !== req.user.id); }
+  else { req.user.following.push(target.id); target.followers.push(req.user.id); notify(target.id, "follow", req.user.name + " بدأ بمتابعتك", req.user.id); }
+  save(); res.json({ ok: true, following: i < 0, followers: target.followers.length });
+});
+app.get("/api/profile/:id", auth, (req, res) => {
+  const u = db.users[req.params.id] || Object.values(db.users).find(x => x.username === req.params.id);
+  if (!u) return res.status(404).json({ error: "not_found" });
+  const posts = db.moments.filter(m => m.from === u.id && m.status !== "pending").sort((a, b) => b.at - a.at);
+  res.json({ user: { ...publicUser(u, req.user), rp: trustView(u).percent, followers: (u.followers || []).length, following: (u.following || []).length, postsCount: posts.length, isFollowing: (req.user.following || []).includes(u.id), isMe: u.id === req.user.id },
+    posts: posts.map(m => ({ ...m, authorPercent: trustView(u).percent, user: publicUser(u, req.user) })) });
+});
+app.get("/api/notifications", auth, (req, res) => {
+  const list = req.user.notifications || [];
+  res.json({ notifications: list, unread: list.filter(n => !n.read).length });
+});
+app.post("/api/notifications/read", auth, (req, res) => {
+  (req.user.notifications || []).forEach(n => n.read = true); save(); res.json({ ok: true });
+});
+
+
+// ---- More social: edit/delete own posts, story likes, suggestions ----
+app.delete("/api/moments/:id", auth, (req, res) => {
+  const i = db.moments.findIndex(x => x.id === req.params.id);
+  if (i < 0) return res.status(404).json({ error: "not_found" });
+  if (db.moments[i].from !== req.user.id && !req.user.official) return res.status(403).json({ error: "not_yours" });
+  db.moments.splice(i, 1); save(); res.json({ ok: true });
+});
+app.patch("/api/moments/:id", auth, (req, res) => {
+  const m = db.moments.find(x => x.id === req.params.id);
+  if (!m) return res.status(404).json({ error: "not_found" });
+  if (m.from !== req.user.id) return res.status(403).json({ error: "not_yours" });
+  const text = String(req.body?.text || "").slice(0, 500);
+  if (offenseCheck(req.user, text)) return res.status(400).json({ error: "offensive_language", note: "الألفاظ المسيئة محظورة" });
+  m.text = text; m.editedAt = Date.now(); save(); res.json({ ok: true });
+});
+app.post("/api/stories/:id/like", auth, (req, res) => {
+  const st = (db.stories || []).find(x => x.id === req.params.id);
+  if (!st) return res.status(404).json({ error: "not_found" });
+  st.likes ||= [];
+  const i = st.likes.indexOf(req.user.id);
+  if (i >= 0) st.likes.splice(i, 1);
+  else { st.likes.push(req.user.id); if (st.from !== req.user.id) notify(st.from, "like", req.user.name + " أعجب بقصتك ❤️", st.id); }
+  save(); res.json({ ok: true, liked: i < 0, likes: st.likes.length });
+});
+app.get("/api/suggestions/people", auth, (req, res) => {
+  const following = new Set(req.user.following || []);
+  const people = Object.values(db.users)
+    .filter(u => u.id !== req.user.id && !following.has(u.id) && !(req.user.blocked || []).includes(u.id))
+    .map(u => ({ ...publicUser(u, req.user), rp: trustView(u).percent, followers: (u.followers || []).length }))
+    .sort((a, b) => b.rp - a.rp).slice(0, 10);
+  res.json({ people });
+});
+
 app.post("/api/moments/:id/like", auth, (req, res) => {
   const m = db.moments.find(x => x.id === req.params.id);
   if (!m) return res.status(404).json({ error: "not_found" });
   if (m.likes.includes(req.user.id)) m.likes = m.likes.filter(id => id !== req.user.id);
-  else { m.likes.push(req.user.id); m.dislikes = (m.dislikes || []).filter(id => id !== req.user.id); }
+  else { m.likes.push(req.user.id); m.dislikes = (m.dislikes || []).filter(id => id !== req.user.id); if (m.from !== req.user.id) notify(m.from, "like", req.user.name + " أعجب بمنشورك ❤️", m.id); }
   save(); res.json({ ok: true, likes: m.likes.length, dislikes: (m.dislikes || []).length });
 });
 
@@ -2113,7 +2206,25 @@ app.post("/api/reels/:id/react", auth, (req, res) => {
   const like = !!req.body?.like;
   r.likes = r.likes.filter(x => x !== req.user.id); r.dislikes = r.dislikes.filter(x => x !== req.user.id);
   (like ? r.likes : r.dislikes).push(req.user.id);
+  if (like && r.from !== req.user.id) notify(r.from, "like", req.user.name + " أعجب بالريلز ❤️", r.id);
   save(); res.json({ ok: true, likes: r.likes.length, dislikes: r.dislikes.length });
+});
+
+app.post("/api/reels/:id/comments", auth, (req, res) => {
+  const r = (db.reels || []).find(x => x.id === req.params.id);
+  if (!r) return res.status(404).json({ error: "not_found" });
+  const text = String(req.body?.text || "").trim().slice(0, 300);
+  if (!text) return res.status(400).json({ error: "empty" });
+  if (offenseCheck(req.user, text)) return res.status(400).json({ error: "offensive_language", note: "الألفاظ المسيئة محظورة" });
+  const c = { id: crypto.randomBytes(5).toString("hex"), from: req.user.id, text, at: Date.now() };
+  (r.comments ||= []).push(c);
+  if (r.from !== req.user.id) notify(r.from, "comment", req.user.name + " علّق على الريلز: " + text.slice(0, 60), r.id);
+  save(); res.json({ ok: true, count: r.comments.length });
+});
+app.get("/api/reels/:id/comments", auth, (req, res) => {
+  const r = (db.reels || []).find(x => x.id === req.params.id);
+  if (!r) return res.status(404).json({ error: "not_found" });
+  res.json({ comments: (r.comments || []).map(c => ({ ...c, user: db.users[c.from] ? publicUser(db.users[c.from], req.user) : { name: c.from } })) });
 });
 app.post("/api/reels/:id/view", auth, (req, res) => {
   const r = (db.reels || []).find(x => x.id === req.params.id);
