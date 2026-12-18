@@ -337,8 +337,12 @@ body.future .tabIcon{filter:drop-shadow(0 0 8px rgba(45,212,191,.9))}
         <button class="ghost" id="voicePostBtn" style="width:auto;padding:6px 14px" onclick="toggleVoicePost()">🎙️ منشور صوتي</button>
         <button class="ghost" style="width:auto;padding:6px 14px" onclick="makePoll()">📊 استطلاع</button>
         <button class="ghost" style="width:auto;padding:6px 14px" onclick="pickFeeling()">😊 شعور</button>
+        <button class="ghost" style="width:auto;padding:6px 14px" onclick="toggleSchedule()">⏰ جدولة</button>
         <input id="momentImg" type="file" accept="image/*" multiple style="display:none" onchange="previewMomentImg(this)">
       </div>
+      <div id="scheduleRow" style="display:none;margin:6px 0"><label class="muted" style="font-size:13px">⏰ يُنشر تلقائيًا في:</label> <input id="momentWhen" type="datetime-local" style="padding:8px;border:1px solid var(--border);border-radius:10px"> <span class="muted" style="font-size:12px">(اتركه فارغًا للنشر الفوري)</span></div>
+      <div id="draftNote" class="muted" style="font-size:12px;display:none">📝 مسودة محفوظة تلقائيًا على هذا الجهاز</div>
+      <div id="scheduledList"></div>
       <div id="momentImgPreview"></div>
       <select id="momentCat" style="width:100%;padding:10px;border:1px solid var(--border);border-radius:10px;margin:6px 0">
         <option value="entertainment">🎭 ترفيهي</option>
@@ -1312,7 +1316,7 @@ function momentCard(m){
   const liked = (m.likes||[]).includes(me?.id);
   const av = m.user.avatarPhoto ? `<img src="/api/media/${m.user.avatarPhoto}?t=${token}" style="width:44px;height:44px;border-radius:50%;object-fit:cover">` : `<span style="width:44px;height:44px;border-radius:50%;background:linear-gradient(135deg,#0ea5e9,#2dd4bf);color:#fff;display:inline-flex;align-items:center;justify-content:center;font-size:21px;flex:none">${m.user.avatar||"🙂"}</span>`;
   return `<div class="moment" id="post-${m.id}" style="${m.bg?`background:${POST_BG_CSS[m.bg]||""};color:#fff;`:""}">
-  ${m.status==="pending"?'<div style="color:#d97706;font-weight:bold">⏳ بانتظار موافقة المشرفين</div>':""}
+  ${m.status==="pending"?'<div style="color:#d97706;font-weight:bold">⏳ بانتظار موافقة المشرفين</div>':""}${m.publishAt&&m.publishAt>Date.now()?`<div style="color:#0284c7;font-weight:bold">⏰ مجدول — يُنشر ${new Date(m.publishAt).toLocaleString("ar-DZ")} <a href="#" onclick="publishNow('${m.id}');return false">انشر الآن</a></div>`:""}
   <div style="display:flex;align-items:center;gap:10px;cursor:pointer" onclick="openProfile('${m.from}')">${av}
     <div style="flex:1;min-width:0"><b>${esc(m.user.name)}${m.user.verified?" "+BADGE:""}${m.user.official?" 🏅":""}</b>
     <div class="muted" style="font-size:12px">${relTime(m.at)}${m.feeling?" · يشعر بـ "+esc(m.feeling):""}${m.pinned?" · 📌 مثبّت":""}</div></div>
@@ -1325,9 +1329,11 @@ function momentCard(m){
     <span class="like" style="font-size:21px" onclick="likeMoment('${m.id}')">${liked?"❤️":"🤍"}</span>
     <span class="like" style="font-size:20px" onclick="toggleComments('${m.id}')">💬</span>
     <span class="like" style="font-size:19px" onclick="sharePost('${m.id}')">↗️</span>
+    ${m.text?`<span class="like" style="font-size:18px" onclick="translatePost('${m.id}')" title="ترجمة المنشور">🌐</span>`:""}
     <span class="like" style="font-size:19px;margin-inline-start:auto" onclick="savePost('${m.id}',this)">🔖</span>
   </div>
   <div style="font-size:13px"><b>${(m.likes||[]).length} إعجاب</b>${m.views?` · 👁️ ${m.views}`:""}${(m.comments||[]).length?` · <span style="cursor:pointer" onclick="toggleComments('${m.id}')">${m.comments.length} تعليق</span>`:""}</div>
+  <div id="trpost-${m.id}" style="display:none;margin-top:6px;font-size:14px"></div>
   <div id="comments-${m.id}" style="display:none;margin-top:8px"></div>
   </div>`;
 }
@@ -1624,6 +1630,7 @@ async function refreshBell(){
 setInterval(refreshBell, 30000);
 
 async function loadMoments(){
+  loadScheduled();
   if (currentCat === "foryou") { feedPage = 0; await loadFeed(true); return; }
   const r = await api("/api/moments" + (currentCat ? "?category=" + currentCat : ""));
   (r.moments||[]).filter(m=>m.category==="commercial").forEach(m=>api("/api/ads/track",{method:"POST",body:JSON.stringify({postId:m.id})}));
@@ -1687,7 +1694,10 @@ async function previewMomentImg(input){
 async function postMoment(){
   const t = document.getElementById("momentText"); if (!t.value.trim() && !postImgData && !postAudioData) return toast("اكتب شيئًا أو أرفق صورة أو سجّل صوتك");
   const cat = document.getElementById("momentCat").value;
-  const body = { text: t.value, category: cat, bg: postBg || undefined, image: postImgData || undefined, images: postImgsData.length>1 ? postImgsData : undefined, audio: postAudioData || undefined, poll: postPoll || undefined, feeling: postFeeling || undefined };
+  const whenVal = document.getElementById("momentWhen")?.value;
+  const publishAt = whenVal ? new Date(whenVal).getTime() : 0;
+  if (publishAt && publishAt <= Date.now() + 60000) return toast("اختر وقتًا في المستقبل للجدولة ⏰");
+  const body = { text: t.value, category: cat, bg: postBg || undefined, image: postImgData || undefined, images: postImgsData.length>1 ? postImgsData : undefined, audio: postAudioData || undefined, poll: postPoll || undefined, feeling: postFeeling || undefined, publishAt: publishAt || undefined };
   if (cat === "commercial") {
     const f = document.getElementById("prodFile").files[0];
     if (!f) return toast("أرفق صورة السلعة");
@@ -1707,7 +1717,7 @@ async function postMoment(){
   try { r = await api("/api/moments",{method:"POST",body:JSON.stringify(body)}); }
   catch { return toast("تعذّر الاتصال بالخادم — تحقق من الإنترنت وحاول مجددًا"); }
   if (r.error === "verification_required") { toast("النشر يحتاج تأكيد البريد ورقم الهاتف معًا — أكملهما من حسابك 👤"); openAccountHub(); return; }
-  if (r.ok) { t.value=""; postImgData=null; postImgsData=[]; postAudioData=null; postPoll=null; postFeeling=null; document.getElementById("momentImgPreview").innerHTML=""; setPostBg(""); loadMoments(); toast(cat==="commercial" ? "أُرسل الإعلان — يظهر بعد موافقة المشرفين ⏳" : "نُشر ✅"); }
+  if (r.ok) { t.value=""; postImgData=null; postImgsData=[]; postAudioData=null; postPoll=null; postFeeling=null; document.getElementById("momentImgPreview").innerHTML=""; setPostBg(""); clearDraft(); const w=document.getElementById("momentWhen"); if(w) w.value=""; loadMoments(); loadScheduled(); toast(r.scheduled ? "⏰ جُدول — سيُنشر تلقائيًا في وقته" : cat==="commercial" ? "أُرسل الإعلان — يظهر بعد موافقة المشرفين ⏳" : "نُشر ✅"); }
   else toast(r.note || "تعذّر النشر");
 }
 async function likeMoment(id){
@@ -1720,6 +1730,25 @@ async function likeMoment(id){
   if (r.ok && card) { const meta = card.querySelector("div[style*='font-size:13px'] b"); if (meta) meta.textContent = r.likes + " إعجاب"; }
 }
 async function dislikeMoment(id){ await api("/api/moments/"+id+"/dislike",{method:"POST"}); loadMoments(); }
+// ---- World-class batch: scheduled posts, drafts, post translation ----
+function toggleSchedule(){ const r=document.getElementById("scheduleRow"); r.style.display=r.style.display==="none"?"":"none"; if(r.style.display!=="none"){ const w=document.getElementById("momentWhen"); const d=new Date(Date.now()+3600000); w.min=new Date(Date.now()+120000).toISOString().slice(0,16); if(!w.value) w.value=d.toISOString().slice(0,16); } }
+async function publishNow(id){ const r=await api("/api/moments/"+id+"/publish-now",{method:"POST",body:"{}"}); if(r.ok){ toast("نُشر الآن ✅"); loadMoments(); loadScheduled(); } }
+async function loadScheduled(){ const box=document.getElementById("scheduledList"); if(!box||!token) return; try{ const r=await api("/api/moments/scheduled"); const list=r.scheduled||[]; box.innerHTML=list.length?'<div class="muted" style="font-size:13px;margin:6px 0">⏰ منشوراتك المجدولة: '+list.map(m=>esc((m.text||"🖼️").slice(0,40))+" — "+new Date(m.publishAt).toLocaleString("ar-DZ")).join(" · ")+"</div>":""; }catch{} }
+async function translatePost(id){
+  const box=document.getElementById("trpost-"+id); if(!box) return;
+  if(box.style.display!=="none"){ box.style.display="none"; return; }
+  const src=document.querySelector("#post-"+id+" p")?.textContent||""; if(!src) return;
+  box.style.display=""; box.textContent="🌐 جارٍ الترجمة…";
+  const isArabic=/[\u0600-\u06FF]/.test(src);
+  try{ const r=await fetch("https://api.mymemory.translated.net/get?q="+encodeURIComponent(src.slice(0,450))+"&langpair="+(isArabic?"ar|fr":"autodetect|ar")); const j=await r.json(); box.textContent="🌐 "+(j.responseData?.translatedText||"تعذرت الترجمة"); }
+  catch(e){ box.textContent="🌐 تعذرت الترجمة — تحقق من الاتصال"; }
+}
+function clearDraft(){ try{ localStorage.removeItem("oussDraft"); }catch{} const n=document.getElementById("draftNote"); if(n) n.style.display="none"; }
+(function initDraft(){
+  const t=document.getElementById("momentText"); if(!t) return;
+  try{ const d=localStorage.getItem("oussDraft"); if(d&&!t.value){ t.value=d; const n=document.getElementById("draftNote"); if(n){ n.style.display=""; n.textContent="📝 استُعيدت مسودتك المحفوظة — أكملها أو امسحها"; } } }catch{}
+  t.addEventListener("input",()=>{ try{ if(t.value.trim()){ localStorage.setItem("oussDraft",t.value); const n=document.getElementById("draftNote"); if(n) n.style.display=""; } else clearDraft(); }catch{} });
+})();
 async function vStart(kind){
   const val = document.getElementById(kind==="email"?"vEmail":"vPhone").value.trim();
   const r = await api(`/api/verify/${kind}/start`, {method:"POST", body: JSON.stringify(kind==="email"?{email:val}:{phone:val})});
