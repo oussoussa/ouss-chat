@@ -1361,7 +1361,7 @@ app.get("/api/moments", auth, (req, res) => {
   const visible = new Set([req.user.id, ...req.user.contacts, ...Object.values(db.users).filter(u => privacyOf(u).postsAudience === "public").map(u => u.id)]);
   const cat = MOMENT_CATEGORIES.includes(req.query.category) ? req.query.category : null;
   const viewerLoc = req.user.lastLocation || req.user.business?.location || null;
-  const ranked = db.moments.filter(m => visible.has(m.from) && !(req.user.blocked || []).includes(m.from) && !(db.users[m.from]?.blocked || []).includes(req.user.id) && (m.status !== "pending" || m.from === req.user.id) && (!cat || (m.category || "entertainment") === cat)).map(m => {
+  const ranked = db.moments.filter(m => visible.has(m.from) && !(req.user.blocked || []).includes(m.from) && !(db.users[m.from]?.blocked || []).includes(req.user.id) && (m.status !== "pending" || m.from === req.user.id) && (!m.publishAt || m.publishAt <= Date.now() || m.from === req.user.id) && (!cat || (m.category || "entertainment") === cat)).map(m => {
     const author = db.users[m.from];
     const trustPercent = author ? trustView(author).percent : 5;
     const ageHours = Math.max(0, (Date.now() - m.at) / 3600000);
@@ -1485,6 +1485,7 @@ app.get("/api/feed", auth, (req, res) => {
   const pool = db.moments.filter(m => visible.has(m.from)
     && !(viewer.blocked || []).includes(m.from) && !(db.users[m.from]?.blocked || []).includes(viewer.id)
     && (m.status !== "pending" || m.from === viewer.id)
+    && (!m.publishAt || m.publishAt <= Date.now())
     && !prefs.mutedAuthors.includes(m.from)
     && !prefs.mutedCats.includes(m.category || "entertainment")
     && !prefs.notInterested.includes(m.id));
@@ -1727,7 +1728,20 @@ app.post("/api/moments", express.json({ limit: "40mb" }), auth, (req, res) => {
     m.location = { lat: Math.round(lat * 1e6) / 1e6, lng: Math.round(lng * 1e6) / 1e6, label: String(req.body?.placeLabel || "").slice(0, 80) };
     m.sellerVerified = true;
   }
-  db.moments.push(m); save(); if (m.status === "approved") notifyMentions(req.user.id, text, "منشور"); res.json({ ok: true, moment: m });
+  const publishAt = Number(req.body?.publishAt) || 0;
+  if (publishAt > Date.now() + 60000 && publishAt < Date.now() + 30 * 86400000 && category !== "commercial") { m.publishAt = publishAt; m.at = publishAt; }
+  db.moments.push(m); save(); if (m.status === "approved" && !m.publishAt) notifyMentions(req.user.id, text, "منشور"); res.json({ ok: true, moment: m, scheduled: !!m.publishAt });
+});
+app.get("/api/moments/scheduled", auth, (req, res) => {
+  const list = db.moments.filter(m => m.from === req.user.id && m.publishAt && m.publishAt > Date.now()).sort((a, b) => a.publishAt - b.publishAt)
+    .map(m => ({ id: m.id, text: m.text, publishAt: m.publishAt, category: m.category }));
+  res.json({ scheduled: list });
+});
+app.post("/api/moments/:id/publish-now", auth, (req, res) => {
+  const m = db.moments.find(x => x.id === req.params.id && x.from === req.user.id);
+  if (!m) return res.status(404).json({ error: "not_found" });
+  if (m.publishAt) { m.publishAt = null; m.at = Date.now(); save(); notifyMentions(req.user.id, m.text || "", "منشور"); }
+  res.json({ ok: true });
 });
 app.post("/api/moments/:id/dislike", auth, (req, res) => {
   const m = db.moments.find(x => x.id === req.params.id);
@@ -1784,7 +1798,7 @@ app.post("/api/users/:id/follow", auth, (req, res) => {
 app.get("/api/profile/:id", auth, (req, res) => {
   const u = db.users[req.params.id] || Object.values(db.users).find(x => x.username === req.params.id);
   if (!u) return res.status(404).json({ error: "not_found" });
-  const posts = db.moments.filter(m => m.from === u.id && m.status !== "pending").sort((a, b) => (b.pinned?1:0) - (a.pinned?1:0) || b.at - a.at);
+  const posts = db.moments.filter(m => m.from === u.id && m.status !== "pending" && (!m.publishAt || m.publishAt <= Date.now() || u.id === req.user.id)).sort((a, b) => (b.pinned?1:0) - (a.pinned?1:0) || b.at - a.at);
   res.json({ user: { ...publicUser(u, req.user), rp: trustView(u).percent, followers: (u.followers || []).length, following: (u.following || []).length, postsCount: posts.length, isFollowing: (req.user.following || []).includes(u.id), isMe: u.id === req.user.id },
     posts: posts.map(m => ({ ...m, authorPercent: trustView(u).percent, user: publicUser(u, req.user) })) });
 });
