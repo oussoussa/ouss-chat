@@ -240,7 +240,7 @@ nav button:active{transform:scale(.92)}
       <div onclick="showView('searchView',document.querySelector('[data-v=discoverView]'));openUnifiedSearch()" style="display:flex;align-items:center;gap:12px;padding:11px 8px;cursor:pointer"><span style="width:40px;height:40px;border-radius:12px;background:linear-gradient(135deg,#0d9488,#06b6d4);color:#fff;display:flex;align-items:center;justify-content:center;font-size:19px">🔎</span><div style="flex:1"><b style="font-size:14px">بحث شامل</b><div class="muted" style="font-size:12px">أشخاص · رسائل · قنوات · منشورات — من مكان واحد</div></div><span style="color:#94a3b8">‹</span></div>
       <h3 style="margin:0 4px 10px">🧭 اكتشف</h3>
       <div onclick="showView('momentsView',document.querySelector('[data-v=discoverView]'));setCat('',document.querySelector('[data-cat=&quot;&quot;]'))" style="display:flex;align-items:center;gap:12px;padding:11px 8px;border-top:1px solid #f1f5f9;cursor:pointer"><span style="width:40px;height:40px;border-radius:12px;background:#dbeafe;display:flex;align-items:center;justify-content:center;font-size:19px">📝</span><div style="flex:1"><b style="font-size:14px">منشورات المستخدمين</b><div class="muted" style="font-size:12px">كل منشورات المستخدمين مرتبة بـ RP</div></div><span style="color:#94a3b8">‹</span></div>
-      <div onclick="showView('momentsView',document.querySelector('[data-v=discoverView]'));setCat('foryou',document.querySelector('[data-cat=foryou]'))" style="display:flex;align-items:center;gap:12px;padding:11px 8px;border-top:1px solid #f1f5f9;cursor:pointer"><span style="width:40px;height:40px;border-radius:12px;background:#ccfbf1;display:flex;align-items:center;justify-content:center;font-size:19px">✨</span><div style="flex:1"><b style="font-size:14px">لأجلك</b><div class="muted" style="font-size:12px">خلاصة خوارزمية حسب اهتماماتك وRP</div></div><span style="color:#94a3b8">‹</span></div>
+      <div onclick="showView('momentsView',document.querySelector('[data-v=discoverView]'));setCat('foryou',document.querySelector('[data-cat=foryou]'))" style="display:flex;align-items:center;gap:12px;padding:11px 8px;border-top:1px solid #f1f5f9;cursor:pointer"><span style="width:40px;height:40px;border-radius:12px;background:#ccfbf1;display:flex;align-items:center;justify-content:center;font-size:19px">✨</span><div style="flex:1"><b style="font-size:14px">لأجلك</b><div class="muted" style="font-size:12px">منشورات مرتبة لك تلقائيًا</div></div><span style="color:#94a3b8">‹</span></div>
       <div onclick="showView('reelsView',document.querySelector('[data-v=discoverView]'));loadReels()" style="display:flex;align-items:center;gap:12px;padding:11px 8px;border-top:1px solid #f1f5f9;cursor:pointer"><span style="width:40px;height:40px;border-radius:12px;background:#fce7f3;display:flex;align-items:center;justify-content:center;font-size:19px">🎬</span><div style="flex:1"><b style="font-size:14px">ريلز</b><div class="muted" style="font-size:12px">فيديوهات قصيرة مرتبة بـ RP</div></div><span style="color:#94a3b8">‹</span></div>
       <div onclick="showView('channelsView',document.querySelector('[data-v=discoverView]'));loadChannels()" style="display:flex;align-items:center;gap:12px;padding:11px 8px;border-top:1px solid #f1f5f9;cursor:pointer"><span style="width:40px;height:40px;border-radius:12px;background:#fef3c7;display:flex;align-items:center;justify-content:center;font-size:19px">📣</span><div style="flex:1"><b style="font-size:14px">قنوات</b><div class="muted" style="font-size:12px">تابع الحسابات الرسمية والمبدعين</div></div><span style="color:#94a3b8">‹</span></div>
       
@@ -1093,12 +1093,13 @@ async function loadFeed(reset){
   const r = await api("/api/feed?page=" + feedPage);
   const trends = (r.trends||[]).length ? `<div style="display:flex;gap:6px;overflow-x:auto;padding:4px 0 8px">${r.trends.map(t=>`<span style="background:#fef3c7;color:#92400e;border-radius:999px;padding:4px 12px;font-size:12px;font-weight:700;white-space:nowrap">🔥 ${esc(t.tag)}</span>`).join("")}</div>` : "";
   const onboard = (reset && r.needsOnboarding) ? onboardingCard(r) : "";
-  const header = `<div style="background:linear-gradient(135deg,#0d9488,#06b6d4);color:#f0fdfa;border-radius:16px;padding:12px 14px;margin-bottom:10px"><b>✨ لأجلك — OussFeed Pro</b><div style="font-size:12px;opacity:.92">خوارزمية متعددة المراحل: RP أولًا، ثم اهتماماتك وتعاملك وسرعة الانتشار والقرب والرواج — والمتابعة لا ترفع الظهور أبدًا. اضغط ⋯ على أي منشور لتدريبها</div></div>${trends}${onboard}<div id="suggestRail"></div>`;
+  const header = "";
   const cards = (r.feed||[]).map(momentCard).join("");
   const more = r.hasMore ? `<button class="ghost" onclick="feedPage++;loadFeed(false)">عرض المزيد ⬇️</button>` : "";
-  const empty = `<div style="text-align:center;padding:18px 10px"><div style="font-size:34px">🌱</div><b>خلاصتك تبدأ من هنا</b><p class="muted">لا منشورات بعد — اختر بداية جاهزة وعدّلها، أو اكتب منشورك بنفسك. كل إعجاب وتعليق يعلّم الخوارزمية ذوقك</p>${starterChips(r.prefs && r.prefs.topics)}<p class="muted" style="font-size:11px;margin-top:8px">النشر يتطلب التوثيق النصفي (تأكيد البريد ورقم الهاتف معًا)</p></div>`;
+  const empty = `<div style="text-align:center;padding:18px 10px"><div style="font-size:34px">🌱</div><b>خلاصتك تبدأ من هنا</b><p class="muted">لا منشورات بعد — اختر بداية جاهزة وعدّلها، أو اكتب منشورك بنفسك. انشر أول منشور لك</p>${starterChips(r.prefs && r.prefs.topics)}<p class="muted" style="font-size:11px;margin-top:8px"></p></div>`;
   if (reset) document.getElementById("momentList").innerHTML = header + (cards || empty) + more;
   else { const btn = document.querySelector("#momentList > button.ghost:last-child"); if (btn) btn.remove(); document.getElementById("momentList").insertAdjacentHTML("beforeend", cards + more); }
+  observeDwell();
   if (reset) loadSuggestions();
 }
 async function loadSuggestions(){
@@ -1244,14 +1245,33 @@ function showStoryItem(){
   clearTimeout(storyTimer); storyTimer = setTimeout(nextStory, 5000);
 }
 function nextStory(){ storyIi++; showStoryItem(); }
+
+// Silent watch-time signals: how long each post stays on screen
+const dwellSeen = new Map(), dwellQueue = new Map();
+const dwellObs = new IntersectionObserver(es => {
+  for (const e of es) {
+    const id = e.target.id.replace("post-", "");
+    if (e.isIntersecting && e.intersectionRatio >= 0.55) dwellSeen.set(id, Date.now());
+    else if (dwellSeen.has(id)) { const ms = Date.now() - dwellSeen.get(id); dwellSeen.delete(id); if (ms >= 400) dwellQueue.set(id, (dwellQueue.get(id) || 0) + ms); }
+  }
+}, { threshold: [0, 0.55, 1] });
+function observeDwell(){ document.querySelectorAll(".moment[id^='post-']").forEach(el => dwellObs.observe(el)); }
+async function flushDwell(){
+  for (const [id, t] of dwellSeen) { const ms = Date.now() - t; if (ms >= 400) dwellQueue.set(id, (dwellQueue.get(id) || 0) + ms); dwellSeen.set(id, Date.now()); }
+  if (!dwellQueue.size || !token) return;
+  const items = [...dwellQueue].map(([id, ms]) => ({ id, ms })); dwellQueue.clear();
+  try { await api("/api/feed/dwell", { method: "POST", body: JSON.stringify({ items }) }); } catch {}
+}
+setInterval(flushDwell, 15000);
+document.addEventListener("visibilitychange", () => { if (document.hidden) flushDwell(); });
 function momentCard(m){
-  return `<div class="moment" id="post-${m.id}" style="${m.bg?`background:${POST_BG_CSS[m.bg]||""};color:#fff;border:none;`:""}">${m.status==="pending"?'<div style="color:#d97706;font-weight:bold">⏳ بانتظار موافقة المشرفين — لا يظهر للآخرين بعد</div>':""}${m.featured?'<div style="color:#f59e0b;font-weight:bold">🏆 مميّز — RP عالٍ</div>':""}${(m.reasons&&m.reasons.length)?`<div style="display:flex;gap:5px;flex-wrap:wrap;margin-bottom:6px">${m.reasons.map(r=>`<span style="background:#ccfbf1;color:#0f766e;border-radius:999px;padding:2px 10px;font-size:11px;font-weight:700">✨ ${esc(r)}</span>`).join("")}</div>`:""}<span style="float:left;cursor:pointer;font-size:18px" onclick="feedMenu('${m.id}','${m.from}','${m.category||"entertainment"}')" title="خيارات الخوارزمية">⋯</span><b>${esc(m.user.name)}${m.user.verified?" "+BADGE:""}${m.user.official?" 🏅":""}</b> <span class="muted">RP ${m.authorPercent||""}% · ${CAT_LABEL[m.category||"entertainment"]} · ${new Date(m.at).toLocaleString("ar")}</span><p>${esc(m.text)}</p>${m.productName?`<div style="font-weight:bold;font-size:17px">🏷️ ${esc(m.productName)}</div>`:""}${(m.image||m.productImage)?`<img src="/api/media/${m.image||m.productImage}?t=${token}" style="max-width:100%;border-radius:10px">`:""}${m.location?`<div class="muted">📍 ${esc(m.location.label||"")}${m.distanceKm!=null?` · على بعد ${m.distanceKm} كم`:""} <a href="https://www.openstreetmap.org/?mlat=${m.location.lat}&mlon=${m.location.lng}#map=15/${m.location.lat}/${m.location.lng}" target="_blank">عرض على الخريطة</a></div><iframe src="https://www.openstreetmap.org/export/embed.html?bbox=${m.location.lng-0.01}%2C${m.location.lat-0.01}%2C${m.location.lng+0.01}%2C${m.location.lat+0.01}&layer=mapnik&marker=${m.location.lat}%2C${m.location.lng}" style="width:100%;height:180px;border:0;border-radius:10px"></iframe>`:""}${m.currentPrice!=null?`<div style="font-weight:bold">💰 ${m.currentPrice} دج ${m.stock>0?`· متوفر ${m.stock}`:"· نفد المخزون"}</div>`:""}${m.sellerVerified?`<div class="muted">${BADGE} بائع موثّق الهوية</div><button onclick="orderPost('${m.id}')">🛒 اطلب الآن (دفع محمي)</button>`:""}<span class="like" onclick="likeMoment('${m.id}')">👍 ${m.likes.length}</span> <span class="like" style="opacity:.55" onclick="dislikeMoment('${m.id}')">👎 ${(m.dislikes||[]).length}</span> <span class="like" onclick="sharePost('${m.id}')">🔗 مشاركة</span> <span class="like" onclick="reportPost('${m.id}')">🚩 إبلاغ</span></div>`;
+  return `<div class="moment" id="post-${m.id}" style="${m.bg?`background:${POST_BG_CSS[m.bg]||""};color:#fff;border:none;`:""}">${m.status==="pending"?'<div style="color:#d97706;font-weight:bold">⏳ بانتظار موافقة المشرفين — لا يظهر للآخرين بعد</div>':""}${m.featured?'<div style="color:#f59e0b;font-weight:bold">🏆 مميّز — RP عالٍ</div>':""}<b>${esc(m.user.name)}${m.user.verified?" "+BADGE:""}${m.user.official?" 🏅":""}</b> <span class="muted">RP ${m.authorPercent||""}% · ${CAT_LABEL[m.category||"entertainment"]} · ${new Date(m.at).toLocaleString("ar")}</span><p>${esc(m.text)}</p>${m.productName?`<div style="font-weight:bold;font-size:17px">🏷️ ${esc(m.productName)}</div>`:""}${(m.image||m.productImage)?`<img src="/api/media/${m.image||m.productImage}?t=${token}" style="max-width:100%;border-radius:10px">`:""}${m.location?`<div class="muted">📍 ${esc(m.location.label||"")}${m.distanceKm!=null?` · على بعد ${m.distanceKm} كم`:""} <a href="https://www.openstreetmap.org/?mlat=${m.location.lat}&mlon=${m.location.lng}#map=15/${m.location.lat}/${m.location.lng}" target="_blank">عرض على الخريطة</a></div><iframe src="https://www.openstreetmap.org/export/embed.html?bbox=${m.location.lng-0.01}%2C${m.location.lat-0.01}%2C${m.location.lng+0.01}%2C${m.location.lat+0.01}&layer=mapnik&marker=${m.location.lat}%2C${m.location.lng}" style="width:100%;height:180px;border:0;border-radius:10px"></iframe>`:""}${m.currentPrice!=null?`<div style="font-weight:bold">💰 ${m.currentPrice} دج ${m.stock>0?`· متوفر ${m.stock}`:"· نفد المخزون"}</div>`:""}${m.sellerVerified?`<div class="muted">${BADGE} بائع موثّق الهوية</div><button onclick="orderPost('${m.id}')">🛒 اطلب الآن (دفع محمي)</button>`:""}<span class="like" onclick="likeMoment('${m.id}')">👍 ${m.likes.length}</span> <span class="like" style="opacity:.55" onclick="dislikeMoment('${m.id}')">👎 ${(m.dislikes||[]).length}</span> <span class="like" onclick="sharePost('${m.id}')">🔗 مشاركة</span> <span class="like" onclick="reportPost('${m.id}')">🚩 إبلاغ</span></div>`;
 }
 async function loadMoments(){
   if (currentCat === "foryou") { feedPage = 0; await loadFeed(true); return; }
   const r = await api("/api/moments" + (currentCat ? "?category=" + currentCat : ""));
   (r.moments||[]).filter(m=>m.category==="commercial").forEach(m=>api("/api/ads/track",{method:"POST",body:JSON.stringify({postId:m.id})}));
-  document.getElementById("momentList").innerHTML = (r.moments||[]).map(momentCard).join("") || '<p class="muted">لا منشورات في هذا القسم بعد</p>';
+  document.getElementById("momentList").innerHTML = (r.moments||[]).map(momentCard).join(""); observeDwell() || '<p class="muted">لا منشورات في هذا القسم بعد</p>';
 }
 let myLoc = null;
 function useMyLocation(){
@@ -1318,7 +1338,10 @@ async function postMoment(){
     body.image = await new Promise(res => { const r = new FileReader(); r.onload = () => res(r.result); r.readAsDataURL(f); });
     body.lat = myLoc.lat; body.lng = myLoc.lng; body.placeLabel = document.getElementById("placeLabel").value;
   }
-  const r = await api("/api/moments",{method:"POST",body:JSON.stringify(body)});
+  let r;
+  try { r = await api("/api/moments",{method:"POST",body:JSON.stringify(body)}); }
+  catch { return toast("تعذّر الاتصال بالخادم — تحقق من الإنترنت وحاول مجددًا"); }
+  if (r.error === "verification_required") { toast("النشر يحتاج تأكيد البريد ورقم الهاتف معًا — أكملهما من حسابك 👤"); openAccountHub(); return; }
   if (r.ok) { t.value=""; postImgData=null; document.getElementById("momentImgPreview").innerHTML=""; setPostBg(""); loadMoments(); toast(cat==="commercial" ? "أُرسل الإعلان — يظهر بعد موافقة المشرفين ⏳" : "نُشر ✅"); }
   else toast(r.note || "تعذّر النشر");
 }
