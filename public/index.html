@@ -471,7 +471,23 @@ body.blurred main{filter:blur(18px)}
       <div style="flex:1;min-width:0"><b id="peerName"></b> <span id="peerStatus" class="muted"></span><div id="peerRating" class="muted" style="font-size:12px"></div><div id="profileLike"></div><div id="rateStars"></div></div>
       <button style="width:42px;height:42px;min-height:42px;border-radius:50%;background:#f0f9ff;color:#0369a1;font-size:18px;padding:0" onclick="startCall('audio')">📞</button>
       <button style="width:42px;height:42px;min-height:42px;border-radius:50%;background:#f0f9ff;color:#0369a1;font-size:18px;padding:0" onclick="startCall('video')">🎥</button>
+      <button style="width:42px;height:42px;min-height:42px;border-radius:50%;background:#f0f9ff;color:#0369a1;font-size:18px;padding:0" onclick="chatMenu()" title="خيارات المحادثة">⋯</button>
       <button style="width:auto;background:#fff;color:#b91c1c;border:1px solid #fecaca" onclick="blockPeer()">🚫</button>
+    </div>
+    <div id="chatMenuPanel" class="card" style="display:none;padding:12px">
+      <div style="display:flex;flex-wrap:wrap;gap:6px">
+        <button class="ghost" style="width:auto" onclick="chatPref('muted')">🔕 كتم الإشعارات</button>
+        <button class="ghost" style="width:auto" onclick="chatPref('archived')">🗄️ أرشفة</button>
+        <button class="ghost" style="width:auto" onclick="markUnread()">🔵 تعليم كغير مقروءة</button>
+        <button class="ghost" style="width:auto" onclick="chatDisappear()">⏳ رسائل مختفية</button>
+      </div>
+      <div style="margin-top:10px"><b style="font-size:13px">خلفية المحادثة:</b>
+        <span style="cursor:pointer;font-size:22px" onclick="chatWallpaper('sea')" title="بحر">🌊</span>
+        <span style="cursor:pointer;font-size:22px" onclick="chatWallpaper('night')" title="ليل">🌙</span>
+        <span style="cursor:pointer;font-size:22px" onclick="chatWallpaper('sand')" title="رمل">🏜️</span>
+        <span style="cursor:pointer;font-size:22px" onclick="chatWallpaper('forest')" title="غابة">🌲</span>
+        <span style="cursor:pointer;font-size:22px" onclick="chatWallpaper('rose')" title="ورد">🌹</span>
+      </div>
     </div>
     <div id="callPanel" class="card" style="display:none;text-align:center">
       <b id="callTitle">مكالمة</b>
@@ -494,6 +510,15 @@ body.blurred main{filter:blur(18px)}
       <div id="gifGrid" style="display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin-top:8px"></div>
       <p class="muted">أو أرسل ملف GIF من جهازك بزر 🖼️ — تُرسل بأعلى جودة دون ضغط</p>
     </div>
+    <div id="stickerPanel" style="display:none;background:#f0f9ff;border-radius:12px;padding:10px;margin:6px 0">
+      <div style="display:flex;gap:6px;margin-bottom:8px">
+        <button class="ghost" style="width:auto;padding:5px 12px" onclick="stickerPack('faces')">😀 وجوه</button>
+        <button class="ghost" style="width:auto;padding:5px 12px" onclick="stickerPack('love')">❤️ حب</button>
+        <button class="ghost" style="width:auto;padding:5px 12px" onclick="stickerPack('animals')">🐱 حيوانات</button>
+        <button class="ghost" style="width:auto;padding:5px 12px" onclick="stickerPack('dz')">🇩🇿 جزائر</button>
+      </div>
+      <div id="stickerGrid" style="display:grid;grid-template-columns:repeat(6,1fr);gap:4px"></div>
+    </div>
     <div id="replyBar" class="muted" style="display:none"></div>
     <div style="display:flex;gap:4px;flex-wrap:wrap;margin:6px 0" id="emojiBar"></div>
     <div class="sendbar" style="background:#fff;border:1.5px solid var(--border);border-radius:999px;padding:4px;gap:2px;align-items:center">
@@ -503,6 +528,7 @@ body.blurred main{filter:blur(18px)}
       <button style="width:38px;height:38px;min-height:38px;border-radius:50%;background:none;color:#0369a1;font-size:17px;padding:0;flex:none" onclick="document.getElementById('vidFile').click()">🎬</button>
       <input id="vidFile" type="file" accept="video/*" style="display:none" onchange="sendVideo(this)">
       <button id="micBtn" style="width:38px;height:38px;min-height:38px;border-radius:50%;background:none;color:#0369a1;font-size:17px;padding:0;flex:none" onclick="toggleVoice()">🎤</button>
+      <button style="width:38px;height:38px;min-height:38px;border-radius:50%;background:none;color:#0369a1;font-size:17px;padding:0;flex:none" onclick="toggleStickers()" title="ملصقات">😀</button>
       <button style="width:38px;height:38px;min-height:38px;border-radius:50%;background:none;color:#0369a1;font-size:12px;font-weight:bold;padding:0;flex:none" onclick="toggleGif()">GIF</button>
       <button style="width:auto;border-radius:999px;padding:8px 16px;flex:none" onclick="sendMsg()">إرسال</button>
     </div>
@@ -874,6 +900,7 @@ async function openChat(id, name){
   ["chatsView","contactsView","momentsView","meView"].forEach(v=>document.getElementById(v).style.display="none");
   document.getElementById("chatView").style.display="flex";
   const r = await api("/api/messages/"+id);
+  myChatPrefs[id] = r.prefs || {}; applyWallpaper();
   document.getElementById("msgs").innerHTML=""; (r.messages||[]).forEach(addBubble);
   socket.emit("read",{peer:id});
   const pr = await api("/api/presence");
@@ -892,9 +919,10 @@ function addBubble(m){
   else if (m.kind==="image" && m.media) inner += `<img src="/api/media/${m.media}?t=${token}" style="max-width:100%;border-radius:8px;cursor:zoom-in" onclick="zoomImg(this.src)">`;
   else if (m.kind==="voice" && m.media) inner += `<audio controls src="/api/media/${m.media}?t=${token}" style="width:200px"></audio>`;
   else if (m.kind==="video" && m.media) inner += `<video controls playsinline src="/api/media/${m.media}?t=${token}" style="max-width:100%;border-radius:8px"></video>`;
-  else inner += `<span class="mtext">${highlightMentions(m.text)}${m.edited?" (معدّلة)":""}</span>`;
+  else if (m.kind==="sticker") inner += `<span style="font-size:76px;line-height:1.15;display:block;text-align:center">${esc(m.text)}</span>`;
+  else inner += `<span class="mtext">${highlightMentions(m.text)}${m.edited?" (معدّلة)":""}</span><div class="translated" id="tr-${m.id}" style="display:none;font-size:13px;border-top:1px dashed rgba(125,211,252,.5);margin-top:5px;padding-top:4px"></div>`;
   inner += `<div class="muted" style="font-size:11px;text-align:left">${time} ${m.from===me.id?`<span class="ticks">${m.read?"✓✓":"✓"}</span>`:""}</div>`;
-  inner += `<div style="font-size:12px"><a href="#" onclick="setReply('${m.id}');return false">رد</a> · <a href="#" onclick="starMsg('${m.id}');return false">⭐</a>${m.from===me.id&&m.kind==="text"?` · <a href="#" onclick="editMsg('${m.id}');return false">تعديل</a> · <a href="#" onclick="delMsg('${m.id}');return false">حذف</a>`:""}</div>`;
+  inner += `<div style="font-size:12px"><a href="#" onclick="setReply('${m.id}');return false">رد</a> · <a href="#" onclick="starMsg('${m.id}');return false">⭐</a>${m.kind==="text"?` · <a href="#" onclick="translateMsg('${m.id}');return false">🌐 ترجمة</a> · <a href="#" onclick="forwardMsg('${m.id}');return false">↪️ توجيه</a>`:""}${m.from===me.id&&m.kind==="text"?` · <a href="#" onclick="editMsg('${m.id}');return false">تعديل</a> · <a href="#" onclick="delMsg('${m.id}');return false">حذف</a>`:""}</div>`;
   inner += `<div class="reactBar" id="react-${m.id}" style="display:none;background:#fff;border:1px solid var(--border);border-radius:999px;padding:4px 8px;margin-top:4px;font-size:17px">${["❤️","😂","😮","😢","👍","🔥"].map(e=>`<a href="#" onclick="reactMsg('${m.id}','${e}');return false" style="margin:0 2px">${e}</a>`).join("")}</div>`;
   inner += `<div class="reactShown" id="reactShown-${m.id}" style="font-size:15px">${Object.values(m.reactions||{}).join(" ")}</div>`;
   d.innerHTML = inner;
@@ -909,6 +937,62 @@ function setReply(id){ replyTo = id; const b = document.getElementById("replyBar
 function editMsg(id){ const el = document.getElementById("msg-"+id); const cur = el.querySelector(".mtext").textContent.replace(" (معدّلة)",""); const t = prompt("تعديل الرسالة:", cur); if (t) socket.emit("edit",{id, text:t}); }
 function delMsg(id){ if (confirm("حذف الرسالة؟")) socket.emit("delete",{id}); }
 function addEmoji(e){ document.getElementById("msgInput").value += e; document.getElementById("msgInput").focus(); }
+const STICKER_PACKS = {
+  faces: ["😀","😂","🤣","😍","😎","🤔","😴","🤯","🥳","😭","😡","🫡","🤝","👍","👎","🙏","💪","🔥"],
+  love: ["❤️","💚","💙","💛","🧡","💜","🖤","🤍","💔","💖","💘","😘","🥰","😻","🌹","💐","✨","⭐"],
+  animals: ["🐱","🐶","🦁","🐯","🦊","🐰","🐻","🐼","🦅","🐴","🐪","🦋","🐢","🐠","🦉","🐺","🦄","🐲"],
+  dz: ["🇩🇿","⚽","🏆","🌙","☪️","🕌","🌴","🏜️","🍵","🥘","🫒","🍊","🌊","⛰️","🎉","👏","✌️","💚"]
+};
+function toggleStickers(){ const p=document.getElementById("stickerPanel"); p.style.display = p.style.display==="none"?"block":"none"; if (p.style.display==="block") stickerPack("faces"); }
+function stickerPack(name){
+  document.getElementById("stickerGrid").innerHTML = (STICKER_PACKS[name]||[]).map(s=>`<button style="background:#fff;border:1px solid var(--border);border-radius:12px;font-size:30px;padding:6px 0;min-height:52px" onclick="sendSticker('${s}')">${s}</button>`).join("");
+}
+function sendSticker(s){ if(!peer) return; socket.emit("send",{to:peer,text:s,kind:"sticker"}); document.getElementById("stickerPanel").style.display="none"; }
+let myChatPrefs = {};
+const WALLPAPERS = { sea:"linear-gradient(180deg,#082f49,#0c4a6e)", night:"linear-gradient(180deg,#0f172a,#1e1b4b)", sand:"linear-gradient(180deg,#78350f,#92400e)", forest:"linear-gradient(180deg,#052e16,#14532d)", rose:"linear-gradient(180deg,#500724,#831843)" };
+function applyWallpaper(){ const w = myChatPrefs[peer]?.wallpaper || "sea"; document.getElementById("chatView").style.background = WALLPAPERS[w] || WALLPAPERS.sea; }
+function chatMenu(){ const p=document.getElementById("chatMenuPanel"); p.style.display = p.style.display==="none"?"block":"none"; }
+async function chatPref(key){
+  const cur = !!(myChatPrefs[peer]||{})[key];
+  const r = await api("/api/chats/prefs",{method:"POST",body:JSON.stringify({peer,[key]:!cur})});
+  myChatPrefs[peer] = r.prefs || {};
+  toast(key==="muted" ? (!cur?"🔕 كُتمت إشعارات هذه المحادثة":"🔔 فُعّلت الإشعارات") : (!cur?"🗄️ أُرشفت المحادثة":"أُخرجت من الأرشيف"));
+}
+async function chatWallpaper(w){
+  const r = await api("/api/chats/prefs",{method:"POST",body:JSON.stringify({peer,wallpaper:w})});
+  myChatPrefs[peer] = r.prefs || {}; applyWallpaper(); toast("طُبّقت الخلفية 🎨");
+}
+async function chatDisappear(){
+  const choice = prompt("الرسائل المختفية:\n0 = إيقاف\n1 = بعد ساعة\n24 = بعد يوم\n168 = بعد أسبوع");
+  if (choice===null) return;
+  const r = await api("/api/chats/prefs",{method:"POST",body:JSON.stringify({peer,disappearHours:Number(choice)||0})});
+  myChatPrefs[peer] = r.prefs || {}; toast(Number(choice)?"⏳ ستختفي الرسائل القديمة تلقائيًا":"أُوقفت الرسائل المختفية");
+}
+async function markUnread(){ await api("/api/chats/unread",{method:"POST",body:JSON.stringify({peer})}); toast("🔵 عُلّمت كغير مقروءة"); }
+async function forwardMsg(id){
+  const src = document.querySelector("#msg-"+id+" .mtext")?.textContent || "";
+  if (!src) return toast("إعادة التوجيه للنصوص فقط حاليًا");
+  const r = await api("/api/chats");
+  const names = (r.chats||[]).map((c,i)=>`${i+1}. ${c.user.name}`).join("\n");
+  const pick = prompt("أعد توجيه إلى:\n" + names + "\nاكتب الرقم:");
+  const target = (r.chats||[])[Number(pick)-1]; if (!target) return;
+  socket.emit("send",{to:target.user.id,text:"↪️ " + src,kind:"text"});
+  toast("أُعيد توجيهها إلى " + target.user.name);
+}
+async function translateMsg(id){
+  const box = document.getElementById("tr-"+id); if (!box) return;
+  if (box.style.display!=="none") { box.style.display="none"; return; }
+  const src = document.querySelector("#msg-"+id+" .mtext")?.textContent || "";
+  if (!src) return;
+  box.style.display="block"; box.textContent="🌐 جارٍ الترجمة…";
+  const isArabic = /[\u0600-\u06FF]/.test(src);
+  const pair = isArabic ? "ar|fr" : "autodetect|ar";
+  try {
+    const r = await fetch("https://api.mymemory.translated.net/get?q=" + encodeURIComponent(src.slice(0,450)) + "&langpair=" + pair);
+    const j = await r.json();
+    box.textContent = "🌐 " + (j.responseData?.translatedText || "تعذرت الترجمة");
+  } catch(e) { box.textContent = "🌐 تعذرت الترجمة — تحقق من الاتصال"; }
+}
 let typingSent = 0;
 function onTyping(){ const now = Date.now(); if (now - typingSent > 1500) { typingSent = now; socket.emit("typing",{to:peer}); } }
 async function reactMsg(id, emoji){ const r = await api("/api/messages/"+id+"/react",{method:"POST",body:JSON.stringify({emoji})}); const el = document.getElementById("reactShown-"+id); if (el && r.reactions) el.textContent = Object.values(r.reactions).join(" "); const b = document.getElementById("react-"+id); if (b) b.style.display="none"; }
