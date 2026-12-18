@@ -221,8 +221,8 @@ html.dark .bubble.them{background:#164e5e!important;color:#e6f6fb!important}
       <div onclick="showView('momentsView',document.querySelector('[data-v=discoverView]'));setCat('foryou',document.querySelector('[data-cat=foryou]'))" style="display:flex;align-items:center;gap:12px;padding:11px 8px;border-top:1px solid #f1f5f9;cursor:pointer"><span style="width:40px;height:40px;border-radius:12px;background:#ccfbf1;display:flex;align-items:center;justify-content:center;font-size:19px">✨</span><div style="flex:1"><b style="font-size:14px">لأجلك</b><div class="muted" style="font-size:12px">خلاصة خوارزمية حسب اهتماماتك وRP</div></div><span style="color:#94a3b8">‹</span></div>
       <div onclick="showView('reelsView',document.querySelector('[data-v=discoverView]'));loadReels()" style="display:flex;align-items:center;gap:12px;padding:11px 8px;border-top:1px solid #f1f5f9;cursor:pointer"><span style="width:40px;height:40px;border-radius:12px;background:#fce7f3;display:flex;align-items:center;justify-content:center;font-size:19px">🎬</span><div style="flex:1"><b style="font-size:14px">ريلز</b><div class="muted" style="font-size:12px">فيديوهات قصيرة مرتبة بـ RP</div></div><span style="color:#94a3b8">‹</span></div>
       <div onclick="showView('channelsView',document.querySelector('[data-v=discoverView]'));loadChannels()" style="display:flex;align-items:center;gap:12px;padding:11px 8px;border-top:1px solid #f1f5f9;cursor:pointer"><span style="width:40px;height:40px;border-radius:12px;background:#fef3c7;display:flex;align-items:center;justify-content:center;font-size:19px">📣</span><div style="flex:1"><b style="font-size:14px">قنوات</b><div class="muted" style="font-size:12px">تابع المتاجر والحسابات الرسمية</div></div><span style="color:#94a3b8">‹</span></div>
-      <div onclick="showView('momentsView',document.querySelector('[data-v=discoverView]'))" style="display:flex;align-items:center;gap:12px;padding:11px 8px;border-top:1px solid #f1f5f9;cursor:pointer"><span style="width:40px;height:40px;border-radius:12px;background:#ffedd5;display:flex;align-items:center;justify-content:center;font-size:19px">🛍️</span><div style="flex:1"><b style="font-size:14px">مساحة تجارية</b><div class="muted" style="font-size:12px">عروض · متاجر · أعمال حرة · إعلانات</div></div><span style="color:#94a3b8">‹</span></div>
-      <div onclick="showView('momentsView',document.querySelector('[data-v=discoverView]'));commercialTab('delivery')" style="display:flex;align-items:center;gap:12px;padding:11px 8px;border-top:1px solid #f1f5f9;cursor:pointer"><span style="width:40px;height:40px;border-radius:12px;background:#ede9fe;display:flex;align-items:center;justify-content:center;font-size:19px">🚚</span><div style="flex:1"><b style="font-size:14px">خدمة التوصيل</b><div class="muted" style="font-size:12px">تتبع طلباتك على الخريطة</div></div><span style="color:#94a3b8">‹</span></div>
+      
+      
       <div onclick="showView('contactsView',document.querySelector('[data-v=contactsView]'))" style="display:flex;align-items:center;gap:12px;padding:11px 8px;border-top:1px solid #f1f5f9;cursor:pointer"><span style="width:40px;height:40px;border-radius:12px;background:#e0f2fe;display:flex;align-items:center;justify-content:center;font-size:19px">📷</span><div style="flex:1"><b style="font-size:14px">مسح رمز QR</b><div class="muted" style="font-size:12px">أضف أصدقاء بمسح الرمز</div></div><span style="color:#94a3b8">‹</span></div>
     </div>
   </section>
@@ -242,52 +242,19 @@ html.dark .bubble.them{background:#164e5e!important;color:#e6f6fb!important}
   </section>
 
   <section id="momentsView" style="display:none">
-    <div class="card">
-      <div style="display:flex;justify-content:space-between;align-items:center"><h3 style="margin:0">🛍️ المساحة التجارية</h3><button style="width:auto;border-radius:999px" onclick="commercialTab('delivery')">5 · 🚚 خدمة التوصيل</button></div>
-      <div id="adSpace" style="margin-top:10px">
-        <p class="muted" style="margin:4px 0">4 · 📢 المساحة الإعلانية — متاجر موثقة فقط، والضغط يأخذك مباشرة إلى المتجر</p>
-        <div id="adList" style="max-height:52vh;overflow-y:auto;scroll-snap-type:y mandatory"></div>
-        <div id="adComposer" style="display:none;margin-top:8px">
-          <textarea id="adText" placeholder="نص إعلان متجرك…"></textarea>
-          <input id="adFile" type="file" accept="image/*">
-          <button onclick="postAd()">نشر الإعلان (يخضع لمراجعة المشرفين)</button>
-        </div>
-      </div>
-      <div id="commercialPanel" style="margin-top:10px"></div>
-      <div style="display:flex;gap:8px;margin-top:12px">
-        <button class="comTab" onclick="commercialTab('offers')" style="flex:1;border-radius:14px">1 · 🏷️ عروض</button>
-        <button class="comTab ghost" onclick="commercialTab('shops')" style="flex:1;border-radius:14px">2 · 🏬 متاجر</button>
-        <button class="comTab ghost" onclick="commercialTab('freelance')" style="flex:1;border-radius:14px">3 · 🧑‍💻 أعمال حرة</button>
-      </div>
-    </div>
     <div class="card"><h3>المنشورات</h3>
       <div style="display:flex;gap:6px;margin-bottom:10px">
         <button class="catTab" data-cat="foryou" onclick="setCat('foryou',this)">✨ لأجلك</button>
         <button class="catTab ghost" data-cat="" onclick="setCat('',this)">الكل</button>
-        <button class="catTab ghost" data-cat="commercial" onclick="setCat('commercial',this)">🛍️ تجاري</button>
         <button class="catTab ghost" data-cat="entertainment" onclick="setCat('entertainment',this)">🎭 ترفيهي</button>
         <button class="catTab ghost" data-cat="news" onclick="setCat('news',this)">📰 أحداث جارية</button>
       </div>
       <textarea id="momentText" placeholder="شارك منشورًا..."></textarea>
-      <select id="momentCat" onchange="document.getElementById('commercialFields').style.display=this.value==='commercial'?'block':'none'" style="width:100%;padding:10px;border:1px solid var(--border);border-radius:10px;margin:6px 0">
+      <select id="momentCat" style="width:100%;padding:10px;border:1px solid var(--border);border-radius:10px;margin:6px 0">
         <option value="entertainment">🎭 ترفيهي</option>
-        <option value="commercial">🛍️ تجاري</option>
         <option value="news">📰 أحداث جارية</option>
       </select>
-      <div id="commercialFields" style="display:none">
-        <p class="muted">⚠️ قواعد النشر التجاري: هوية موثّقة ✅ + صورة السلعة + نقطة واضحة على الخريطة</p>
-        <input id="prodFile" type="file" accept="image/*">
-        <input id="placeLabel" placeholder="اسم المكان (مثال: سوق العلمة، سطيف)">
-        <button class="ghost" onclick="useMyLocation()">📍 تحديد موقعي على الخريطة</button>
-        <div id="locStatus" class="muted"></div>
-      </div>
       <button onclick="postMoment()">نشر</button>
-      <div class="card" style="margin-top:10px">
-        <h3>🔎 بحث السلع والفئات</h3>
-        <input id="prodSearch" placeholder="ابحث عن سلعة أو رمز…" oninput="searchProducts()">
-        <select id="prodCat" onchange="searchProducts()" style="width:100%;padding:10px;border:1px solid var(--border);border-radius:10px;margin:6px 0"><option value="">كل الفئات</option></select>
-        <div id="prodResults"></div>
-      </div>
       <div id="momentList"></div>
     </div>
   </section>
@@ -306,31 +273,22 @@ html.dark .bubble.them{background:#164e5e!important;color:#e6f6fb!important}
       <div id="hubName" style="font-weight:800;font-size:20px;margin-top:8px"></div>
       <div id="hubChips" style="display:flex;gap:6px;justify-content:center;flex-wrap:wrap;margin-top:8px"></div>
       <div class="muted" style="font-size:11px;margin-top:4px">RP = Reputation · السمعة</div>
-      <div id="hubWallet" style="text-align:right;background:#f8fafd;border:1px solid var(--border);border-radius:18px;padding:12px 14px;margin-top:14px;cursor:pointer" onclick="hubGo('walletCard')">
-        <div style="display:flex;justify-content:space-between;align-items:center"><b>محفظتي</b><span style="color:#0369a1;font-size:12px;font-weight:700">عرض الكل ‹</span></div>
-        <div id="hubBalance" style="font-size:24px;font-weight:800;margin:3px 0">— <span style="font-size:13px;color:#64748b">دج</span></div>
-        <div style="height:8px;background:#e2e8f0;border-radius:999px;overflow:hidden"><div id="hubWalletBar" style="width:8%;height:100%;background:linear-gradient(90deg,#2dd4bf,#0ea5e9);transition:width .6s"></div></div>
-        <div class="muted" style="font-size:12px;margin-top:5px">شحن عبر بريدي موب · سحب إلى CCP</div>
-      </div>
       <div style="text-align:right;background:#fff;border:1px solid var(--border);border-radius:18px;overflow:hidden;margin-top:12px">
         <div style="padding:11px 14px;font-weight:700">حسابي</div>
         <div onclick="hubGo('verifCard')" style="display:flex;align-items:center;gap:12px;padding:10px 14px;border-top:1px solid #f1f5f9;cursor:pointer"><span style="width:38px;height:38px;border-radius:50%;background:#e0f2fe;display:flex;align-items:center;justify-content:center">🛡️</span><div style="flex:1"><div style="font-size:14px;font-weight:600">التوثيق والهوية</div><div class="muted" style="font-size:12px">بطاقة الهوية · الهاتف · البريد</div></div><span style="color:#94a3b8">‹</span></div>
         <div onclick="hubGo('securityCard')" style="display:flex;align-items:center;gap:12px;padding:10px 14px;border-top:1px solid #f1f5f9;cursor:pointer"><span style="width:38px;height:38px;border-radius:50%;background:#ccfbf1;display:flex;align-items:center;justify-content:center">🔐</span><div style="flex:1"><div style="font-size:14px;font-weight:600">الأمان</div><div class="muted" style="font-size:12px">كلمة المرور · البصمة · الجلسات</div></div><span style="color:#94a3b8">‹</span></div>
         <div onclick="hubGo('privacyCard')" style="display:flex;align-items:center;gap:12px;padding:10px 14px;border-top:1px solid #f1f5f9;cursor:pointer"><span style="width:38px;height:38px;border-radius:50%;background:#ede9fe;display:flex;align-items:center;justify-content:center">👁️</span><div style="flex:1"><div style="font-size:14px;font-weight:600">الخصوصية</div><div class="muted" style="font-size:12px">من يرى صورتي · الظهور في البحث</div></div><span style="color:#94a3b8">‹</span></div>
         <div onclick="cycleTheme()" style="display:flex;align-items:center;gap:12px;padding:10px 14px;border-top:1px solid #f1f5f9;cursor:pointer"><span style="width:38px;height:38px;border-radius:50%;background:#1e293b;display:flex;align-items:center;justify-content:center">🌙</span><div style="flex:1"><div style="font-size:14px;font-weight:600">الوضع الليلي</div><div class="muted" style="font-size:12px" id="themeModeLabel">تلقائي حسب الهاتف · اضغط للتبديل</div></div><span style="color:#94a3b8">‹</span></div>
-        <div onclick="hubGo('businessCard')" style="display:flex;align-items:center;gap:12px;padding:10px 14px;border-top:1px solid #f1f5f9;cursor:pointer"><span style="width:38px;height:38px;border-radius:50%;background:#ffedd5;display:flex;align-items:center;justify-content:center">🏬</span><div style="flex:1"><div style="font-size:14px;font-weight:600">نشاطي التجاري</div><div class="muted" style="font-size:12px">المتجر · المخزن · الطلبات</div></div><span style="color:#94a3b8">‹</span></div>
+        
         <div onclick="hubGo('refCard')" style="display:flex;align-items:center;gap:12px;padding:10px 14px;border-top:1px solid #f1f5f9;cursor:pointer"><span style="width:38px;height:38px;border-radius:50%;background:#fce7f3;display:flex;align-items:center;justify-content:center">🎁</span><div style="flex:1"><div style="font-size:14px;font-weight:600">الإحالة والشعبية</div><div class="muted" style="font-size:12px">رابط الدعوة · نقاطي</div></div><span style="color:#94a3b8">‹</span></div>
         <div onclick="hubGo('qrCard')" style="display:flex;align-items:center;gap:12px;padding:10px 14px;border-top:1px solid #f1f5f9;cursor:pointer"><span style="width:38px;height:38px;border-radius:50%;background:#e0f2fe;display:flex;align-items:center;justify-content:center">📷</span><div style="flex:1"><div style="font-size:14px;font-weight:600">رمز QR الخاص بي</div><div class="muted" style="font-size:12px">مشاركة · مسح</div></div><span style="color:#94a3b8">‹</span></div>
       </div>
-      <div onclick="showView('momentsView',document.querySelector('[data-v=momentsView]'));commercialTab('delivery')" style="background:linear-gradient(135deg,#0ea5e9,#0284c7);border-radius:18px;padding:13px 14px;color:#fff;display:flex;align-items:center;gap:12px;margin-top:12px;cursor:pointer;text-align:right"><span style="font-size:24px">🚚</span><div style="flex:1"><b>خدمة التوصيل</b><div style="font-size:12px;opacity:.9">تتبع طلباتك مباشرة على الخريطة</div></div><span>‹</span></div>
       <div id="hubMeta" class="muted" style="margin:4px 0 10px"></div>
       <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:8px">
         <button class="ghost" onclick="hubGo('meCard')">👤 حسابي</button>
         <button class="ghost" onclick="hubGo('verifCard')">🛡️ التوثيق</button>
         <button class="ghost" onclick="hubGo('securityCard')">🔐 الأمان</button>
-        <button class="ghost" onclick="hubGo('walletCard')">💳 المحفظة</button>
         <button class="ghost" onclick="hubGo('privacyCard')">🔒 الخصوصية</button>
-        <button class="ghost" onclick="hubGo('businessCard')">🏢 عملي</button>
         <button class="ghost" onclick="hubGo('refCard')">🎁 الإحالة</button>
         <button class="ghost" onclick="hubGo('linkCard')">🔗 الربط</button>
         <button class="ghost" onclick="hubGo('qrCard')">📷 رمز QR</button>
@@ -358,16 +316,6 @@ html.dark .bubble.them{background:#164e5e!important;color:#e6f6fb!important}
       <button onclick="vUploadId()">رفع للتوثيق الكامل</button>
     </div>
     <div class="card"><h3>🚫 الحسابات المحظورة</h3><p class="muted">حسابات حُظرت نهائيًا بعد دليل دامغ (بلاغات مؤكدة) — احذر التعامل معها</p><div id="bannedWall"></div><p><a href="/banned" target="_blank">الصفحة العامة للقائمة</a></p></div>
-    <div class="card"><h3>🏢 دليل الأعمال</h3>
-      <div style="display:flex;gap:6px;margin-bottom:8px">
-        <button class="bizTab" onclick="loadBusinesses('')">الكل</button>
-        <button class="bizTab ghost" onclick="loadBusinesses('freelance')">🧑‍💻 أعمال حرة</button>
-        <button class="bizTab ghost" onclick="loadBusinesses('shop')">🏬 محلات موثوقة</button>
-      </div>
-      <input id="bizSearch" placeholder="ابحث عن خدمة أو محل أو ولاية..." oninput="loadBusinesses(currentBizType)">
-      <div id="bizList"></div>
-      <div id="catalogPanel"></div>
-    </div>
     <div class="card"><h3>برامج مصغرة</h3>
       <div class="appgrid">
         <a href="https://t.me/OussDailyBot/daily" target="_blank"><div class="appicon">🎁</div>إعلانات وهدايا</a>
@@ -375,36 +323,6 @@ html.dark .bubble.them{background:#164e5e!important;color:#e6f6fb!important}
         <a href="#" onclick="toast('قريبًا');return false"><div class="appicon">🛒</div>متجر</a>
         <a href="#" onclick="toast('قريبًا');return false"><div class="appicon">🎮</div>ألعاب</a>
       </div>
-    </div>
-    <div class="card" id="walletCard" style="display:none"><h3>💳 حسابي النقدي (دج)</h3>
-      <div style="font-size:28px;font-weight:800;color:var(--green)"><span id="wBal">0</span> دج</div>
-      <h4>شحن عبر بريدي موب</h4>
-      <p class="muted">حوّل المبلغ عبر BaridiMob إلى حساب CCP الخاص بالإدارة، ثم أدخل المبلغ ومرجع العملية هنا. يُضاف الرصيد بعد التأكيد.</p>
-      <input id="wTopAmount" type="number" placeholder="المبلغ (دج)"><input id="wTopRef" placeholder="مرجع عملية بريدي موب"><button onclick="wTopup()">طلب شحن</button>
-      <h4>🔐 رمز المحفظة (PIN)</h4>
-      <input id="wPinSet" type="password" inputmode="numeric" placeholder="عيّن رمزًا من 4-6 أرقام"><button class="ghost" onclick="wSetPin()">حفظ الرمز</button>
-      <h4>تحويل لمستخدم</h4>
-      <input id="wTo" placeholder="اسم المستخدم"><input id="wAmount" type="number" placeholder="المبلغ (دج)"><input id="wPin1" type="password" inputmode="numeric" placeholder="رمز المحفظة"><button onclick="wTransfer()">تحويل</button>
-      <h4>سحب إلى CCP (يتطلب توثيق الهوية ✅)</h4>
-      <input id="wCcp" placeholder="رقم CCP"><input id="wWAmount" type="number" placeholder="المبلغ (دج)"><input id="wPin2" type="password" inputmode="numeric" placeholder="رمز المحفظة"><button class="ghost" onclick="wWithdraw()">طلب سحب</button>
-      <h4>آخر العمليات</h4><div id="wLedger"></div>
-    </div>
-    <div class="card" id="businessCard"><h3>🏢 الحساب التجاري</h3>
-      <div id="bizStatus" class="muted"></div>
-      <select id="bizType" onchange="document.getElementById('bizSkills').style.display=this.value==='freelance'?'block':'none';document.getElementById('bizActivity').style.display=this.value==='freelance'?'none':'block';document.getElementById('bizActivityFree').style.display=this.value==='freelance'?'block':'none'" style="width:100%;padding:10px;border:1px solid var(--border);border-radius:10px;margin:6px 0">
-        <option value="freelance">🧑‍💻 أعمال حرة (خدمات ومهارات)</option>
-        <option value="shop">🏬 محل موثوق (بيع سلع بموقع)</option>
-      </select>
-      <input id="bizName" placeholder="الاسم التجاري">
-      <select id="bizActivity"><option value="">اختر نشاطك التجاري</option></select><input id="bizActivityFree" placeholder="نشاطك الحر (بلا فئات مقيدة)" style="display:none"><p class="muted">المحلات: تظهر فئات سلعك حسب نشاطك · الأعمال الحرة: بلا فئات ولا أمين مخزن</p>
-      <input id="bizWilaya" placeholder="الولاية">
-      <input id="bizSkills" placeholder="المهارات (افصل بفاصلة)" style="display:block">
-      <input id="bizRate" placeholder="التسعيرة (مثال: من 2000 دج)">
-      <input id="bizRc" placeholder="رقم السجل التجاري (للمحلات فقط، مثال: 16/00-1234567B23)">
-      <p class="muted">المحلات: التوثيق برقم السجل التجاري مع مراجعة. الأعمال الحرة: لا تحتاج سجلًا — بطاقة الهوية تكفي وتُعتمد فورًا</p>
-      <button class="ghost" onclick="bizLocate()">📍 موقع المحل (للمحلات)</button>
-      <button onclick="upgradeBusiness()">ترقية لحساب تجاري</button>
-      <p class="muted">🏢 حسابات الشركات: طرق فتح خاصة بالشركات ستتوفر لاحقًا</p>
     </div>
     <div class="card" id="linkCard"><h3>🔗 المنصات المرتبطة</h3>
       <div id="linkStatus" class="muted"></div>
@@ -416,25 +334,6 @@ html.dark .bubble.them{background:#164e5e!important;color:#e6f6fb!important}
     <div class="card" id="modCard" style="display:none"><h3>🛡️ لوحة المشرف — إعلانات بانتظار الموافقة</h3>
       <button class="ghost" onclick="loadPending()">تحديث القائمة</button>
       <div id="pendingList"></div>
-    </div>
-    <div class="card" id="inventoryCard"><h3>📦 أمين المخزن</h3>
-      <p class="muted">يحسب الوارد والصادر والمباع بفحص رمز السلعة — للحسابات التجارية</p>
-      <p class="muted">🚫 الإعلانات المنبثقة ممنوعة منعًا باتًا في OussChat — الإعلانات منشورات معتمدة فقط</p>
-      <div id="invTotals" class="muted"></div>
-      <input id="invCode" placeholder="رمز السلعة (باركود)"><button class="ghost" onclick="scanCode()">📷 فحص الرمز بالكاميرا</button>
-      <input id="invName" placeholder="اسم السلعة"><select id="invCategory"><option value="">فئة السلعة (حسب نشاطك)</option></select><input id="invCost" type="number" placeholder="سعر الشراء/التكلفة (دج)"><input id="invPrice" type="number" placeholder="سعر البيع (دج)"><input id="invQty" type="number" placeholder="الكمية الواردة">
-      <input id="invImage" type="file" accept="image/*">
-      <button onclick="invAdd()">➕ إدخال وارد</button>
-      <button class="ghost" onclick="invPrice()">💱 تعديل السعر حسب السوق</button>
-      <button class="ghost" onclick="invSell()">🧾 بيع بالرمز</button>
-      <button class="ghost" onclick="invOut()">📤 صادر (غير بيع)</button>
-      <div id="invList"></div>
-      <div id="invMoves" class="muted"></div>
-    </div>
-    <div class="card"><h3>🧾 سجل العمليات الموثقة</h3>
-      <p class="muted">كل عملية شراء أو بيع منتهية موثقة ومحفوظة في قاعدة البيانات</p>
-      <div id="txList"></div>
-      <div id="txReceipt"></div>
     </div>
     <div class="card" id="privacyCard"><h3>🔒 الخصوصية</h3>
       <p class="muted" id="bizPrivacyNote" style="display:none">حسابات العمل ظاهرة دائمًا لزبائنها — لا خيار إخفاء. يمكنك فقط رفع صورة الحساب.</p>
@@ -461,7 +360,6 @@ html.dark .bubble.them{background:#164e5e!important;color:#e6f6fb!important}
       <select id="pvPosts" style="width:100%;padding:10px;border:1px solid var(--border);border-radius:10px"><option value="contacts">جهات اتصالي فقط</option><option value="public">العامة</option></select>
       <label style="display:block;margin:6px 0"><input type="checkbox" id="pvTrust" style="width:auto"> إظهار نسبة ثقتي ومستواي للآخرين</label>
       <label style="display:block;margin:6px 0"><input type="checkbox" id="pvTyping" style="width:auto"> إظهار «جارٍ الكتابة»</label>
-      <label style="display:block;margin:6px 0"><input type="checkbox" id="pvBusiness" style="width:auto"> إظهار نشاطي التجاري في الدليل</label>
       <button style="background:#0c4a6e" onclick="maxPrivacy()">🔒 وضع الخصوصية العالية (للحسابات العادية)</button>
       <button onclick="savePrivacy()">حفظ الخصوصية</button>
       <button class="ghost" onclick="enableNotifications()">🔔 تفعيل الإشعارات</button>
@@ -721,7 +619,7 @@ function hubGo(id){ if(id==="walletCard") showWallet(true); const el=document.ge
 function renderHub(){ if(!me) return; const btn=document.getElementById("myAvatarBtn"); btn.style.display="block"; btn.innerHTML = me.avatarPhoto?`<img src="${me.avatarPhoto}" style="width:100%;height:100%;object-fit:cover;border-radius:50%">`:esc((me.name||"🙂")[0]); document.getElementById("hubAvatar").innerHTML = me.avatarPhoto?`<img src="${me.avatarPhoto}" style="width:100%;height:100%;object-fit:cover">`:esc((me.name||"🙂")[0]); document.getElementById("hubName").innerHTML = esc(me.name||"")+(me.official?" 🏅":""); document.getElementById("hubMeta").textContent = "@"+me.username+" · 🆔 "+(me.accountId||"")+(me.email?" · 📧 "+me.email:"");
  const v = me.verif||{}; const full = v.id==="approved"; const half = v.email && v.phone;
  document.getElementById("hubChips").innerHTML = `<span style="background:${full?"#e0f2fe":"#f1f5f9"};color:${full?"#0369a1":"#64748b"};border-radius:999px;padding:3px 12px;font-size:12px;font-weight:700">${full?"موثّق بالكامل 🛡️":half?"نصف موثّق":"غير موثّق"}</span>` + (me.trust?`<span style="background:#ccfbf1;color:#0f766e;border-radius:999px;padding:3px 12px;font-size:12px;font-weight:700">RP ${me.trust.percent}%</span><span style="background:#fef3c7;color:#b45309;border-radius:999px;padding:3px 12px;font-size:12px;font-weight:700">المستوى ${me.trust.level} ${esc(me.trust.levelName||"")}</span>`:"");
- api("/api/wallet").then(w=>{ if(w && w.balance!=null){ document.getElementById("hubBalance").innerHTML = Number(w.balance).toLocaleString("ar-DZ") + ' <span style="font-size:13px;color:#64748b">دج</span>'; document.getElementById("hubWalletBar").style.width = Math.min(100, Math.max(4, w.balance/200)) + "%"; } }).catch(()=>{}); document.getElementById("barAvatar").innerHTML = me.avatarPhoto?`<img src="${me.avatarPhoto}" style="width:100%;height:100%;object-fit:cover;border-radius:50%">`:esc((me.name||"🙂")[0]); document.getElementById("barName").innerHTML = esc(me.name||"")+(me.official?" 🏅":""); document.getElementById("barMeta").textContent = "🆔 "+(me.accountId||"")+" · اضغط لفتح حسابك"; }
+ document.getElementById("barAvatar").innerHTML = me.avatarPhoto?`<img src="${me.avatarPhoto}" style="width:100%;height:100%;object-fit:cover;border-radius:50%">`:esc((me.name||"🙂")[0]); document.getElementById("barName").innerHTML = esc(me.name||"")+(me.official?" 🏅":""); document.getElementById("barMeta").textContent = "🆔 "+(me.accountId||"")+" · اضغط لفتح حسابك"; }
 async function enter(){
   const r = await api("/api/me"); if (!r.user) return logout();
   me = r.user;
@@ -785,7 +683,7 @@ function showView(id, btn){ const m = document.querySelector('main'); if (m) { m
   ["chatsView","contactsView","discoverView","channelsView","momentsView","reelsView","meView"].forEach(v=>{ const el=document.getElementById(v); if(el) el.style.display = v===id?"block":"none"; });
   document.getElementById("chatView").style.display="none"; peer=null;
   document.querySelectorAll("nav button").forEach(b=>b.classList.toggle("active", b.dataset.v===id));
-  if (id==="chatsView") { loadChats(); loadGroups(); } if (id==="contactsView") loadContacts(); if (id==="momentsView") { loadMoments(); loadBusinesses(currentBizType); loadAds(); }
+  if (id==="chatsView") { loadChats(); loadGroups(); } if (id==="contactsView") loadContacts(); if (id==="momentsView") { loadMoments(); }
 }
 function relTime(at){ if(!at) return ""; const s = Math.floor((Date.now()-at)/1000); if (s<60) return "الآن"; if (s<3600) return "منذ " + Math.floor(s/60) + " د"; if (s<86400) return "منذ " + Math.floor(s/3600) + " س"; if (s<172800) return "أمس"; return "منذ " + Math.floor(s/86400) + " ي"; }
 function igFilter(which, btn){
