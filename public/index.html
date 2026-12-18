@@ -1124,20 +1124,25 @@ function useMyLocation(){
 const POST_BG_CSS = { sea:"linear-gradient(135deg,#0ea5e9,#2dd4bf)", sunset:"linear-gradient(135deg,#f97316,#ec4899)", forest:"linear-gradient(135deg,#16a34a,#065f46)", rose:"linear-gradient(135deg,#f43f5e,#9f1239)", night:"linear-gradient(135deg,#1e293b,#312e81)", sand:"linear-gradient(135deg,#f59e0b,#b45309)", violet:"linear-gradient(135deg,#8b5cf6,#6d28d9)", mint:"linear-gradient(135deg,#6ee7b7,#0d9488)" };
 let postBg = "", postImgData = null;
 function setPostBg(bg){ postBg = bg; const t = document.getElementById("momentText"); t.style.background = bg ? POST_BG_CSS[bg] : ""; t.style.color = bg ? "#fff" : ""; }
-function previewMomentImg(input){
+async function previewMomentImg(input){
   const f = input.files[0]; if (!f) return;
-  const img = new Image();
-  img.onload = () => {
-    const scale = Math.min(1, 1600 / Math.max(img.width, img.height));
+  const show = (data) => { postImgData = data; document.getElementById("momentImgPreview").innerHTML = `<img src="${data}" style="max-width:100%;border-radius:12px;margin:4px 0">`; };
+  try {
+    const bmp = await createImageBitmap(f);
+    const scale = Math.min(1, 1600 / Math.max(bmp.width, bmp.height));
     const c = document.createElement("canvas");
-    c.width = Math.round(img.width * scale); c.height = Math.round(img.height * scale);
-    c.getContext("2d").drawImage(img, 0, 0, c.width, c.height);
-    postImgData = c.toDataURL("image/jpeg", 0.88);
-    document.getElementById("momentImgPreview").innerHTML = `<img src="${postImgData}" style="max-width:100%;border-radius:12px;margin:4px 0">`;
-    URL.revokeObjectURL(img.src);
+    c.width = Math.round(bmp.width * scale); c.height = Math.round(bmp.height * scale);
+    c.getContext("2d").drawImage(bmp, 0, 0, c.width, c.height);
+    show(c.toDataURL("image/jpeg", 0.88));
+    return;
+  } catch (e) {}
+  const r = new FileReader();
+  r.onload = () => {
+    if (/^data:image\/(jpeg|png|webp|gif);/.test(r.result)) show(r.result);
+    else toast("صيغة الصورة غير مدعومة — اختر صورة JPG أو PNG");
   };
-  img.onerror = () => toast("تعذّرت قراءة الصورة — جرّب صورة أخرى");
-  img.src = URL.createObjectURL(f);
+  r.onerror = () => toast("تعذّرت قراءة الصورة — جرّب صورة أخرى");
+  r.readAsDataURL(f);
 }
 async function postMoment(){
   const t = document.getElementById("momentText"); if (!t.value.trim() && !postImgData) return toast("اكتب شيئًا أو أرفق صورة");
