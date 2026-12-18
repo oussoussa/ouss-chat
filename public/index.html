@@ -194,9 +194,24 @@ body.blurred main{filter:blur(18px)}
       <h3 style="margin:0 4px 10px">🧭 اكتشف</h3>
       <div onclick="showView('momentsView',document.querySelector('[data-v=discoverView]'));setCat('foryou',document.querySelector('[data-cat=foryou]'))" style="display:flex;align-items:center;gap:12px;padding:11px 8px;border-top:1px solid #f1f5f9;cursor:pointer"><span style="width:40px;height:40px;border-radius:12px;background:#ccfbf1;display:flex;align-items:center;justify-content:center;font-size:19px">✨</span><div style="flex:1"><b style="font-size:14px">لأجلك</b><div class="muted" style="font-size:12px">خلاصة خوارزمية حسب اهتماماتك وRP</div></div><span style="color:#94a3b8">‹</span></div>
       <div onclick="showView('reelsView',document.querySelector('[data-v=discoverView]'));loadReels()" style="display:flex;align-items:center;gap:12px;padding:11px 8px;border-top:1px solid #f1f5f9;cursor:pointer"><span style="width:40px;height:40px;border-radius:12px;background:#fce7f3;display:flex;align-items:center;justify-content:center;font-size:19px">🎬</span><div style="flex:1"><b style="font-size:14px">ريلز</b><div class="muted" style="font-size:12px">فيديوهات قصيرة مرتبة بـ RP</div></div><span style="color:#94a3b8">‹</span></div>
+      <div onclick="showView('channelsView',document.querySelector('[data-v=discoverView]'));loadChannels()" style="display:flex;align-items:center;gap:12px;padding:11px 8px;border-top:1px solid #f1f5f9;cursor:pointer"><span style="width:40px;height:40px;border-radius:12px;background:#fef3c7;display:flex;align-items:center;justify-content:center;font-size:19px">📣</span><div style="flex:1"><b style="font-size:14px">قنوات</b><div class="muted" style="font-size:12px">تابع المتاجر والحسابات الرسمية</div></div><span style="color:#94a3b8">‹</span></div>
       <div onclick="showView('momentsView',document.querySelector('[data-v=discoverView]'))" style="display:flex;align-items:center;gap:12px;padding:11px 8px;border-top:1px solid #f1f5f9;cursor:pointer"><span style="width:40px;height:40px;border-radius:12px;background:#ffedd5;display:flex;align-items:center;justify-content:center;font-size:19px">🛍️</span><div style="flex:1"><b style="font-size:14px">مساحة تجارية</b><div class="muted" style="font-size:12px">عروض · متاجر · أعمال حرة · إعلانات</div></div><span style="color:#94a3b8">‹</span></div>
       <div onclick="showView('momentsView',document.querySelector('[data-v=discoverView]'));commercialTab('delivery')" style="display:flex;align-items:center;gap:12px;padding:11px 8px;border-top:1px solid #f1f5f9;cursor:pointer"><span style="width:40px;height:40px;border-radius:12px;background:#ede9fe;display:flex;align-items:center;justify-content:center;font-size:19px">🚚</span><div style="flex:1"><b style="font-size:14px">خدمة التوصيل</b><div class="muted" style="font-size:12px">تتبع طلباتك على الخريطة</div></div><span style="color:#94a3b8">‹</span></div>
       <div onclick="showView('contactsView',document.querySelector('[data-v=contactsView]'))" style="display:flex;align-items:center;gap:12px;padding:11px 8px;border-top:1px solid #f1f5f9;cursor:pointer"><span style="width:40px;height:40px;border-radius:12px;background:#e0f2fe;display:flex;align-items:center;justify-content:center;font-size:19px">📷</span><div style="flex:1"><b style="font-size:14px">مسح رمز QR</b><div class="muted" style="font-size:12px">أضف أصدقاء بمسح الرمز</div></div><span style="color:#94a3b8">‹</span></div>
+    </div>
+  </section>
+
+  <section id="channelsView" style="display:none">
+    <div class="card" style="border-radius:24px;padding:18px 14px">
+      <h3 style="margin:0 4px 4px">📣 القنوات</h3>
+      <p class="muted" style="margin:0 4px 10px">بث أحادي الاتجاه من المتاجر والحسابات الرسمية — مرتبة بـ RP والمتابعين</p>
+      <div id="channelCreate">
+        <input id="channelName" placeholder="اسم قناتك (قناة واحدة لكل حساب)">
+        <input id="channelDesc" placeholder="وصف قصير للقناة">
+        <button onclick="createChannel()">إنشاء قناتي</button>
+      </div>
+      <div id="channelList" style="margin-top:12px"></div>
+      <div id="channelPage"></div>
     </div>
   </section>
 
@@ -704,7 +719,7 @@ async function enter(){
 }
 async function logout(){ try { await api("/api/logout",{method:"POST",body:JSON.stringify({deviceId:deviceId()})}); } catch {} localStorage.removeItem("oc_token"); location.reload(); }
 function showView(id, btn){ const m = document.querySelector('main'); if (m) { m.style.animation = 'none'; void m.offsetWidth; m.style.animation = ''; }
-  ["chatsView","contactsView","discoverView","momentsView","reelsView","meView"].forEach(v=>{ const el=document.getElementById(v); if(el) el.style.display = v===id?"block":"none"; });
+  ["chatsView","contactsView","discoverView","channelsView","momentsView","reelsView","meView"].forEach(v=>{ const el=document.getElementById(v); if(el) el.style.display = v===id?"block":"none"; });
   document.getElementById("chatView").style.display="none"; peer=null;
   document.querySelectorAll("nav button").forEach(b=>b.classList.toggle("active", b.dataset.v===id));
   if (id==="chatsView") { loadChats(); loadGroups(); } if (id==="contactsView") loadContacts(); if (id==="momentsView") { loadMoments(); loadBusinesses(currentBizType); loadAds(); }
@@ -1000,6 +1015,38 @@ async function feedMenu(postId, authorId, category){
   toast("تم — الخوارزمية تعلمت من اختيارك ✨");
   feedPage = 0; loadFeed(true);
 }
+let channelsCache = [];
+async function loadChannels(){
+  const r = await api("/api/channels");
+  channelsCache = r.channels || [];
+  document.getElementById("channelCreate").style.display = channelsCache.some(c=>c.mine) ? "none" : "block";
+  document.getElementById("channelList").innerHTML = channelsCache.map((c,i)=>`<div style="display:flex;align-items:center;gap:12px;padding:11px 8px;border-top:1px solid #f1f5f9;cursor:pointer" onclick="openChannel(${i})"><span style="width:46px;height:46px;border-radius:50%;background:linear-gradient(135deg,#f59e0b,#f97316);color:#fff;display:flex;align-items:center;justify-content:center;font-size:20px">📣</span><div style="flex:1"><b style="font-size:14px">${esc(c.name)}${c.ownerVerified?" "+BADGE:""}${c.ownerOfficial?" 🏅":""}</b><div class="muted" style="font-size:12px">${esc(c.desc||c.ownerName)} · ${c.followers} متابع · RP ${c.rp}%</div></div><button style="width:auto;padding:6px 14px" class="${c.following?"ghost":""}" onclick="event.stopPropagation();followChannel('${c.id}')">${c.mine?"قناتي":c.following?"أتابعها ✓":"متابعة"}</button></div>`).join("") || '<p class="muted">لا قنوات بعد — أنشئ أول قناة</p>';
+}
+async function createChannel(){
+  const name = document.getElementById("channelName").value.trim();
+  const desc = document.getElementById("channelDesc").value.trim();
+  const r = await api("/api/channels",{method:"POST",body:JSON.stringify({name,desc})});
+  if (r.error) return toast(r.note || "تعذر إنشاء القناة");
+  toast("أُنشئت قناتك 📣"); loadChannels();
+}
+async function followChannel(id){ await api("/api/channels/"+id+"/follow",{method:"POST",body:"{}"}); loadChannels(); }
+function openChannel(i){
+  const c = channelsCache[i]; if (!c) return;
+  document.getElementById("channelPage").innerHTML = `<div style="margin-top:14px;background:#fffbeb;border:1px solid #fde68a;border-radius:18px;padding:14px">
+    <b style="font-size:17px">📣 ${esc(c.name)}${c.ownerVerified?" "+BADGE:""}${c.ownerOfficial?" 🏅":""}</b>
+    <div class="muted" style="font-size:12px">${esc(c.desc||"")} · ${c.followers} متابع · RP ${c.rp}%</div>
+    ${c.mine?`<div style="display:flex;gap:6px;margin-top:10px"><input id="channelPostText" placeholder="انشر في قناتك…" style="flex:1"><button style="width:auto" onclick="postToChannel('${c.id}')">نشر</button></div>`:""}
+    <div style="margin-top:10px">${(c.posts||[]).map(p=>`<div style="background:#fff;border-radius:14px;padding:10px 12px;margin-bottom:8px"><p style="margin:0">${esc(p.text)}</p><div class="muted" style="font-size:11px;margin-top:5px">${new Date(p.at).toLocaleString("ar")} · <span style="cursor:pointer" onclick="likeChannelPost('${c.id}','${p.id}')">👍 ${(p.likes||[]).length}</span></div></div>`).join("") || '<p class="muted">لا منشورات في هذه القناة بعد</p>'}</div>
+  </div>`;
+  document.getElementById("channelPage").scrollIntoView({behavior:"smooth"});
+}
+async function postToChannel(id){
+  const text = document.getElementById("channelPostText").value.trim(); if (!text) return;
+  const r = await api("/api/channels/"+id+"/post",{method:"POST",body:JSON.stringify({text})});
+  if (r.error) return toast("تعذر النشر");
+  await loadChannels(); openChannel(channelsCache.findIndex(c=>c.id===id));
+}
+async function likeChannelPost(cid,pid){ await api(`/api/channels/${cid}/posts/${pid}/like`,{method:"POST",body:"{}"}); await loadChannels(); openChannel(channelsCache.findIndex(c=>c.id===cid)); }
 function momentCard(m){
   return `<div class="moment" id="post-${m.id}">${m.status==="pending"?'<div style="color:#d97706;font-weight:bold">⏳ بانتظار موافقة المشرفين — لا يظهر للآخرين بعد</div>':""}${m.featured?'<div style="color:#f59e0b;font-weight:bold">🏆 مميّز — RP عالٍ</div>':""}${(m.reasons&&m.reasons.length)?`<div style="display:flex;gap:5px;flex-wrap:wrap;margin-bottom:6px">${m.reasons.map(r=>`<span style="background:#ccfbf1;color:#0f766e;border-radius:999px;padding:2px 10px;font-size:11px;font-weight:700">✨ ${esc(r)}</span>`).join("")}</div>`:""}<span style="float:left;cursor:pointer;font-size:18px" onclick="feedMenu('${m.id}','${m.from}','${m.category||"entertainment"}')" title="خيارات الخوارزمية">⋯</span><b>${esc(m.user.name)}${m.user.verified?" "+BADGE:""}${m.user.official?" 🏅":""}</b> <span class="muted">RP ${m.authorPercent||""}% · ${CAT_LABEL[m.category||"entertainment"]} · ${new Date(m.at).toLocaleString("ar")}</span><p>${esc(m.text)}</p>${m.productName?`<div style="font-weight:bold;font-size:17px">🏷️ ${esc(m.productName)}</div>`:""}${(m.image||m.productImage)?`<img src="/api/media/${m.image||m.productImage}?t=${token}" style="max-width:100%;border-radius:10px">`:""}${m.location?`<div class="muted">📍 ${esc(m.location.label||"")}${m.distanceKm!=null?` · على بعد ${m.distanceKm} كم`:""} <a href="https://www.openstreetmap.org/?mlat=${m.location.lat}&mlon=${m.location.lng}#map=15/${m.location.lat}/${m.location.lng}" target="_blank">عرض على الخريطة</a></div><iframe src="https://www.openstreetmap.org/export/embed.html?bbox=${m.location.lng-0.01}%2C${m.location.lat-0.01}%2C${m.location.lng+0.01}%2C${m.location.lat+0.01}&layer=mapnik&marker=${m.location.lat}%2C${m.location.lng}" style="width:100%;height:180px;border:0;border-radius:10px"></iframe>`:""}${m.currentPrice!=null?`<div style="font-weight:bold">💰 ${m.currentPrice} دج ${m.stock>0?`· متوفر ${m.stock}`:"· نفد المخزون"}</div>`:""}${m.sellerVerified?`<div class="muted">${BADGE} بائع موثّق الهوية</div><button onclick="orderPost('${m.id}')">🛒 اطلب الآن (دفع محمي)</button>`:""}<span class="like" onclick="likeMoment('${m.id}')">👍 ${m.likes.length}</span> <span class="like" style="opacity:.55" onclick="dislikeMoment('${m.id}')">👎 ${(m.dislikes||[]).length}</span> <span class="like" onclick="sharePost('${m.id}')">🔗 مشاركة</span> <span class="like" onclick="reportPost('${m.id}')">🚩 إبلاغ</span></div>`;
 }
