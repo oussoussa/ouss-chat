@@ -1581,7 +1581,7 @@ app.post("/api/channels/:id/post", auth, (req, res) => {
   if (!c) return res.status(404).json({ error: "not_found" });
   if (c.owner !== req.user.id) return res.status(403).json({ error: "owner_only" });
   const text = String(req.body?.text || "").trim().slice(0, 2000);
-  if (!text) return res.status(400).json({ error: "empty" });
+  if (!text && !req.body?.image) return res.status(400).json({ error: "empty", note: "اكتب شيئًا أو أرفق صورة" });
   if (hasOffense(text)) { offenseCheck(req.user, text); return res.status(400).json({ error: "content_blocked" }); }
   const post = { id: "cp-" + Math.random().toString(36).slice(2, 10), text, at: Date.now(), views: 0, likes: [] };
   c.posts.push(post); save();
@@ -1599,7 +1599,7 @@ app.post("/api/channels/:id/posts/:postId/like", auth, (req, res) => {
 
 app.post("/api/moments", express.json({ limit: "40mb" }), auth, (req, res) => {
   const text = String(req.body?.text || "").slice(0, 500);
-  if (!text) return res.status(400).json({ error: "empty" });
+  if (!text && !req.body?.image) return res.status(400).json({ error: "empty", note: "اكتب شيئًا أو أرفق صورة" });
   if (req.user.mutedUntil && req.user.mutedUntil > Date.now()) return res.status(403).json({ error: "muted", note: "أنت مقيّد مؤقتًا بسبب ألفاظ مسيئة" });
   if (offenseCheck(req.user, text)) return res.status(400).json({ error: "offensive_language", note: "الألفاظ المسيئة محظورة في OussChat" });
   if (tagOrAccountShare(text)) return res.status(400).json({ error: "tag_or_share_banned", note: "روابط حسابات المنصات الخارجية ممنوعة" });
