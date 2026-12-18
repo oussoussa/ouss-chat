@@ -154,6 +154,26 @@ nav button:active{transform:scale(.92)}
 .moment img{border-radius:14px!important}
 input,textarea,select{border:none!important;background:var(--surface-muted,rgba(100,116,139,.12))!important;border-radius:14px!important}
 .row{border:none!important}
+
+/* ===== Future mode: neon glass ===== */
+body.future{background:radial-gradient(1000px 600px at 80% -10%,rgba(45,212,191,.35),transparent),radial-gradient(900px 700px at 0% 110%,rgba(139,92,246,.35),transparent),#050816!important;color:#e2e8f0!important}
+body.future .card,body.future .moment{background:rgba(255,255,255,.05)!important;backdrop-filter:blur(14px);border:1px solid rgba(45,212,191,.25)!important;border-radius:22px!important;margin:12px 0!important;padding:16px!important;box-shadow:0 8px 32px rgba(45,212,191,.12)}
+body.future header{background:rgba(5,8,22,.7)!important;backdrop-filter:blur(16px);border-bottom:1px solid rgba(45,212,191,.3)}
+body.future nav{background:rgba(5,8,22,.85)!important;backdrop-filter:blur(16px);border-top:1px solid rgba(45,212,191,.3)}
+body.future .muted{color:#94a3b8!important}
+body.future input,body.future textarea,body.future select{background:rgba(255,255,255,.08)!important;color:#e2e8f0!important;border:1px solid rgba(45,212,191,.3)!important}
+body.future button{background:linear-gradient(135deg,#0ea5e9,#2dd4bf)!important;box-shadow:0 4px 18px rgba(45,212,191,.4)}
+body.future .storyRing{background:conic-gradient(#2dd4bf,#8b5cf6,#f472b6,#2dd4bf)}
+
+/* Future v2: living aurora + floating nav + holograms */
+body.future::before{content:"";position:fixed;inset:-40%;z-index:-1;background:conic-gradient(from 0deg,rgba(45,212,191,.22),rgba(139,92,246,.22),rgba(244,114,182,.18),rgba(14,165,233,.22),rgba(45,212,191,.22));filter:blur(90px);animation:aurora 26s linear infinite}
+@keyframes aurora{to{transform:rotate(360deg)}}
+body.future nav{left:14px;right:14px;bottom:14px;border-radius:26px;border:1px solid rgba(45,212,191,.35);box-shadow:0 12px 40px rgba(0,0,0,.5)}
+body.future h3{background:linear-gradient(90deg,#2dd4bf,#8b5cf6,#f472b6);-webkit-background-clip:text;background-clip:text;color:transparent}
+body.future .moment{transition:transform .25s ease,box-shadow .25s ease}
+body.future .moment:hover{transform:translateY(-3px);box-shadow:0 16px 44px rgba(139,92,246,.3)}
+body.future header img{filter:drop-shadow(0 0 14px rgba(45,212,191,.85))}
+body.future .tabIcon{filter:drop-shadow(0 0 8px rgba(45,212,191,.9))}
 </style>
 </head>
 <body>
@@ -247,6 +267,7 @@ input,textarea,select{border:none!important;background:var(--surface-muted,rgba(
     <div class="card" style="border-radius:24px;padding:18px 14px">
       <div onclick="openSaved()" style="display:flex;align-items:center;gap:12px;padding:11px 8px;border-top:1px solid #f1f5f9;cursor:pointer"><span style="width:40px;height:40px;border-radius:12px;background:#fef9c3;display:flex;align-items:center;justify-content:center;font-size:19px">🔖</span><div style="flex:1"><b style="font-size:14px">محفوظاتي</b><div class="muted" style="font-size:12px">المنشورات التي حفظتها</div></div><span style="color:#94a3b8">‹</span></div>
       <div onclick="openProfile(me.id)" style="display:flex;align-items:center;gap:12px;padding:11px 8px;border-top:1px solid #f1f5f9;cursor:pointer"><span style="width:40px;height:40px;border-radius:12px;background:#e0e7ff;display:flex;align-items:center;justify-content:center;font-size:19px">👤</span><div style="flex:1"><b style="font-size:14px">صفحتي الشخصية</b><div class="muted" style="font-size:12px">منشوراتي ومتابِعيني</div></div><span style="color:#94a3b8">‹</span></div>
+      <div onclick="toggleFuture()" style="display:flex;align-items:center;gap:12px;padding:11px 8px;border-top:1px solid #f1f5f9;cursor:pointer"><span style="width:40px;height:40px;border-radius:12px;background:linear-gradient(135deg,#0ea5e9,#8b5cf6);display:flex;align-items:center;justify-content:center;font-size:19px">🚀</span><div style="flex:1"><b style="font-size:14px">وضع المستقبل</b><div class="muted" style="font-size:12px">زجاج نيون وتدرّجات حية</div></div><span style="color:#94a3b8">‹</span></div>
       <div onclick="showView('searchView',document.querySelector('[data-v=discoverView]'));openUnifiedSearch()" style="display:flex;align-items:center;gap:12px;padding:11px 8px;cursor:pointer"><span style="width:40px;height:40px;border-radius:12px;background:linear-gradient(135deg,#0d9488,#06b6d4);color:#fff;display:flex;align-items:center;justify-content:center;font-size:19px">🔎</span><div style="flex:1"><b style="font-size:14px">بحث شامل</b><div class="muted" style="font-size:12px">أشخاص · رسائل · قنوات · منشورات — من مكان واحد</div></div><span style="color:#94a3b8">‹</span></div>
       <h3 style="margin:0 4px 10px">🧭 اكتشف</h3>
       <div onclick="showView('momentsView',document.querySelector('[data-v=discoverView]'));setCat('',document.querySelector('[data-cat=&quot;&quot;]'))" style="display:flex;align-items:center;gap:12px;padding:11px 8px;border-top:1px solid #f1f5f9;cursor:pointer"><span style="width:40px;height:40px;border-radius:12px;background:#dbeafe;display:flex;align-items:center;justify-content:center;font-size:19px">📝</span><div style="flex:1"><b style="font-size:14px">منشورات المستخدمين</b><div class="muted" style="font-size:12px">كل منشورات المستخدمين مرتبة بـ RP</div></div><span style="color:#94a3b8">‹</span></div>
@@ -308,6 +329,7 @@ input,textarea,select{border:none!important;background:var(--surface-muted,rgba(
         <span onclick="setPostBg('violet')" style="width:28px;height:28px;border-radius:50%;background:linear-gradient(135deg,#8b5cf6,#6d28d9);cursor:pointer"></span>
         <span onclick="setPostBg('mint')" style="width:28px;height:28px;border-radius:50%;background:linear-gradient(135deg,#6ee7b7,#0d9488);cursor:pointer"></span>
         <button class="ghost" style="width:auto;padding:6px 14px" onclick="document.getElementById('momentImg').click()">🖼️ أضف صورة</button>
+        <button class="ghost" id="voicePostBtn" style="width:auto;padding:6px 14px" onclick="toggleVoicePost()">🎙️ منشور صوتي</button>
         <input id="momentImg" type="file" accept="image/*" style="display:none" onchange="previewMomentImg(this)">
       </div>
       <div id="momentImgPreview"></div>
@@ -593,7 +615,11 @@ try{matchMedia("(prefers-color-scheme: dark)").addEventListener("change",applyTh
 document.addEventListener("DOMContentLoaded",applyTheme);
 function toast(m){ const t=document.getElementById("toast"); t.textContent=m; t.style.display="block"; setTimeout(()=>t.style.display="none",2600); }
 function esc(s){ return String(s||"").replace(/[&<>"']/g, c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c])); }
-async function api(path, opts={}){ const r = await fetch(path, { ...opts, headers:{ "Content-Type":"application/json", ...(token?{Authorization:"Bearer "+token}:{}) } }); return r.json().catch(()=>({})); }
+async function api(path, opts={}){
+  const init = { ...opts, headers:{ "Content-Type":"application/json", ...(token?{Authorization:"Bearer "+token}:{}) } };
+  try { const r = await fetch(path, init); return await r.json().catch(()=>({})); }
+  catch { await new Promise(res=>setTimeout(res,900)); const r = await fetch(path, init); return r.json().catch(()=>({})); }
+}
 function toggleAuth(e){ e.preventDefault(); toast("الحسابات الوهمية ممنوعة — التسجيل المفتوح متوقف، أنشئ حسابك بزر Google"); return; registering=!registering; document.getElementById("authTitle").textContent = registering?"إنشاء حساب":"تسجيل الدخول"; document.getElementById("authBtn").textContent = registering?"إنشاء":"دخول"; document.getElementById("name").style.display = registering?"block":"none"; document.getElementById("termsRow").style.display = registering?"block":"none"; document.getElementById("dobRow").style.display = registering?"block":"none"; document.getElementById("toggleLink").textContent = registering?"لديك حساب؟ ادخل":"حساب جديد؟ سجّل"; }
 let ACTIVITIES = {};
 async function loadActivities(){
@@ -1285,7 +1311,8 @@ function momentCard(m){
     <div class="muted" style="font-size:12px">${relTime(m.at)}</div></div>
     ${m.from===me?.id?`<span class="like" onclick="event.stopPropagation();editPost('${m.id}')" title="تعديل">✏️</span><span class="like" onclick="event.stopPropagation();deletePost('${m.id}')" title="حذف">🗑️</span>`:`<span class="like" onclick="event.stopPropagation();reportPost('${m.id}')" title="إبلاغ">🚩</span>`}</div>
   ${m.text?`<p style="margin:10px 0;font-size:16px;line-height:1.6">${linkifyText(m.text)}</p>`:""}
-  ${(m.image||m.productImage)?`<div style="position:relative" ondblclick="dblLike('${m.id}',this)"><img src="/api/media/${m.image||m.productImage}?t=${token}" style="width:100%;border-radius:14px"></div>`:""}
+  ${(m.image||m.productImage)?`<div style="position:relative" ondblclick="dblLike('${m.id}',this)"><img loading="lazy" decoding="async" src="/api/media/${m.image||m.productImage}?t=${token}" style="width:100%;border-radius:14px"></div>`:""}
+  ${m.audio?`<div style="display:flex;align-items:center;gap:10px;background:rgba(13,148,136,.1);border-radius:999px;padding:8px 14px;margin-top:8px"><span style="font-size:20px">🎙️</span><audio controls src="/api/media/${m.audio}?t=${token}" style="flex:1;height:36px"></audio></div>`:""}
   <div style="display:flex;align-items:center;gap:6px;margin-top:8px">
     <span class="like" style="font-size:21px" onclick="likeMoment('${m.id}')">${liked?"❤️":"🤍"}</span>
     <span class="like" style="font-size:20px" onclick="toggleComments('${m.id}')">💬</span>
@@ -1365,6 +1392,47 @@ async function loadTrending(){
       + r.trends.map(t=>`<span onclick="hashtagSearch('${esc(t.tag.replace("#",""))}')" style="cursor:pointer;border-radius:999px;padding:7px 16px;font-size:13px;font-weight:700;background:rgba(245,158,11,.14);color:#b45309">${esc(t.tag)}</span>`).join("") + '</div>'
     : "";
 }
+
+function toggleFuture(){
+  const on = document.body.classList.toggle("future");
+  localStorage.setItem("oussFuture", on ? "1" : "");
+  toast(on ? "🚀 وضع المستقبل مفعّل" : "عدنا للحاضر");
+}
+if (localStorage.getItem("oussFuture")) document.body.classList.add("future");
+
+let postAudioData = null, voiceRec = null, voiceChunks = [];
+async function toggleVoicePost(){
+  const btn = document.getElementById("voicePostBtn");
+  if (voiceRec && voiceRec.state === "recording") { voiceRec.stop(); return; }
+  try {
+    const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+    voiceChunks = [];
+    voiceRec = new MediaRecorder(stream);
+    voiceRec.ondataavailable = e => voiceChunks.push(e.data);
+    voiceRec.onstop = () => {
+      stream.getTracks().forEach(t => t.stop());
+      btn.textContent = "🎙️ منشور صوتي";
+      const blob = new Blob(voiceChunks, { type: voiceRec.mimeType || "audio/webm" });
+      const r = new FileReader();
+      r.onload = () => { postAudioData = r.result; toast("سُجّل صوتك ✅ اضغط نشر"); };
+      r.readAsDataURL(blob);
+    };
+    voiceRec.start();
+    btn.textContent = "⏹️ إيقاف التسجيل…";
+    toast("جارٍ التسجيل 🎙️ تحدث الآن");
+    setTimeout(()=>{ if (voiceRec.state === "recording") voiceRec.stop(); }, 120000);
+  } catch { toast("اسمح بالميكروفون أولًا 🎙️"); }
+}
+
+let feedLoadingMore = false;
+window.addEventListener("scroll", async () => {
+  if (currentCat !== "foryou" || feedLoadingMore) return;
+  if (document.getElementById("momentsView").style.display === "none") return;
+  if (window.innerHeight + window.scrollY < document.body.offsetHeight - 700) return;
+  const btn = document.querySelector("#momentList > button.ghost:last-child");
+  if (!btn) return;
+  feedLoadingMore = true; feedPage++; await loadFeed(false); feedLoadingMore = false;
+}, { passive: true });
 async function openSaved(){
   showView("profileView", document.querySelector('nav button[data-v="discoverView"]'));
   const body=document.getElementById("profileBody");
@@ -1469,9 +1537,9 @@ async function previewMomentImg(input){
   r.readAsDataURL(f);
 }
 async function postMoment(){
-  const t = document.getElementById("momentText"); if (!t.value.trim() && !postImgData) return toast("اكتب شيئًا أو أرفق صورة");
+  const t = document.getElementById("momentText"); if (!t.value.trim() && !postImgData && !postAudioData) return toast("اكتب شيئًا أو أرفق صورة أو سجّل صوتك");
   const cat = document.getElementById("momentCat").value;
-  const body = { text: t.value, category: cat, bg: postBg || undefined, image: postImgData || undefined };
+  const body = { text: t.value, category: cat, bg: postBg || undefined, image: postImgData || undefined, audio: postAudioData || undefined };
   if (cat === "commercial") {
     const f = document.getElementById("prodFile").files[0];
     if (!f) return toast("أرفق صورة السلعة");
@@ -1491,10 +1559,18 @@ async function postMoment(){
   try { r = await api("/api/moments",{method:"POST",body:JSON.stringify(body)}); }
   catch { return toast("تعذّر الاتصال بالخادم — تحقق من الإنترنت وحاول مجددًا"); }
   if (r.error === "verification_required") { toast("النشر يحتاج تأكيد البريد ورقم الهاتف معًا — أكملهما من حسابك 👤"); openAccountHub(); return; }
-  if (r.ok) { t.value=""; postImgData=null; document.getElementById("momentImgPreview").innerHTML=""; setPostBg(""); loadMoments(); toast(cat==="commercial" ? "أُرسل الإعلان — يظهر بعد موافقة المشرفين ⏳" : "نُشر ✅"); }
+  if (r.ok) { t.value=""; postImgData=null; postAudioData=null; document.getElementById("momentImgPreview").innerHTML=""; setPostBg(""); loadMoments(); toast(cat==="commercial" ? "أُرسل الإعلان — يظهر بعد موافقة المشرفين ⏳" : "نُشر ✅"); }
   else toast(r.note || "تعذّر النشر");
 }
-async function likeMoment(id){ await api("/api/moments/"+id+"/like",{method:"POST",body:"{}"}); if (currentCat==="foryou") loadFeed(true); else loadMoments(); }
+async function likeMoment(id){
+  const card = document.getElementById("post-"+id);
+  const heart = card?.querySelector(".like");
+  const wasLiked = heart && heart.textContent.includes("❤️");
+  if (heart) heart.textContent = wasLiked ? "🤍" : "❤️";
+  const r = await api("/api/moments/"+id+"/like",{method:"POST",body:"{}"});
+  if (!r.ok && heart) heart.textContent = wasLiked ? "❤️" : "🤍";
+  if (r.ok && card) { const meta = card.querySelector("div[style*='font-size:13px'] b"); if (meta) meta.textContent = r.likes + " إعجاب"; }
+}
 async function dislikeMoment(id){ await api("/api/moments/"+id+"/dislike",{method:"POST"}); loadMoments(); }
 async function vStart(kind){
   const val = document.getElementById(kind==="email"?"vEmail":"vPhone").value.trim();
