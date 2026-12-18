@@ -21,7 +21,7 @@ app.use((req, res, next) => {
   res.setHeader("Permissions-Policy", "camera=(self), microphone=(self), geolocation=(self), payment=(), usb=()");
   res.setHeader("Cross-Origin-Opener-Policy", "same-origin");
   res.setHeader("Cross-Origin-Resource-Policy", "same-origin");
-  res.setHeader("Content-Security-Policy", "default-src 'self'; script-src 'self' 'unsafe-inline' https://accounts.google.com https://connect.facebook.net; style-src 'self' 'unsafe-inline' https://accounts.google.com; connect-src 'self' ws: wss: https://accounts.google.com https://graph.facebook.com; frame-src https://accounts.google.com https://www.facebook.com https://www.openstreetmap.org; img-src 'self' data: https:; object-src 'none'; base-uri 'self'; form-action 'self'");
+  res.setHeader("Content-Security-Policy", "default-src 'self'; script-src 'self' 'unsafe-inline' https://accounts.google.com https://connect.facebook.net; style-src 'self' 'unsafe-inline' https://accounts.google.com; connect-src 'self' ws: wss: https://accounts.google.com https://graph.facebook.com https://api.mymemory.translated.net; frame-src https://accounts.google.com https://www.facebook.com https://www.openstreetmap.org; img-src 'self' data: https:; object-src 'none'; base-uri 'self'; form-action 'self'");
   res.setHeader("Strict-Transport-Security", "max-age=63072000; includeSubDomains; preload");
   next();
 });
@@ -2345,7 +2345,7 @@ io.on("connection", (socket) => {
     // Message requests: messaging must be accepted by the other party. Until acceptance,
     // the sender may send exactly ONE message (the request) — no more.
     db.msgRequests = db.msgRequests || [];
-    const mutual = target.contacts.includes(socket.user.id) && socket.user.contacts.includes(target.id);
+    const mutual = target.id === socket.user.id || (target.contacts.includes(socket.user.id) && socket.user.contacts.includes(target.id));
     const reqRec = db.msgRequests.find(r => (r.from === socket.user.id && r.to === target.id) || (r.from === target.id && r.to === socket.user.id));
     const accepted = mutual || reqRec?.status === "accepted" || db.messages.some(m => m.from === target.id && m.to === socket.user.id);
     if (!accepted) {
