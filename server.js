@@ -1469,7 +1469,8 @@ app.post("/api/feed/dwell", auth, (req, res) => {
   req.user.dwell ||= {};
   for (const it of items) {
     const id = String(it?.id || ""); const ms = Math.min(120000, Math.max(0, Number(it?.ms) || 0));
-    if (id && ms) req.user.dwell[id] = Math.min(180000, (req.user.dwell[id] || 0) + ms);
+    if (id && ms) { const before = req.user.dwell[id] || 0; req.user.dwell[id] = Math.min(180000, before + ms);
+      if (before < 3000 && req.user.dwell[id] >= 3000) { const post = db.moments.find(x => x.id === id); if (post && post.from !== req.user.id) post.views = (post.views || 0) + 1; } }
   }
   const keys = Object.keys(req.user.dwell);
   if (keys.length > 500) for (const k of keys.slice(0, keys.length - 500)) delete req.user.dwell[k];
@@ -1587,7 +1588,7 @@ app.post("/api/channels/:id/post", auth, (req, res) => {
   if (!c) return res.status(404).json({ error: "not_found" });
   if (c.owner !== req.user.id) return res.status(403).json({ error: "owner_only" });
   const text = String(req.body?.text || "").trim().slice(0, 2000);
-  if (!text && !req.body?.image) return res.status(400).json({ error: "empty", note: "اكتب شيئًا أو أرفق صورة" });
+  if (!text && !req.body?.image && !req.body?.audio) return res.status(400).json({ error: "empty", note: "اكتب شيئًا أو أرفق صورة أو سجّل صوتك" });
   if (hasOffense(text)) { offenseCheck(req.user, text); return res.status(400).json({ error: "content_blocked" }); }
   const post = { id: "cp-" + Math.random().toString(36).slice(2, 10), text, at: Date.now(), views: 0, likes: [] };
   c.posts.push(post); save();
@@ -1666,6 +1667,20 @@ app.post("/api/moments", express.json({ limit: "40mb" }), auth, (req, res) => {
     const file = "post-" + crypto.randomBytes(8).toString("hex") + "." + img[1].replace("jpeg", "jpg");
     fs.writeFileSync(path.join(dir, file), buf);
     m.image = file;
+  }
+  for (const mention of (text.match(/@([\p{L}\p{N}_.-]+)/gu) || [])) {
+    const target = Object.values(db.users).find(u => u.username === mention.slice(1));
+    if (target && target.id !== req.user.id) notify(target.id, "mention", req.user.name + " ذكرك في منشور", m.id);
+  }
+  if (req.body?.audio) {
+    const aud = String(req.body.audio).match(/^data:audio\/(webm|ogg|mp4|mpeg);base64,([A-Za-z0-9+/=]+)$/);
+    if (!aud) return res.status(400).json({ error: "bad_audio", note: "صيغة الصوت غير مدعومة" });
+    const buf = Buffer.from(aud[2], "base64");
+    if (buf.length > 15 * 1024 * 1024) return res.status(400).json({ error: "audio_too_large", note: "التسجيل طويل جدًا" });
+    const dir = path.join(DATA_DIR, "media"); fs.mkdirSync(dir, { recursive: true });
+    const file = "voice-" + crypto.randomBytes(8).toString("hex") + "." + aud[1].replace("mpeg", "mp3");
+    fs.writeFileSync(path.join(dir, file), buf);
+    m.audio = file;
   }
   if (category === "commercial") {
     // Strict commercial rules: verified seller identity + product photo + clear map point in Algeria
