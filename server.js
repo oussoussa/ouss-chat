@@ -1476,7 +1476,7 @@ app.post("/api/feed/feedback", auth, (req, res) => {
   else if (action === "unmute_author" && authorId) prefs.mutedAuthors = prefs.mutedAuthors.filter(x => x !== authorId);
   else if (action === "unmute_category" && category) prefs.mutedCats = prefs.mutedCats.filter(x => x !== category);
   else return res.status(400).json({ error: "bad_action" });
-  saveDb(); res.json({ ok: true });
+  save(); res.json({ ok: true });
 });
 app.get("/api/feed/suggestions", auth, (req, res) => {
   const viewer = req.user;
@@ -1498,7 +1498,61 @@ app.post("/api/feed/interests", auth, (req, res) => {
   const prefs = feedPrefs(req.user);
   const wanted = Array.isArray(req.body?.topics) ? req.body.topics : [];
   prefs.topics = [...new Set(wanted.map(t => String(t).replace(/^#/, "").trim()).filter(t => FEED_TOPICS.includes(t)))].slice(0, 8);
-  saveDb(); res.json({ ok: true, topics: prefs.topics });
+  save(); res.json({ ok: true, topics: prefs.topics });
+});
+
+// ===== Channels (قنوات): one-way broadcast, ranked by RP + followers =====
+function channelsDb() { db.channels = db.channels || []; return db.channels; }
+function channelView(c, viewer) {
+  const owner = db.users[c.owner];
+  return { id: c.id, name: c.name, desc: c.desc || "", owner: c.owner, ownerName: owner ? owner.name : c.owner,
+    ownerVerified: owner ? verifLevel(owner) === "full" : false, ownerOfficial: !!(owner && owner.official),
+    rp: owner ? trustView(owner).percent : 5, followers: c.followers.length,
+    following: viewer ? c.followers.includes(viewer.id) : false, mine: viewer ? c.owner === viewer.id : false,
+    posts: (c.posts || []).slice(-30).reverse(), createdAt: c.createdAt };
+}
+app.get("/api/channels", auth, (req, res) => {
+  const list = channelsDb().map(c => channelView(c, req.user))
+    .sort((a, b) => (b.following - a.following) || (b.rp * 10 + b.followers * 5) - (a.rp * 10 + a.followers * 5));
+  res.json({ channels: list });
+});
+app.post("/api/channels", auth, (req, res) => {
+  if (!halfVerified(req.user)) return res.status(403).json({ error: "half_verification_first", note: "إنشاء قناة للنصف الموثق فأعلى" });
+  if (channelsDb().some(c => c.owner === req.user.id)) return res.status(400).json({ error: "one_channel_only", note: "قناة واحدة لكل حساب" });
+  const name = String(req.body?.name || "").trim().slice(0, 60);
+  if (name.length < 3) return res.status(400).json({ error: "name_too_short" });
+  if (hasOffense(name + " " + String(req.body?.desc || ""))) { offenseCheck(req.user, name); return res.status(400).json({ error: "content_blocked" }); }
+  const c = { id: "ch-" + Math.random().toString(36).slice(2, 10), owner: req.user.id, name,
+    desc: String(req.body?.desc || "").trim().slice(0, 200), followers: [req.user.id], posts: [], createdAt: Date.now() };
+  channelsDb().push(c); save();
+  res.json({ channel: channelView(c, req.user) });
+});
+app.post("/api/channels/:id/follow", auth, (req, res) => {
+  const c = channelsDb().find(x => x.id === req.params.id);
+  if (!c) return res.status(404).json({ error: "not_found" });
+  const i = c.followers.indexOf(req.user.id);
+  if (i >= 0) c.followers.splice(i, 1); else c.followers.push(req.user.id);
+  save(); res.json({ channel: channelView(c, req.user) });
+});
+app.post("/api/channels/:id/post", auth, (req, res) => {
+  const c = channelsDb().find(x => x.id === req.params.id);
+  if (!c) return res.status(404).json({ error: "not_found" });
+  if (c.owner !== req.user.id) return res.status(403).json({ error: "owner_only" });
+  const text = String(req.body?.text || "").trim().slice(0, 2000);
+  if (!text) return res.status(400).json({ error: "empty" });
+  if (hasOffense(text)) { offenseCheck(req.user, text); return res.status(400).json({ error: "content_blocked" }); }
+  const post = { id: "cp-" + Math.random().toString(36).slice(2, 10), text, at: Date.now(), views: 0, likes: [] };
+  c.posts.push(post); save();
+  for (const f of c.followers) { if (f !== req.user.id) io.to("u:" + f).emit("channelPost", { channel: c.name, text: text.slice(0, 80) }); pushTo(f, "📣 " + c.name, text.slice(0, 80), "/"); }
+  res.json({ channel: channelView(c, req.user) });
+});
+app.post("/api/channels/:id/posts/:postId/like", auth, (req, res) => {
+  const c = channelsDb().find(x => x.id === req.params.id);
+  const post = c && (c.posts || []).find(p => p.id === req.params.postId);
+  if (!post) return res.status(404).json({ error: "not_found" });
+  const i = post.likes.indexOf(req.user.id);
+  if (i >= 0) post.likes.splice(i, 1); else post.likes.push(req.user.id);
+  save(); res.json({ likes: post.likes.length });
 });
 
 app.post("/api/moments", express.json({ limit: "3mb" }), auth, (req, res) => {
