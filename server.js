@@ -1597,6 +1597,46 @@ app.post("/api/channels/:id/posts/:postId/like", auth, (req, res) => {
   save(); res.json({ likes: post.likes.length });
 });
 
+
+// ---- Stories: 24-hour photo/text updates ----
+app.get("/api/stories", auth, (req, res) => {
+  const cutoff = Date.now() - 24 * 3600 * 1000;
+  db.stories = (db.stories || []).filter(st => st.at > cutoff);
+  const byUser = {};
+  for (const st of db.stories) {
+    const u = db.users[st.from]; if (!u) continue;
+    (byUser[st.from] ||= { user: { id: u.id, username: u.username, name: u.name, avatar: u.avatar || "🙂", photo: u.photo || null, verified: u.verif?.id === "approved", official: !!u.official }, items: [] })
+      .items.push({ id: st.id, text: st.text || "", image: st.image || null, bg: st.bg || null, at: st.at, seen: (st.views || []).includes(req.user.id), views: st.from === req.user.id ? (st.views || []).length : undefined });
+  }
+  const groups = Object.values(byUser).sort((a, b) => (a.user.id === req.user.id ? -1 : b.user.id === req.user.id ? 1 : Math.max(...b.items.map(i => i.at)) - Math.max(...a.items.map(i => i.at))));
+  res.json({ groups });
+});
+app.post("/api/stories", express.json({ limit: "40mb" }), auth, (req, res) => {
+  if (!halfVerified(req.user)) return res.status(403).json({ error: "verification_required", note: "القصص للنصف الموثق فأعلى — أكّد بريدك ورقم هاتفك معًا" });
+  const text = String(req.body?.text || "").slice(0, 200);
+  if (!text && !req.body?.image) return res.status(400).json({ error: "empty", note: "أضف صورة أو نصًا لقصتك" });
+  if (offenseCheck(req.user, text)) return res.status(400).json({ error: "offensive_language", note: "الألفاظ المسيئة محظورة في OussChat" });
+  const st = { id: crypto.randomBytes(6).toString("hex"), from: req.user.id, text, at: Date.now(), views: [] };
+  if (["sea","sunset","forest","rose","night","sand","violet","mint"].includes(req.body?.bg)) st.bg = req.body.bg;
+  if (req.body?.image) {
+    const img = String(req.body.image).match(/^data:image\/(jpeg|png|webp|gif);base64,([A-Za-z0-9+/=]+)$/);
+    if (!img) return res.status(400).json({ error: "bad_image", note: "صيغة الصورة غير مدعومة" });
+    const buf = Buffer.from(img[2], "base64");
+    if (buf.length > 30 * 1024 * 1024) return res.status(400).json({ error: "image_too_large", note: "الصورة ضخمة جدًا" });
+    const dir = path.join(DATA_DIR, "media"); fs.mkdirSync(dir, { recursive: true });
+    const file = "story-" + crypto.randomBytes(8).toString("hex") + "." + img[1].replace("jpeg", "jpg");
+    fs.writeFileSync(path.join(dir, file), buf);
+    st.image = file;
+  }
+  (db.stories ||= []).push(st); save();
+  res.json({ ok: true, story: st });
+});
+app.post("/api/stories/:id/view", auth, (req, res) => {
+  const st = (db.stories || []).find(x => x.id === req.params.id);
+  if (st && st.from !== req.user.id && !(st.views ||= []).includes(req.user.id)) { st.views.push(req.user.id); save(); }
+  res.json({ ok: true });
+});
+
 app.post("/api/moments", express.json({ limit: "40mb" }), auth, (req, res) => {
   const text = String(req.body?.text || "").slice(0, 500);
   if (!text && !req.body?.image) return res.status(400).json({ error: "empty", note: "اكتب شيئًا أو أرفق صورة" });
