@@ -269,6 +269,8 @@ body.future .tabIcon{filter:drop-shadow(0 0 8px rgba(45,212,191,.9))}
       <div onclick="openProfile(me.id)" style="display:flex;align-items:center;gap:12px;padding:11px 8px;border-top:1px solid #f1f5f9;cursor:pointer"><span style="width:40px;height:40px;border-radius:12px;background:#e0e7ff;display:flex;align-items:center;justify-content:center;font-size:19px">👤</span><div style="flex:1"><b style="font-size:14px">صفحتي الشخصية</b><div class="muted" style="font-size:12px">منشوراتي ومتابِعيني</div></div><span style="color:#94a3b8">‹</span></div>
       <div onclick="toggleFuture()" style="display:flex;align-items:center;gap:12px;padding:11px 8px;border-top:1px solid #f1f5f9;cursor:pointer"><span style="width:40px;height:40px;border-radius:12px;background:linear-gradient(135deg,#0ea5e9,#8b5cf6);display:flex;align-items:center;justify-content:center;font-size:19px">🚀</span><div style="flex:1"><b style="font-size:14px">وضع المستقبل</b><div class="muted" style="font-size:12px">زجاج نيون وتدرّجات حية</div></div><span style="color:#94a3b8">‹</span></div>
       <div onclick="openEvents()" style="display:flex;align-items:center;gap:12px;padding:11px 8px;border-top:1px solid #f1f5f9;cursor:pointer"><span style="width:40px;height:40px;border-radius:12px;background:#ffe4e6;display:flex;align-items:center;justify-content:center;font-size:19px">📅</span><div style="flex:1"><b style="font-size:14px">الفعاليات</b><div class="muted" style="font-size:12px">لقاءات ومناسبات قريبة</div></div><span style="color:#94a3b8">‹</span></div>
+      <div onclick="openRooms()" style="display:flex;align-items:center;gap:12px;padding:11px 8px;border-top:1px solid #f1f5f9;cursor:pointer"><span style="width:40px;height:40px;border-radius:12px;background:#fee2e2;display:flex;align-items:center;justify-content:center;font-size:19px">🔴</span><div style="flex:1"><b style="font-size:14px">غرف مباشرة</b><div class="muted" style="font-size:12px">بث ونقاش حي الآن</div></div><span style="color:#94a3b8">‹</span></div>
+      <div onclick="openInsights()" style="display:flex;align-items:center;gap:12px;padding:11px 8px;border-top:1px solid #f1f5f9;cursor:pointer"><span style="width:40px;height:40px;border-radius:12px;background:#dbeafe;display:flex;align-items:center;justify-content:center;font-size:19px">📈</span><div style="flex:1"><b style="font-size:14px">إحصائياتي</b><div class="muted" style="font-size:12px">مشاهدات وإعجاب ومتابِعون</div></div><span style="color:#94a3b8">‹</span></div>
       <div onclick="showView('searchView',document.querySelector('[data-v=discoverView]'));openUnifiedSearch()" style="display:flex;align-items:center;gap:12px;padding:11px 8px;cursor:pointer"><span style="width:40px;height:40px;border-radius:12px;background:linear-gradient(135deg,#0d9488,#06b6d4);color:#fff;display:flex;align-items:center;justify-content:center;font-size:19px">🔎</span><div style="flex:1"><b style="font-size:14px">بحث شامل</b><div class="muted" style="font-size:12px">أشخاص · رسائل · قنوات · منشورات — من مكان واحد</div></div><span style="color:#94a3b8">‹</span></div>
       <h3 style="margin:0 4px 10px">🧭 اكتشف</h3>
       <div onclick="showView('momentsView',document.querySelector('[data-v=discoverView]'));setCat('',document.querySelector('[data-cat=&quot;&quot;]'))" style="display:flex;align-items:center;gap:12px;padding:11px 8px;border-top:1px solid #f1f5f9;cursor:pointer"><span style="width:40px;height:40px;border-radius:12px;background:#dbeafe;display:flex;align-items:center;justify-content:center;font-size:19px">📝</span><div style="flex:1"><b style="font-size:14px">منشورات المستخدمين</b><div class="muted" style="font-size:12px">كل منشورات المستخدمين</div></div><span style="color:#94a3b8">‹</span></div>
@@ -307,6 +309,7 @@ body.future .tabIcon{filter:drop-shadow(0 0 8px rgba(45,212,191,.9))}
   </section>
 
   <section id="profileView" style="display:none"><div id="profileBody"></div></section>
+<section id="roomsView" style="display:none"><div class="card"><h3>🔴 غرف مباشرة</h3><button onclick="createRoom()">🔴 ابدأ بثًا مباشرًا</button><div id="roomsList" style="margin-top:12px"></div><div id="roomBody"></div></div></section>
 <section id="eventsView" style="display:none"><div class="card"><h3>📅 الفعاليات</h3><button onclick="createEvent()">➕ أنشئ فعالية</button><div id="eventsList" style="margin-top:12px"></div></div></section>
 <section id="notifView" style="display:none"><div class="card"><h3>🔔 الإشعارات</h3><div id="notifList"></div></div></section>
 <section id="momentsView" style="display:none">
@@ -333,6 +336,7 @@ body.future .tabIcon{filter:drop-shadow(0 0 8px rgba(45,212,191,.9))}
         <button class="ghost" style="width:auto;padding:6px 14px" onclick="document.getElementById('momentImg').click()">🖼️ أضف صورة</button>
         <button class="ghost" id="voicePostBtn" style="width:auto;padding:6px 14px" onclick="toggleVoicePost()">🎙️ منشور صوتي</button>
         <button class="ghost" style="width:auto;padding:6px 14px" onclick="makePoll()">📊 استطلاع</button>
+        <button class="ghost" style="width:auto;padding:6px 14px" onclick="pickFeeling()">😊 شعور</button>
         <input id="momentImg" type="file" accept="image/*" multiple style="display:none" onchange="previewMomentImg(this)">
       </div>
       <div id="momentImgPreview"></div>
@@ -772,7 +776,7 @@ async function enter(){
 }
 async function logout(){ try { await api("/api/logout",{method:"POST",body:JSON.stringify({deviceId:deviceId()})}); } catch {} localStorage.removeItem("oc_token"); location.reload(); }
 function showView(id, btn){ const m = document.querySelector('main'); if (m) { m.style.animation = 'none'; void m.offsetWidth; m.style.animation = ''; }
-  ["chatsView","contactsView","discoverView","searchView","channelsView","momentsView","reelsView","meView","profileView","notifView","eventsView"].forEach(v=>{ const el=document.getElementById(v); if(el) el.style.display = v===id?"block":"none"; });
+  ["chatsView","contactsView","discoverView","searchView","channelsView","momentsView","reelsView","meView","profileView","notifView","eventsView","roomsView"].forEach(v=>{ const el=document.getElementById(v); if(el) el.style.display = v===id?"block":"none"; });
   document.getElementById("chatView").style.display="none"; peer=null;
   document.querySelectorAll("nav button").forEach(b=>b.classList.toggle("active", b.dataset.v===id));
   if (id==="chatsView") { loadChats(); loadGroups(); } if (id==="contactsView") loadContacts(); if (id==="momentsView") { loadMoments(); }
@@ -1311,8 +1315,8 @@ function momentCard(m){
   ${m.status==="pending"?'<div style="color:#d97706;font-weight:bold">⏳ بانتظار موافقة المشرفين</div>':""}
   <div style="display:flex;align-items:center;gap:10px;cursor:pointer" onclick="openProfile('${m.from}')">${av}
     <div style="flex:1;min-width:0"><b>${esc(m.user.name)}${m.user.verified?" "+BADGE:""}${m.user.official?" 🏅":""}</b>
-    <div class="muted" style="font-size:12px">${relTime(m.at)}</div></div>
-    ${m.from===me?.id?`<span class="like" onclick="event.stopPropagation();editPost('${m.id}')" title="تعديل">✏️</span><span class="like" onclick="event.stopPropagation();deletePost('${m.id}')" title="حذف">🗑️</span>`:`<span class="like" onclick="event.stopPropagation();reportPost('${m.id}')" title="إبلاغ">🚩</span>`}</div>
+    <div class="muted" style="font-size:12px">${relTime(m.at)}${m.feeling?" · يشعر بـ "+esc(m.feeling):""}${m.pinned?" · 📌 مثبّت":""}</div></div>
+    ${m.from===me?.id?`<span class="like" onclick="event.stopPropagation();pinPost('${m.id}')" title="تثبيت">📌</span><span class="like" onclick="event.stopPropagation();editPost('${m.id}')" title="تعديل">✏️</span><span class="like" onclick="event.stopPropagation();deletePost('${m.id}')" title="حذف">🗑️</span>`:`<span class="like" onclick="event.stopPropagation();reportPost('${m.id}')" title="إبلاغ">🚩</span>`}</div>
   ${m.text?`<p style="margin:10px 0;font-size:16px;line-height:1.6">${linkifyText(m.text)}</p>`:""}
   ${(m.images&&m.images.length>1)?`<div style="display:flex;gap:6px;overflow-x:auto;scroll-snap-type:x mandatory" ondblclick="dblLike('${m.id}',this)">${m.images.map(f=>`<img loading="lazy" decoding="async" src="/api/media/${f}?t=${token}" style="width:86%;flex:none;scroll-snap-align:start;border-radius:14px">`).join("")}</div>`:((m.image||m.productImage)?`<div style="position:relative" ondblclick="dblLike('${m.id}',this)"><img loading="lazy" decoding="async" src="/api/media/${m.image||m.productImage}?t=${token}" style="width:100%;border-radius:14px"></div>`:"")}
   ${m.audio?`<div style="display:flex;align-items:center;gap:10px;background:rgba(13,148,136,.1);border-radius:999px;padding:8px 14px;margin-top:8px"><span style="font-size:20px">🎙️</span><audio controls src="/api/media/${m.audio}?t=${token}" style="flex:1;height:36px"></audio></div>`:""}
@@ -1489,6 +1493,85 @@ async function createEvent(){
   if (r.ok) openEvents();
 }
 async function rsvpEvent(id){ await api("/api/events/"+id+"/rsvp",{method:"POST",body:"{}"}); openEvents(); }
+
+let postFeeling = null;
+function pickFeeling(){
+  const feelings = ["😊 سعيد","😍 محب","😎 واثق","🥳 متحمس","😴 متعب","🤔 مفكر","🙏 ممتن","🔥 متحفز"];
+  const n = prompt("اختر شعورك برقم:\n" + feelings.map((f,i)=>(i+1)+" "+f).join("\n"));
+  const f = feelings[Number(n)-1];
+  if (f) { postFeeling = f; toast("شعورك: " + f); }
+}
+async function pinPost(id){
+  const r = await api("/api/moments/"+id+"/pin",{method:"POST",body:"{}"});
+  toast(r.ok ? "ثُبّت في صفحتك 📌" : "تعذّر التثبيت");
+}
+
+let roomTimer = null, currentRoom = null;
+async function openRooms(){
+  showView("roomsView", document.querySelector('[data-v=discoverView]'));
+  const r = await api("/api/rooms");
+  document.getElementById("roomsList").innerHTML = (r.rooms||[]).map(x=>`
+    <div style="padding:12px 4px;border-bottom:8px solid var(--border);cursor:pointer" onclick="joinRoom('${x.id}')">
+      <b>🔴 ${esc(x.title)}</b><div class="muted" style="font-size:12px">${esc(x.host.name)} · 👥 ${x.listeners} مستمع</div></div>`).join("")
+    || '<p class="muted" style="text-align:center;padding:16px">لا بث مباشر الآن — كن أول من يبدأ 🔴</p>';
+}
+async function createRoom(){
+  const title = prompt("عنوان البث المباشر:"); if (!title) return;
+  const r = await api("/api/rooms",{method:"POST",body:JSON.stringify({title})});
+  if (r.ok) joinRoom(r.room.id); else toast(r.note||"تعذّر البدء");
+}
+async function joinRoom(id){
+  currentRoom = id;
+  const render = async () => {
+    if (currentRoom !== id) return;
+    const r = await api("/api/rooms/"+id);
+    if (!r.room) return;
+    const isHost = r.room.host === me?.id;
+    document.getElementById("roomBody").innerHTML = `
+      <div style="margin-top:16px"><b style="font-size:17px">🔴 ${esc(r.room.title)}</b>
+      <span class="muted" style="font-size:12px"> · 👥 ${r.room.listeners}</span>
+      ${isHost?`<button class="ghost" style="width:auto;padding:5px 16px;float:left" onclick="endRoom('${id}')">إنهاء البث</button>`:""}</div>
+      <div id="roomMsgs" style="max-height:46vh;overflow-y:auto;margin:12px 0">${r.room.messages.map(m=>`<div style="margin:7px 0"><b style="font-size:13px">${esc(m.user.name)}:</b> ${esc(m.text)}</div>`).join("")}</div>
+      <div style="display:flex;gap:8px"><input id="roomInput" placeholder="شارك في النقاش…" style="flex:1" onkeydown="if(event.key==='Enter')sendRoomMsg()"><button style="width:auto;padding:8px 20px" onclick="sendRoomMsg()">إرسال</button></div>`;
+    const box = document.getElementById("roomMsgs"); if (box) box.scrollTop = box.scrollHeight;
+  };
+  await render();
+  clearInterval(roomTimer); roomTimer = setInterval(render, 3000);
+}
+async function sendRoomMsg(){
+  const inp = document.getElementById("roomInput"); const text = inp.value.trim(); if (!text) return;
+  inp.value = "";
+  await api("/api/rooms/"+currentRoom+"/messages",{method:"POST",body:JSON.stringify({text})});
+  joinRoom(currentRoom);
+}
+async function endRoom(id){
+  await api("/api/rooms/"+id+"/end",{method:"POST",body:"{}"});
+  clearInterval(roomTimer); currentRoom = null;
+  document.getElementById("roomBody").innerHTML = "";
+  toast("انتهى البث 🔴"); openRooms();
+}
+
+async function openInsights(){
+  showView("profileView", document.querySelector('[data-v=discoverView]'));
+  const body = document.getElementById("profileBody");
+  body.innerHTML = '<div class="skel"></div>';
+  const [r, mem] = await Promise.all([api("/api/insights"), api("/api/memories")]);
+  const i = r.insights || {};
+  const stat = (v,l)=>`<div style="flex:1;min-width:30%;text-align:center;padding:16px 4px;background:rgba(13,148,136,.07);border-radius:18px"><b style="font-size:22px">${v}</b><div class="muted" style="font-size:12px">${l}</div></div>`;
+  body.innerHTML = `<h3 style="padding:8px 4px">📈 إحصائياتي</h3>
+    <div style="display:flex;gap:10px;flex-wrap:wrap">${stat(i.views||0,"مشاهدة")}${stat(i.likes||0,"إعجاب")}${stat(i.comments||0,"تعليق")}${stat(i.followers||0,"متابِع")}${stat(i.posts||0,"منشور")}${stat(i.reels||0,"ريلز")}</div>
+    ${i.topPost?`<h4>🏆 أفضل منشور</h4>`+momentCard({...i.topPost,user:{name:me.name,avatar:me.avatar}}):""}
+    ${(mem.memories||[]).length?`<h4>🕰️ ذكرياتك</h4>`+mem.memories.map(momentCard).join(""):""}
+    <button class="ghost" style="margin-top:16px" onclick="exportData()">⬇️ تنزيل بياناتي</button>`;
+  observeDwell();
+}
+async function exportData(){
+  const r = await api("/api/export");
+  const blob = new Blob([JSON.stringify(r,null,2)],{type:"application/json"});
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob); a.download = "ousschat-my-data.json"; a.click();
+  toast("نُزّلت بياناتك ⬇️");
+}
 async function openSaved(){
   showView("profileView", document.querySelector('nav button[data-v="discoverView"]'));
   const body=document.getElementById("profileBody");
@@ -1604,7 +1687,7 @@ async function previewMomentImg(input){
 async function postMoment(){
   const t = document.getElementById("momentText"); if (!t.value.trim() && !postImgData && !postAudioData) return toast("اكتب شيئًا أو أرفق صورة أو سجّل صوتك");
   const cat = document.getElementById("momentCat").value;
-  const body = { text: t.value, category: cat, bg: postBg || undefined, image: postImgData || undefined, images: postImgsData.length>1 ? postImgsData : undefined, audio: postAudioData || undefined, poll: postPoll || undefined };
+  const body = { text: t.value, category: cat, bg: postBg || undefined, image: postImgData || undefined, images: postImgsData.length>1 ? postImgsData : undefined, audio: postAudioData || undefined, poll: postPoll || undefined, feeling: postFeeling || undefined };
   if (cat === "commercial") {
     const f = document.getElementById("prodFile").files[0];
     if (!f) return toast("أرفق صورة السلعة");
@@ -1624,7 +1707,7 @@ async function postMoment(){
   try { r = await api("/api/moments",{method:"POST",body:JSON.stringify(body)}); }
   catch { return toast("تعذّر الاتصال بالخادم — تحقق من الإنترنت وحاول مجددًا"); }
   if (r.error === "verification_required") { toast("النشر يحتاج تأكيد البريد ورقم الهاتف معًا — أكملهما من حسابك 👤"); openAccountHub(); return; }
-  if (r.ok) { t.value=""; postImgData=null; postImgsData=[]; postAudioData=null; postPoll=null; document.getElementById("momentImgPreview").innerHTML=""; setPostBg(""); loadMoments(); toast(cat==="commercial" ? "أُرسل الإعلان — يظهر بعد موافقة المشرفين ⏳" : "نُشر ✅"); }
+  if (r.ok) { t.value=""; postImgData=null; postImgsData=[]; postAudioData=null; postPoll=null; postFeeling=null; document.getElementById("momentImgPreview").innerHTML=""; setPostBg(""); loadMoments(); toast(cat==="commercial" ? "أُرسل الإعلان — يظهر بعد موافقة المشرفين ⏳" : "نُشر ✅"); }
   else toast(r.note || "تعذّر النشر");
 }
 async function likeMoment(id){
