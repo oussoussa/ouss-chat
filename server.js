@@ -1597,7 +1597,7 @@ app.post("/api/channels/:id/posts/:postId/like", auth, (req, res) => {
   save(); res.json({ likes: post.likes.length });
 });
 
-app.post("/api/moments", express.json({ limit: "3mb" }), auth, (req, res) => {
+app.post("/api/moments", express.json({ limit: "40mb" }), auth, (req, res) => {
   const text = String(req.body?.text || "").slice(0, 500);
   if (!text) return res.status(400).json({ error: "empty" });
   if (req.user.mutedUntil && req.user.mutedUntil > Date.now()) return res.status(403).json({ error: "muted", note: "أنت مقيّد مؤقتًا بسبب ألفاظ مسيئة" });
@@ -1617,7 +1617,7 @@ app.post("/api/moments", express.json({ limit: "3mb" }), auth, (req, res) => {
     const img = String(req.body.image).match(/^data:image\/(jpeg|png|webp|gif);base64,([A-Za-z0-9+/=]+)$/);
     if (!img) return res.status(400).json({ error: "bad_image", note: "صيغة الصورة غير مدعومة" });
     const buf = Buffer.from(img[2], "base64");
-    if (buf.length > 2 * 1024 * 1024) return res.status(400).json({ error: "image_too_large", note: "الصورة أكبر من 2MB" });
+    if (buf.length > 30 * 1024 * 1024) return res.status(400).json({ error: "image_too_large", note: "الصورة ضخمة جدًا" });
     const dir = path.join(DATA_DIR, "media"); fs.mkdirSync(dir, { recursive: true });
     const file = "post-" + crypto.randomBytes(8).toString("hex") + "." + img[1].replace("jpeg", "jpg");
     fs.writeFileSync(path.join(dir, file), buf);
