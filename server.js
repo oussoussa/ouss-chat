@@ -1607,23 +1607,48 @@ app.post("/api/channels/:id/posts/:postId/like", auth, (req, res) => {
 
 
 // ---- Stories: 24-hour photo/text updates ----
+// Audience: "all" (default) or "close" (author's close-friends list only).
+function storyVisibleTo(st, viewer) {
+  const author = db.users[st.from]; if (!author) return false;
+  if (st.from === viewer.id) return true;
+  if ((viewer.blocked || []).includes(st.from) || (author.blocked || []).includes(viewer.id)) return false;
+  if (st.audience === "close") return (author.closeFriends || []).includes(viewer.id);
+  return true;
+}
 app.get("/api/stories", auth, (req, res) => {
   const cutoff = Date.now() - 24 * 3600 * 1000;
   db.stories = (db.stories || []).filter(st => st.at > cutoff);
   const byUser = {};
   for (const st of db.stories) {
+    if (!storyVisibleTo(st, req.user)) continue;
     const u = db.users[st.from]; if (!u) continue;
+    const mine = st.from === req.user.id;
     (byUser[st.from] ||= { user: { id: u.id, username: u.username, name: u.name, avatar: u.avatar || "🙂", photo: u.photo || null, verified: u.verif?.id === "approved", official: !!u.official }, items: [] })
-      .items.push({ id: st.id, text: st.text || "", image: st.image || null, bg: st.bg || null, at: st.at, seen: (st.views || []).includes(req.user.id), views: st.from === req.user.id ? (st.views || []).length : undefined });
+      .items.push({ id: st.id, text: st.text || "", image: st.image || null, bg: st.bg || null, at: st.at, audience: st.audience || "all", seen: (st.views || []).includes(req.user.id), liked: (st.likes || []).includes(req.user.id), myReaction: (st.reactions || {})[req.user.id] || null, views: mine ? (st.views || []).length : undefined, likes: mine ? (st.likes || []).length : undefined });
   }
   const groups = Object.values(byUser).sort((a, b) => (a.user.id === req.user.id ? -1 : b.user.id === req.user.id ? 1 : Math.max(...b.items.map(i => i.at)) - Math.max(...a.items.map(i => i.at))));
   res.json({ groups });
+});
+// Close friends: the private list behind "close" stories
+app.get("/api/close-friends", auth, (req, res) => {
+  const close = new Set(req.user.closeFriends || []);
+  const candIds = new Set([...(req.user.contacts || []), ...(req.user.following || []), ...(req.user.followers || [])]);
+  const candidates = [...candIds].filter(id => db.users[id]).map(id => ({ user: publicUser(db.users[id], req.user), close: close.has(id) }));
+  res.json({ candidates, count: close.size });
+});
+app.post("/api/close-friends/:id", auth, (req, res) => {
+  const target = db.users[req.params.id];
+  if (!target || target.id === req.user.id) return res.status(404).json({ error: "not_found" });
+  req.user.closeFriends ||= [];
+  const i = req.user.closeFriends.indexOf(target.id);
+  if (i >= 0) req.user.closeFriends.splice(i, 1); else req.user.closeFriends.push(target.id);
+  save(); res.json({ ok: true, close: i < 0, count: req.user.closeFriends.length });
 });
 app.post("/api/stories", express.json({ limit: "40mb" }), auth, (req, res) => {
   const text = String(req.body?.text || "").slice(0, 200);
   if (!text && !req.body?.image) return res.status(400).json({ error: "empty", note: "أضف صورة أو نصًا لقصتك" });
   if (offenseCheck(req.user, text)) return res.status(400).json({ error: "offensive_language", note: "الألفاظ المسيئة محظورة في OussChat" });
-  const st = { id: crypto.randomBytes(6).toString("hex"), from: req.user.id, text, at: Date.now(), views: [] };
+  const st = { id: crypto.randomBytes(6).toString("hex"), from: req.user.id, text, at: Date.now(), views: [], likes: [], reactions: {}, audience: req.body?.audience === "close" ? "close" : "all" };
   if (["sea","sunset","forest","rose","night","sand","violet","mint"].includes(req.body?.bg)) st.bg = req.body.bg;
   if (req.body?.image) {
     const img = String(req.body.image).match(/^data:image\/(jpeg|png|webp|gif);base64,([A-Za-z0-9+/=]+)$/);
@@ -1640,8 +1665,61 @@ app.post("/api/stories", express.json({ limit: "40mb" }), auth, (req, res) => {
 });
 app.post("/api/stories/:id/view", auth, (req, res) => {
   const st = (db.stories || []).find(x => x.id === req.params.id);
-  if (st && st.from !== req.user.id && !(st.views ||= []).includes(req.user.id)) { st.views.push(req.user.id); save(); }
+  if (st && storyVisibleTo(st, req.user) && st.from !== req.user.id && !(st.views ||= []).includes(req.user.id)) { st.views.push(req.user.id); save(); }
   res.json({ ok: true });
+});
+app.delete("/api/stories/:id", auth, (req, res) => {
+  const i = (db.stories || []).findIndex(x => x.id === req.params.id);
+  if (i < 0) return res.status(404).json({ error: "not_found" });
+  if (db.stories[i].from !== req.user.id) return res.status(403).json({ error: "not_yours" });
+  db.stories.splice(i, 1); save(); res.json({ ok: true });
+});
+// Owner-only audience sheet: who viewed, liked and reacted
+app.get("/api/stories/:id/viewers", auth, (req, res) => {
+  const st = (db.stories || []).find(x => x.id === req.params.id);
+  if (!st) return res.status(404).json({ error: "not_found" });
+  if (st.from !== req.user.id) return res.status(403).json({ error: "not_yours" });
+  const brief = id => db.users[id] ? { id, name: db.users[id].name, username: db.users[id].username, avatar: db.users[id].avatar || "🙂", photo: db.users[id].photo || null } : { id, name: id };
+  res.json({ viewers: (st.views || []).map(brief), likers: (st.likes || []).map(brief), reactions: Object.entries(st.reactions || {}).map(([id, emoji]) => ({ user: brief(id), emoji })) });
+});
+app.post("/api/stories/:id/react", auth, (req, res) => {
+  const st = (db.stories || []).find(x => x.id === req.params.id);
+  if (!st || !storyVisibleTo(st, req.user)) return res.status(404).json({ error: "not_found" });
+  const emoji = ["❤️", "😂", "🔥", "👏", "😮", "😢"].includes(req.body?.emoji) ? req.body.emoji : null;
+  if (!emoji) return res.status(400).json({ error: "bad_reaction" });
+  st.reactions ||= {};
+  if (st.reactions[req.user.id] === emoji) delete st.reactions[req.user.id];
+  else { st.reactions[req.user.id] = emoji; if (st.from !== req.user.id) notify(st.from, "story_reaction", req.user.name + " تفاعل مع قصتك " + emoji, st.id); }
+  save(); res.json({ ok: true, myReaction: st.reactions[req.user.id] || null });
+});
+// Reply to a story lands in the private chat, under the same acceptance rules as messaging
+app.post("/api/stories/:id/reply", auth, (req, res) => {
+  const st = (db.stories || []).find(x => x.id === req.params.id);
+  if (!st || !storyVisibleTo(st, req.user)) return res.status(404).json({ error: "not_found" });
+  const target = db.users[st.from];
+  if (!target || target.id === req.user.id) return res.status(400).json({ error: "bad_target" });
+  const text = String(req.body?.text || "").trim().slice(0, 1000);
+  if (!text) return res.status(400).json({ error: "empty", note: "اكتب ردًا على القصة" });
+  if (req.user.mutedUntil && req.user.mutedUntil > Date.now()) return res.status(403).json({ error: "muted", note: "أنت مقيّد مؤقتًا بسبب ألفاظ مسيئة" });
+  if ((req.user.blocked || []).includes(target.id) || (target.blocked || []).includes(req.user.id)) return res.status(403).json({ error: "user_blocked", note: "الحظر مفعّل بينكما" });
+  if (tagOrAccountShare(text, target.id)) return res.status(400).json({ error: "tag_or_share_banned", note: "مشاركة حسابات المنصات الخارجية ممنوعة" });
+  db.msgRequests = db.msgRequests || [];
+  const mutual = (target.contacts || []).includes(req.user.id) && (req.user.contacts || []).includes(target.id);
+  const reqRec = db.msgRequests.find(r => (r.from === req.user.id && r.to === target.id) || (r.from === target.id && r.to === req.user.id));
+  const accepted = mutual || reqRec?.status === "accepted" || db.messages.some(m => m.from === target.id && m.to === req.user.id);
+  if (!accepted) {
+    if (reqRec?.status === "declined") return res.status(403).json({ error: "request_declined", note: "رفض الطرف الآخر طلب المراسلة" });
+    if (db.messages.some(m => m.from === req.user.id && m.to === target.id)) return res.status(403).json({ error: "awaiting_acceptance", note: "أرسلت رسالة الطلب — انتظر قبول الطرف الآخر قبل إرسال المزيد" });
+  }
+  if (offenseCheck(req.user, text)) return res.status(400).json({ error: "offensive_language", note: "الألفاظ المسيئة محظورة في OussChat" });
+  if (!accepted && !reqRec) { db.msgRequests.push({ id: crypto.randomBytes(6).toString("hex"), from: req.user.id, to: target.id, status: "pending", at: Date.now() }); try { io.to("u:" + target.id).emit("msgRequest", { from: req.user.id, fromName: req.user.name }); } catch {} }
+  const msg = { id: crypto.randomBytes(6).toString("hex"), from: req.user.id, to: target.id, kind: "text", text, media: null, mediaUrl: null, viewOnce: false, viewed: false, replyTo: null, storyRef: { storyId: st.id, text: (st.text || "").slice(0, 80), image: st.image || null }, read: false, edited: false, at: Date.now() };
+  db.messages.push(msg);
+  notify(target.id, "story_reply", req.user.name + " رد على قصتك: " + text.slice(0, 60), st.id);
+  save();
+  try { io.to("u:" + target.id).emit("message", msg); } catch {}
+  try { pushTo(target.id, req.user.name, "↩️ رد على قصتك: " + text.slice(0, 80)); } catch {}
+  res.json({ ok: true, messageId: msg.id, request: !accepted });
 });
 
 app.post("/api/moments", express.json({ limit: "40mb" }), auth, (req, res) => {
@@ -1828,7 +1906,7 @@ app.patch("/api/moments/:id", auth, (req, res) => {
 });
 app.post("/api/stories/:id/like", auth, (req, res) => {
   const st = (db.stories || []).find(x => x.id === req.params.id);
-  if (!st) return res.status(404).json({ error: "not_found" });
+  if (!st || !storyVisibleTo(st, req.user)) return res.status(404).json({ error: "not_found" });
   st.likes ||= [];
   const i = st.likes.indexOf(req.user.id);
   if (i >= 0) st.likes.splice(i, 1);
