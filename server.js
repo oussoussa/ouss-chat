@@ -2371,7 +2371,7 @@ app.post("/api/reels/:id/comments", auth, (req, res) => {
   const c = { id: crypto.randomBytes(5).toString("hex"), from: req.user.id, text, at: Date.now() };
   (r.comments ||= []).push(c);
   if (r.from !== req.user.id) notify(r.from, "comment", req.user.name + " علّق على الريلز: " + text.slice(0, 60), r.id);
-  save(); res.json({ ok: true, count: r.comments.length });
+  save(); res.json({ ok: true, count: r.comments.length, comment: { ...c, user: publicUser(req.user, req.user) } });
 });
 app.get("/api/reels/:id/comments", auth, (req, res) => {
   const r = (db.reels || []).find(x => x.id === req.params.id);
