@@ -279,7 +279,7 @@ body.future .tabIcon{filter:drop-shadow(0 0 8px rgba(45,212,191,.9))}
       <div onclick="openProfile(me.id)" style="display:flex;align-items:center;gap:12px;padding:11px 8px;border-top:1px solid #f1f5f9;cursor:pointer"><span style="width:40px;height:40px;border-radius:12px;background:#e0e7ff;display:flex;align-items:center;justify-content:center;font-size:19px">👤</span><div style="flex:1"><b style="font-size:14px">صفحتي الشخصية</b><div class="muted" style="font-size:12px">منشوراتي ومتابِعيني</div></div><span style="color:#94a3b8">‹</span></div>
       <div onclick="toggleFuture()" style="display:flex;align-items:center;gap:12px;padding:11px 8px;border-top:1px solid #f1f5f9;cursor:pointer"><span style="width:40px;height:40px;border-radius:12px;background:linear-gradient(135deg,#0ea5e9,#8b5cf6);display:flex;align-items:center;justify-content:center;font-size:19px">🚀</span><div style="flex:1"><b style="font-size:14px">وضع المستقبل</b><div class="muted" style="font-size:12px">زجاج نيون وتدرّجات حية</div></div><span style="color:#94a3b8">‹</span></div>
       <div onclick="openEvents()" style="display:flex;align-items:center;gap:12px;padding:11px 8px;border-top:1px solid #f1f5f9;cursor:pointer"><span style="width:40px;height:40px;border-radius:12px;background:#ffe4e6;display:flex;align-items:center;justify-content:center;font-size:19px">📅</span><div style="flex:1"><b style="font-size:14px">الفعاليات</b><div class="muted" style="font-size:12px">لقاءات ومناسبات قريبة</div></div><span style="color:#94a3b8">‹</span></div>
-      <div onclick="openRooms()" style="display:flex;align-items:center;gap:12px;padding:11px 8px;border-top:1px solid #f1f5f9;cursor:pointer"><span style="width:40px;height:40px;border-radius:12px;background:#fee2e2;display:flex;align-items:center;justify-content:center;font-size:19px">🔴</span><div style="flex:1"><b style="font-size:14px">غرف مباشرة</b><div class="muted" style="font-size:12px">بث ونقاش حي الآن</div></div><span style="color:#94a3b8">‹</span></div>
+      <div onclick="openRooms()" style="display:flex;align-items:center;gap:12px;padding:11px 8px;border-top:1px solid #f1f5f9;cursor:pointer"><span style="width:40px;height:40px;border-radius:12px;background:#fee2e2;display:flex;align-items:center;justify-content:center;font-size:19px">🔴</span><div style="flex:1"><b style="font-size:14px">غرف صوتية</b><div class="muted" style="font-size:12px">تحدث واستمع مباشرة الآن</div></div><span style="color:#94a3b8">‹</span></div>
       <div onclick="openInsights()" style="display:flex;align-items:center;gap:12px;padding:11px 8px;border-top:1px solid #f1f5f9;cursor:pointer"><span style="width:40px;height:40px;border-radius:12px;background:#dbeafe;display:flex;align-items:center;justify-content:center;font-size:19px">📈</span><div style="flex:1"><b style="font-size:14px">إحصائياتي</b><div class="muted" style="font-size:12px">مشاهدات وإعجاب ومتابِعون</div></div><span style="color:#94a3b8">‹</span></div>
       <div onclick="showView('searchView',document.querySelector('[data-v=discoverView]'));openUnifiedSearch()" style="display:flex;align-items:center;gap:12px;padding:11px 8px;cursor:pointer"><span style="width:40px;height:40px;border-radius:12px;background:linear-gradient(135deg,#0d9488,#06b6d4);color:#fff;display:flex;align-items:center;justify-content:center;font-size:19px">🔎</span><div style="flex:1"><b style="font-size:14px">بحث شامل</b><div class="muted" style="font-size:12px">أشخاص · رسائل · قنوات · منشورات — من مكان واحد</div></div><span style="color:#94a3b8">‹</span></div>
       <h3 style="margin:0 4px 10px">🧭 اكتشف</h3>
@@ -319,7 +319,7 @@ body.future .tabIcon{filter:drop-shadow(0 0 8px rgba(45,212,191,.9))}
   </section>
 
   <section id="profileView" style="display:none"><div id="profileBody"></div></section>
-<section id="roomsView" style="display:none"><div class="card"><h3>🔴 غرف مباشرة</h3><button onclick="createRoom()">🔴 ابدأ بثًا مباشرًا</button><div id="roomsList" style="margin-top:12px"></div><div id="roomBody"></div></div></section>
+<section id="roomsView" style="display:none"><div class="card"><h3>🎙️ غرف صوتية مباشرة</h3><button onclick="createRoom()">🎙️ ابدأ غرفة صوتية</button><div id="roomsList" style="margin-top:12px"></div><div id="roomBody"></div></div></section>
 <section id="eventsView" style="display:none"><div class="card"><h3>📅 الفعاليات</h3><button onclick="createEvent()">➕ أنشئ فعالية</button><div id="eventsList" style="margin-top:12px"></div></div></section>
 <section id="notifView" style="display:none"><div class="card"><h3>🔔 الإشعارات</h3><div id="notifList"></div></div></section>
 <section id="momentsView" style="display:none">
@@ -507,6 +507,7 @@ body.future .tabIcon{filter:drop-shadow(0 0 8px rgba(45,212,191,.9))}
     </div>
     <div id="callPanel" class="card" style="display:none;text-align:center">
       <b id="callTitle">مكالمة</b>
+      <div id="callMeta" class="muted" style="font-size:12px;margin-top:2px"></div>
       <div style="display:flex;gap:8px;justify-content:center;margin:8px 0">
         <video id="remoteVideo" autoplay playsinline style="width:48%;max-height:220px;background:#0f172a;border-radius:12px"></video>
         <video id="localVideo" autoplay playsinline muted style="width:48%;max-height:220px;background:#1e293b;border-radius:12px"></video>
@@ -771,6 +772,18 @@ async function enter(){
   socket.on("call:denied", d => { toast(d.note || "المكالمة غير متاحة"); hideCallPanel(); });
   socket.on("call:rejected", () => { toast("رُفضت المكالمة"); endCall(false); });
   socket.on("call:accepted", async () => { await setupPeer(true); });
+  socket.on("room:signal", async ({roomId, from, data}) => {
+    if (roomId !== currentRoom || !data) return;
+    const pc2 = roomMakePC(from);
+    try {
+      if (data.sdp) { await pc2.setRemoteDescription(data.sdp); if (data.sdp.type === "offer") { const ans = await pc2.createAnswer(); await pc2.setLocalDescription(ans); socket.emit("room:signal", { roomId: currentRoom, to: from, data: { sdp: pc2.localDescription } }); } }
+      else if (data.ice) { try { await pc2.addIceCandidate(data.ice); } catch {} }
+    } catch {}
+  });
+  socket.on("room:peer-joined", ({roomId, userId, speaker}) => { if (roomId === currentRoom && roomShouldInitiate(userId, speaker)) roomOfferTo(userId); });
+  socket.on("room:peer-left", ({roomId, userId}) => { if (roomId !== currentRoom) return; const pc2 = roomPCs.get(userId); if (pc2) { try { pc2.close(); } catch {} roomPCs.delete(userId); } const el = document.getElementById("roomAudio-" + userId); if (el) el.remove(); roomAnalysers.delete(userId); });
+  socket.on("room:state", ({roomId}) => { if (roomId === currentRoom && window._roomRender) window._roomRender(); });
+  socket.on("room:ended", ({roomId}) => { if (roomId === currentRoom) { toast("انتهت الغرفة 🎙️"); leaveRoom(true); openRooms(); } });
   socket.on("call:signal", async ({from, data}) => {
     if (!pc) await setupPeer(false);
     if (data.sdp) { await pc.setRemoteDescription(data.sdp); if (data.sdp.type === "offer") { const ans = await pc.createAnswer(); await pc.setLocalDescription(ans); socket.emit("call:signal", { to: callPeer, data: { sdp: pc.localDescription } }); } }
@@ -913,10 +926,38 @@ async function startCall(kind){
   callPeer = peer; callKind = kind;
   socket.emit("call:invite", { to: peer, kind });
 }
+let ICE_SERVERS = [{ urls: ["stun:stun.l.google.com:19302", "stun:stun1.l.google.com:19302", "stun:stun2.l.google.com:19302"] }];
+let iceLoaded = false, callStartedAt = 0, callTimerInt = null, callRestarts = 0, callIsCaller = false;
+async function loadIce(){
+  if (iceLoaded) return; iceLoaded = true;
+  try { const r = await api("/api/ice"); if (r.iceServers?.length) ICE_SERVERS = r.iceServers; } catch {}
+}
+function callMeta(txt){ const el = document.getElementById("callMeta"); if (el) el.textContent = txt || ""; }
+function startCallTimer(){
+  if (callTimerInt) return; callStartedAt = Date.now();
+  callTimerInt = setInterval(() => {
+    const sec = Math.floor((Date.now() - callStartedAt) / 1000);
+    callMeta("⏱️ " + String(Math.floor(sec/60)).padStart(2,"0") + ":" + String(sec%60).padStart(2,"0") + (callRestarts ? " · أُعيد الاتصال " + callRestarts + " مرة" : ""));
+  }, 1000);
+}
+async function restartCallIce(){
+  if (!pc || callRestarts >= 3) return;
+  callRestarts++; callMeta("🔄 إعادة الاتصال… (" + callRestarts + "/3)");
+  try {
+    if (callIsCaller) { const offer = await pc.createOffer({ iceRestart: true }); await pc.setLocalDescription(offer); socket.emit("call:signal", { to: callPeer, data: { sdp: pc.localDescription } }); }
+  } catch {}
+}
 async function setupPeer(isCaller){
-  localStream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, sampleRate: 48000 }, video: callKind === "video" ? { width: { ideal: 1920 }, height: { ideal: 1080 }, frameRate: { ideal: 30 } } : false });
+  callIsCaller = isCaller; callRestarts = 0;
+  await loadIce();
+  try {
+    localStream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true, sampleRate: 48000 }, video: callKind === "video" ? { width: { ideal: 1920 }, height: { ideal: 1080 }, frameRate: { ideal: 30 } } : false });
+  } catch (e) {
+    toast(e?.name === "NotAllowedError" ? "🎙️ اسمح بالميكروفون من إعدادات المتصفح لإجراء المكالمة" : "تعذّر فتح الميكروفون/الكاميرا");
+    endCall(true); return;
+  }
   document.getElementById("localVideo").srcObject = localStream;
-  pc = new RTCPeerConnection({ iceServers: [{ urls: "stun:stun.l.google.com:19302" }] });
+  pc = new RTCPeerConnection({ iceServers: ICE_SERVERS, iceCandidatePoolSize: 4 });
   localStream.getTracks().forEach(t => pc.addTrack(t, localStream));
   // Maximum call quality: high bitrate ceilings (video 4 Mbps, audio 128 kbps)
   pc.getSenders().forEach(sender => {
@@ -929,17 +970,31 @@ async function setupPeer(isCaller){
   });
   pc.ontrack = e => { document.getElementById("remoteVideo").srcObject = e.streams[0]; };
   pc.onicecandidate = e => { if (e.candidate) socket.emit("call:signal", { to: callPeer, data: { ice: e.candidate } }); };
-  showCallPanel("📞 مكالمة جارية", false);
+  pc.onconnectionstatechange = () => {
+    if (!pc) return;
+    if (pc.connectionState === "connected") { startCallTimer(); if (!callRestarts) callMeta("✅ متصل"); }
+    else if (pc.connectionState === "disconnected") { callMeta("⚠️ انقطع الصوت لحظة — إعادة الاتصال تلقائيًا…"); setTimeout(() => { if (pc && pc.connectionState !== "connected" && pc.connectionState !== "closed") restartCallIce(); }, 2500); }
+    else if (pc.connectionState === "failed") { restartCallIce(); setTimeout(() => { if (pc && pc.connectionState === "failed") { toast("تعذّرت المكالمة — جرّب شبكة أخرى أو أعد الاتصال"); endCall(true); } }, 6000); }
+  };
+  pc.oniceconnectionstatechange = () => { if (pc && pc.iceConnectionState === "failed") restartCallIce(); };
+  showCallPanel("📞 مكالمة جارية", false); callMeta("🔌 جارٍ الاتصال…");
+  const mb = document.getElementById("callMuteBtn"); if (mb) mb.textContent = "🔇 كتم";
   if (isCaller) { const offer = await pc.createOffer(); await pc.setLocalDescription(offer); socket.emit("call:signal", { to: callPeer, data: { sdp: pc.localDescription } }); }
 }
 async function acceptCall(){ socket.emit("call:accept", { to: callPeer }); await setupPeer(false); }
 function rejectCall(){ socket.emit("call:reject", { to: callPeer }); hideCallPanel(); callPeer = null; }
-function toggleMute(){ if (localStream) localStream.getAudioTracks().forEach(t => t.enabled = !t.enabled); }
+function toggleMute(){
+  if (!localStream) return;
+  const tracks = localStream.getAudioTracks(); if (!tracks.length) return;
+  const on = !tracks[0].enabled; tracks.forEach(t => t.enabled = on);
+  const mb = document.getElementById("callMuteBtn"); if (mb) mb.textContent = on ? "🔇 كتم" : "🎙️ تشغيل الصوت";
+}
 function endCall(notify){
   if (notify && callPeer) socket.emit("call:end", { to: callPeer });
   if (pc) { pc.close(); pc = null; }
   if (localStream) { localStream.getTracks().forEach(t => t.stop()); localStream = null; }
-  callPeer = null; hideCallPanel();
+  if (callTimerInt) { clearInterval(callTimerInt); callTimerInt = null; }
+  callMeta(""); callPeer = null; hideCallPanel();
 }
 async function openChat(id, name){
   peer = id; document.getElementById("peerName").textContent = name; document.getElementById("peerAvatar").firstElementChild.textContent = (name||"🙂")[0];
@@ -1622,49 +1677,195 @@ async function pinPost(id){
   toast(r.ok ? "ثُبّت في صفحتك 📌" : "تعذّر التثبيت");
 }
 
-let roomTimer = null, currentRoom = null;
+let roomTimer = null, currentRoom = null, roomData = null;
+let roomPCs = new Map(), roomStream = null, roomMuted = false, roomSpeakingInt = null, roomAudioCtx = null;
+const roomAnalysers = new Map();
 async function openRooms(){
   showView("roomsView", document.querySelector('[data-v=discoverView]'));
   const r = await api("/api/rooms");
   document.getElementById("roomsList").innerHTML = (r.rooms||[]).map(x=>`
     <div style="padding:12px 4px;border-bottom:8px solid var(--border);cursor:pointer" onclick="joinRoom('${x.id}')">
-      <b>🔴 ${esc(x.title)}</b><div class="muted" style="font-size:12px">${esc(x.host.name)} · 👥 ${x.listeners} مستمع</div></div>`).join("")
-    || '<p class="muted" style="text-align:center;padding:16px">لا بث مباشر الآن — كن أول من يبدأ 🔴</p>';
+      <b>🎙️ ${esc(x.title)}</b><div class="muted" style="font-size:12px">${esc(x.host.name)} · 🎙️ ${x.speakers||1} متحدث · 👥 ${x.listeners} مستمع</div></div>`).join("")
+    || '<p class="muted" style="text-align:center;padding:16px">لا غرفة صوتية الآن — كن أول من يبدأ 🎙️</p>';
 }
 async function createRoom(){
-  const title = prompt("عنوان البث المباشر:"); if (!title) return;
+  const title = prompt("عنوان الغرفة الصوتية:"); if (!title) return;
   const r = await api("/api/rooms",{method:"POST",body:JSON.stringify({title})});
   if (r.ok) joinRoom(r.room.id); else toast(r.note||"تعذّر البدء");
 }
+function roomIsSpeaker(){ return roomData && (roomData.role === "host" || roomData.role === "speaker"); }
+function roomSpeakerIds(){ return (roomData?.speakers||[]).map(x => x.id); }
+function teardownRoomAudio(){
+  roomPCs.forEach(pc2 => { try { pc2.close(); } catch {} }); roomPCs.clear();
+  if (roomStream) { roomStream.getTracks().forEach(t => t.stop()); roomStream = null; }
+  roomAnalysers.clear();
+  if (roomSpeakingInt) { clearInterval(roomSpeakingInt); roomSpeakingInt = null; }
+  const holder = document.getElementById("roomAudio"); if (holder) holder.innerHTML = "";
+}
+async function roomEnsureMic(){
+  if (roomStream) return true;
+  try {
+    roomStream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
+    roomStream.getAudioTracks().forEach(t => t.enabled = !roomMuted);
+    return true;
+  } catch (e) { toast("🎙️ اسمح بالميكروفون للحديث في الغرفة"); return false; }
+}
+function roomAttachAudio(peerId, stream){
+  const holder = document.getElementById("roomAudio"); if (!holder) return;
+  let el = document.getElementById("roomAudio-" + peerId);
+  if (!el) { el = document.createElement("audio"); el.id = "roomAudio-" + peerId; el.autoplay = true; el.playsInline = true; holder.appendChild(el); }
+  el.srcObject = stream; el.play?.().catch(() => {});
+  try {
+    roomAudioCtx = roomAudioCtx || new (window.AudioContext || window.webkitAudioContext)();
+    const src = roomAudioCtx.createMediaStreamSource(stream);
+    const an = roomAudioCtx.createAnalyser(); an.fftSize = 256; src.connect(an);
+    roomAnalysers.set(peerId, an);
+  } catch {}
+}
+function roomMakePC(peerId){
+  if (roomPCs.has(peerId)) return roomPCs.get(peerId);
+  const pc2 = new RTCPeerConnection({ iceServers: ICE_SERVERS, iceCandidatePoolSize: 4 });
+  roomPCs.set(peerId, pc2);
+  if (roomIsSpeaker() && roomStream) roomStream.getTracks().forEach(t => pc2.addTrack(t, roomStream));
+  pc2.ontrack = e => roomAttachAudio(peerId, e.streams[0]);
+  pc2.onicecandidate = e => { if (e.candidate) socket.emit("room:signal", { roomId: currentRoom, to: peerId, data: { ice: e.candidate } }); };
+  pc2.onconnectionstatechange = () => { if (pc2.connectionState === "failed" || pc2.connectionState === "closed") { try { pc2.close(); } catch {} roomPCs.delete(peerId); } };
+  return pc2;
+}
+async function roomOfferTo(peerId){
+  if (peerId === me?.id || !currentRoom) return;
+  const pc2 = roomMakePC(peerId);
+  try { const offer = await pc2.createOffer(); await pc2.setLocalDescription(offer); socket.emit("room:signal", { roomId: currentRoom, to: peerId, data: { sdp: pc2.localDescription } }); } catch {}
+}
+function roomShouldInitiate(peerId, peerIsSpeaker){
+  if (!roomIsSpeaker()) return false; // listeners only answer
+  if (!peerIsSpeaker) return true;    // speaker -> listener
+  return String(me.id) < String(peerId); // speaker<->speaker: smaller id initiates (no glare)
+}
+async function roomSyncAudio(){
+  if (!roomData || !currentRoom) return;
+  await loadIce();
+  const speakers = roomSpeakerIds();
+  if (roomIsSpeaker()) {
+    if (!(await roomEnsureMic())) return;
+    // offer to every audience member I should initiate to
+    for (const u of (roomData.audience || [])) if (roomShouldInitiate(u.id, speakers.includes(u.id))) roomOfferTo(u.id);
+  } else {
+    // listener: drop PCs to people who stopped being speakers
+    roomPCs.forEach((pc2, pid) => { if (!speakers.includes(pid)) { try { pc2.close(); } catch {} roomPCs.delete(pid); const el = document.getElementById("roomAudio-" + pid); if (el) el.remove(); } });
+  }
+  if (!roomSpeakingInt) roomSpeakingInt = setInterval(roomMarkSpeaking, 350);
+}
+function roomMarkSpeaking(){
+  roomAnalysers.forEach((an, pid) => {
+    const data = new Uint8Array(an.frequencyBinCount); an.getByteFrequencyData(data);
+    const level = data.reduce((a,b)=>a+b,0) / data.length;
+    const card = document.getElementById("spk-" + pid);
+    if (card) card.style.boxShadow = level > 18 ? "0 0 0 3px #14b8a6" : "none";
+  });
+  if (roomStream && !roomMuted) {
+    try {
+      roomAudioCtx = roomAudioCtx || new (window.AudioContext || window.webkitAudioContext)();
+      if (!roomAnalysers.has("__me")) { const src = roomAudioCtx.createMediaStreamSource(roomStream); const an = roomAudioCtx.createAnalyser(); an.fftSize = 256; src.connect(an); roomAnalysers.set("__me", an); }
+    } catch {}
+    const an = roomAnalysers.get("__me"); const card = document.getElementById("spk-" + me?.id);
+    if (an && card) { const data = new Uint8Array(an.frequencyBinCount); an.getByteFrequencyData(data); card.style.boxShadow = (data.reduce((a,b)=>a+b,0)/data.length) > 18 ? "0 0 0 3px #14b8a6" : "none"; }
+  }
+}
 async function joinRoom(id){
-  currentRoom = id;
+  if (currentRoom && currentRoom !== id) await leaveRoom(true);
+  currentRoom = id; roomMuted = false;
+  const body = document.getElementById("roomBody");
+  if (!document.getElementById("roomAudio")) body.innerHTML = '<div id="roomStage"></div><div id="roomAudio" style="display:none"></div>';
   const render = async () => {
     if (currentRoom !== id) return;
-    const r = await api("/api/rooms/"+id);
+    const prevRole = roomData?.role;
+    const keep = document.getElementById("roomInput")?.value || "";
+    const r = await api("/api/rooms/" + id);
     if (!r.room) return;
-    const isHost = r.room.host === me?.id;
-    document.getElementById("roomBody").innerHTML = `
-      <div style="margin-top:16px"><b style="font-size:17px">🔴 ${esc(r.room.title)}</b>
-      <span class="muted" style="font-size:12px"> · 👥 ${r.room.listeners}</span>
-      ${isHost?`<button class="ghost" style="width:auto;padding:5px 16px;float:left" onclick="endRoom('${id}')">إنهاء البث</button>`:""}</div>
-      <div id="roomMsgs" style="max-height:46vh;overflow-y:auto;margin:12px 0">${r.room.messages.map(m=>`<div style="margin:7px 0"><b style="font-size:13px">${esc(m.user.name)}:</b> ${esc(m.text)}</div>`).join("")}</div>
+    roomData = r.room;
+    if (!roomData.live) { toast("انتهت الغرفة"); await leaveRoom(true); openRooms(); return; }
+    const isHost = roomData.role === "host", isSpk = roomIsSpeaker();
+    const spkCard = (u) => `<div id="spk-${u.id}" style="text-align:center;width:76px;padding:8px 2px;border-radius:16px">
+      <div style="width:54px;height:54px;margin:auto;border-radius:50%;background:linear-gradient(135deg,#0d9488,#38bdf8);color:#fff;display:flex;align-items:center;justify-content:center;font-size:22px">${esc((u.name||"🙂")[0])}</div>
+      <div style="font-size:12px;margin-top:4px">${esc(u.name)}${u.isHost ? " 👑" : ""}</div>
+      <div class="muted" style="font-size:11px">${u.id === me?.id && roomMuted ? "🔇 مكتوم" : "🎙️"}</div>
+      ${isHost && !u.isHost ? `<button class="ghost" style="width:auto;padding:2px 10px;font-size:11px" onclick="roomSetSpeaker('${u.id}',false)">إنزال</button>` : ""}</div>`;
+    const stage = document.getElementById("roomStage");
+    stage.innerHTML = `
+      <div style="margin-top:16px"><b style="font-size:17px">🎙️ ${esc(roomData.title)}</b>
+      <span class="muted" style="font-size:12px"> · 👥 ${roomData.listeners} مستمع · 🎙️ ${roomData.speakers.length} متحدث</span></div>
+      <div style="display:flex;flex-wrap:wrap;gap:6px;margin:12px 0">${roomData.speakers.map(spkCard).join("")}</div>
+      <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center">
+        ${isSpk ? `<button style="width:auto;padding:8px 16px" onclick="roomToggleMute()">${roomMuted ? "🎙️ تشغيل الصوت" : "🔇 كتم"}</button>` : ""}
+        ${!isSpk ? `<button style="width:auto;padding:8px 16px" onclick="roomHand(${roomData.myHand ? "false" : "true"})">${roomData.myHand ? "✋ يدك مرفوعة — أنزلها" : "✋ ارفع يدك للحديث"}</button>` : ""}
+        ${isSpk && !isHost ? `<button class="ghost" style="width:auto;padding:8px 16px" onclick="roomStepDown()">⬇️ انزل من المنصة</button>` : ""}
+        <button class="ghost" style="width:auto;padding:8px 16px" onclick="leaveRoom()">🚪 مغادرة</button>
+        ${isHost ? `<button style="width:auto;padding:8px 16px;background:#dc2626" onclick="endRoom('${id}')">إنهاء الغرفة</button>` : ""}
+      </div>
+      <div style="display:flex;gap:4px;margin:10px 0">${["❤️","😂","🔥","👏","😮","😢","👍"].map(e=>`<button class="ghost" style="width:auto;padding:4px 10px;font-size:17px" onclick="roomReact('${e}')">${e}</button>`).join("")}
+      <span class="muted" style="font-size:12px;align-self:center">${(roomData.reactions||[]).slice(-8).map(x=>x.emoji).join(" ")}</span></div>
+      ${isHost && roomData.hands.length ? `<div style="margin:8px 0"><b style="font-size:13px">✋ طلبات الحديث:</b>${roomData.hands.map(u=>`<div style="display:flex;align-items:center;gap:8px;margin:5px 0"><span>${esc(u.name)}</span><button style="width:auto;padding:3px 14px;font-size:12px" onclick="roomSetSpeaker('${u.id}',true)">🎙️ اسمح له</button></div>`).join("")}</div>` : ""}
+      <div id="roomMsgs" style="max-height:38vh;overflow-y:auto;margin:12px 0">${roomData.messages.map(m=>`<div style="margin:7px 0"><b style="font-size:13px">${esc(m.user.name)}:</b> ${esc(m.text)}</div>`).join("")}</div>
       <div style="display:flex;gap:8px"><input id="roomInput" placeholder="شارك في النقاش…" style="flex:1" onkeydown="if(event.key==='Enter')sendRoomMsg()"><button style="width:auto;padding:8px 20px" onclick="sendRoomMsg()">إرسال</button></div>`;
+    const inp = document.getElementById("roomInput"); if (inp && keep) inp.value = keep;
     const box = document.getElementById("roomMsgs"); if (box) box.scrollTop = box.scrollHeight;
+    if (prevRole !== roomData.role) { teardownRoomAudio(); const b2 = document.getElementById("roomBody"); if (!document.getElementById("roomAudio")) b2.insertAdjacentHTML("beforeend", '<div id="roomAudio" style="display:none"></div>'); socket.emit("room:join", { roomId: id }); }
+    roomSyncAudio();
   };
+  socket.emit("room:join", { roomId: id });
   await render();
-  clearInterval(roomTimer); roomTimer = setInterval(render, 3000);
+  clearInterval(roomTimer); roomTimer = setInterval(render, 4000);
+  window._roomRender = render;
+}
+async function roomHand(raise){
+  const r = await api("/api/rooms/" + currentRoom + "/hand", { method: "POST", body: JSON.stringify({ raise }) });
+  toast(r.myHand ? "✋ رفعت يدك — انتظر إذن صاحب الغرفة" : "أُنزلت يدك");
+  if (window._roomRender) window._roomRender();
+}
+async function roomSetSpeaker(userId, allow){
+  const r = await api("/api/rooms/" + currentRoom + "/speaker", { method: "POST", body: JSON.stringify({ userId, allow }) });
+  if (!r.ok) toast(r.note || "تعذّر");
+  if (window._roomRender) window._roomRender();
+}
+async function roomStepDown(){
+  await api("/api/rooms/" + currentRoom + "/speaker", { method: "POST", body: JSON.stringify({ userId: me.id, allow: false }) }).catch(() => {});
+  // non-host cannot demote self via host endpoint; leaving speaker role = leave+rejoin as listener
+  teardownRoomAudio();
+  await api("/api/rooms/" + currentRoom + "/leave", { method: "POST", body: "{}" });
+  const id = currentRoom; currentRoom = null; roomData = null;
+  joinRoom(id);
+}
+function roomToggleMute(){
+  roomMuted = !roomMuted;
+  if (roomStream) roomStream.getAudioTracks().forEach(t => t.enabled = !roomMuted);
+  if (window._roomRender) window._roomRender();
+}
+async function roomReact(emoji){
+  await api("/api/rooms/" + currentRoom + "/react", { method: "POST", body: JSON.stringify({ emoji }) });
+  if (window._roomRender) window._roomRender();
+}
+async function leaveRoom(silent){
+  const id = currentRoom; if (!id) return;
+  clearInterval(roomTimer); currentRoom = null; roomData = null;
+  socket.emit("room:leave", { roomId: id });
+  teardownRoomAudio();
+  await api("/api/rooms/" + id + "/leave", { method: "POST", body: "{}" }).catch(() => {});
+  document.getElementById("roomBody").innerHTML = "";
+  if (!silent) { toast("غادرت الغرفة 🚪"); openRooms(); }
 }
 async function sendRoomMsg(){
   const inp = document.getElementById("roomInput"); const text = inp.value.trim(); if (!text) return;
   inp.value = "";
-  await api("/api/rooms/"+currentRoom+"/messages",{method:"POST",body:JSON.stringify({text})});
-  joinRoom(currentRoom);
+  await api("/api/rooms/" + currentRoom + "/messages", { method: "POST", body: JSON.stringify({ text }) });
+  if (window._roomRender) window._roomRender();
 }
 async function endRoom(id){
-  await api("/api/rooms/"+id+"/end",{method:"POST",body:"{}"});
-  clearInterval(roomTimer); currentRoom = null;
+  await api("/api/rooms/" + id + "/end", { method: "POST", body: "{}" });
+  clearInterval(roomTimer); currentRoom = null; roomData = null;
+  socket.emit("room:leave", { roomId: id }); teardownRoomAudio();
   document.getElementById("roomBody").innerHTML = "";
-  toast("انتهى البث 🔴"); openRooms();
+  toast("انتهت الغرفة 🎙️"); openRooms();
 }
 
 async function openInsights(){
