@@ -2235,12 +2235,12 @@ async function decideRequest(id, accept){
 }
 async function loadReels(){
   const r = await api("/api/reels");
-  document.getElementById("reelFeed").innerHTML = (r.reels||[]).map(x=>`<div style="scroll-snap-align:start;position:relative;height:calc(100vh - 240px);min-height:420px;background:#000;border-radius:18px;margin:10px 0;overflow:hidden">
+  document.getElementById("reelFeed").innerHTML = (r.reels||[]).map(x=>`<div data-reel="${x.id}" style="scroll-snap-align:start;position:relative;height:calc(100vh - 240px);min-height:420px;background:#000;border-radius:18px;margin:10px 0;overflow:hidden">
     <video class="reelVid" src="/api/media/${x.media}?t=${token}" style="position:absolute;inset:0;width:100%;height:100%;object-fit:cover" playsinline loop muted onclick="this.muted=!this.muted" ondblclick="reactReel('${x.id}',true);toast('❤️')" onplay="api('/api/reels/${x.id}/view',{method:'POST'})"></video>
     <div style="position:absolute;inset-inline-end:10px;bottom:90px;display:flex;flex-direction:column;gap:14px;align-items:center">
-      <button style="width:52px;height:52px;min-height:52px;border-radius:50%;background:rgba(255,255,255,.92);font-size:20px;padding:0" onclick="reactReel('${x.id}',true)">👍</button><span style="color:#fff;font-size:12px;margin-top:-10px">${x.likes.length}</span>
-      <button style="width:52px;height:52px;min-height:52px;border-radius:50%;background:rgba(255,255,255,.92);font-size:20px;padding:0" onclick="reactReel('${x.id}',false)">👎</button><span style="color:#fff;font-size:12px;margin-top:-10px">${x.dislikes.length}</span>
-      <button style="width:52px;height:52px;min-height:52px;border-radius:50%;background:rgba(255,255,255,.92);font-size:20px;padding:0" onclick="reelComments('${x.id}')">💬</button><span style="color:#fff;font-size:12px;margin-top:-10px">${(x.comments||[]).length}</span>
+      <button id="rlb-${x.id}" style="width:52px;height:52px;min-height:52px;border-radius:50%;background:${x.liked?"#7dd3fc":"rgba(255,255,255,.92)"};font-size:20px;padding:0" onclick="reactReel('${x.id}',true)">👍</button><span id="rl-${x.id}" style="color:#fff;font-size:12px;margin-top:-10px">${x.likes.length}</span>
+      <button id="rdb-${x.id}" style="width:52px;height:52px;min-height:52px;border-radius:50%;background:${x.disliked?"#fca5a5":"rgba(255,255,255,.92)"};font-size:20px;padding:0" onclick="reactReel('${x.id}',false)">👎</button><span id="rd-${x.id}" style="color:#fff;font-size:12px;margin-top:-10px">${x.dislikes.length}</span>
+      <button style="width:52px;height:52px;min-height:52px;border-radius:50%;background:rgba(255,255,255,.92);font-size:20px;padding:0" onclick="reelComments('${x.id}')">💬</button><span id="rc-${x.id}" style="color:#fff;font-size:12px;margin-top:-10px">${(x.comments||[]).length}</span>
       <button style="width:52px;height:52px;min-height:52px;border-radius:50%;background:rgba(255,255,255,.92);font-size:20px;padding:0" onclick="shareReel('${x.from}')">↗️</button><span style="color:#fff;font-size:12px;margin-top:-10px">مشاركة</span>
       <button style="width:auto;min-height:40px;border-radius:999px;background:#0284c7;font-size:13px;padding:6px 14px" onclick="addContact('${x.from}')">➕ متابعة</button>
       <span style="color:#fff;font-size:12px">👁️ ${x.views}</span>
@@ -2252,15 +2252,74 @@ async function loadReels(){
     </div></div>`).join("") || '<p class="muted">لا ريلز بعد — كن أول من ينشر 🎬</p>'; observeReels();
 }
 
-async function reelComments(id){
-  const r = await api("/api/reels/"+id+"/comments");
-  const list = (r.comments||[]).map(c=>c.user.name+": "+c.text).join("\n") || "لا تعليقات بعد";
-  const text = prompt("💬 تعليقات الريلز:\n"+list+"\n\nاكتب تعليقك:");
-  if (!text || !text.trim()) return;
-  const res = await api("/api/reels/"+id+"/comments",{method:"POST",body:JSON.stringify({text:text.trim()})});
-  toast(res.ok ? "نُشر تعليقك ✅" : (res.note||"تعذّر التعليق")); loadReels();
+let reelSheetId = null;
+function reelCommentRow(c){
+  return `<div style="display:flex;gap:10px;margin:12px 0;align-items:flex-start"><span style="font-size:22px;cursor:pointer" onclick="closeReelSheet();openProfile('${c.from}')">${c.user.avatar||"🙂"}</span><div style="flex:1;min-width:0"><b style="font-size:13px;cursor:pointer" onclick="closeReelSheet();openProfile('${c.from}')">${esc(c.user.name)}</b> <span style="font-size:14px">${esc(c.text)}</span><div class="muted" style="font-size:11px">${relTime(c.at)}</div></div></div>`;
 }
-async function reactReel(id, like){ await api("/api/reels/"+id+"/react",{method:"POST",body:JSON.stringify({like})}); loadReels(); }
+function ensureReelSheet(){
+  let sh = document.getElementById("reelSheet");
+  if (sh) return sh;
+  sh = document.createElement("div");
+  sh.id = "reelSheet";
+  sh.style.cssText = "display:none;position:fixed;inset:0;z-index:60;background:rgba(2,20,35,.55)";
+  sh.innerHTML = `<div id="reelSheetPanel" style="position:absolute;left:0;right:0;bottom:0;max-height:72vh;display:flex;flex-direction:column;background:var(--card);color:var(--text);border-radius:22px 22px 0 0;padding:8px 16px calc(12px + env(safe-area-inset-bottom));box-shadow:0 -8px 30px rgba(0,0,0,.35)">
+    <div style="width:44px;height:5px;border-radius:99px;background:var(--border);margin:4px auto 8px"></div>
+    <div style="display:flex;align-items:center;gap:8px"><b style="flex:1" id="reelSheetTitle">💬 التعليقات</b><button style="width:auto;min-height:40px;padding:6px 14px" class="ghost" onclick="closeReelSheet()">إغلاق ✕</button></div>
+    <div id="reelSheetList" style="overflow-y:auto;flex:1;min-height:120px;padding:4px 0"></div>
+    <div style="display:flex;gap:8px;align-items:center;border-top:1px solid var(--border);padding-top:10px"><input id="reelSheetInput" placeholder="اكتب تعليقًا…" maxlength="300" style="flex:1;margin:0" onkeydown="if(event.key==='Enter')sendReelComment()"><button id="reelSheetSend" style="width:auto;padding:8px 20px" onclick="sendReelComment()">نشر</button></div>
+  </div>`;
+  sh.addEventListener("click", e => { if (e.target === sh) closeReelSheet(); });
+  document.body.appendChild(sh);
+  return sh;
+}
+async function reelComments(id){
+  reelSheetId = id;
+  const sh = ensureReelSheet();
+  document.querySelectorAll(".reelVid").forEach(v => v.pause());
+  sh.style.display = "block";
+  const list = document.getElementById("reelSheetList");
+  list.innerHTML = '<p class="muted">جارٍ التحميل…</p>';
+  document.getElementById("reelSheetTitle").textContent = "💬 التعليقات";
+  const r = await api("/api/reels/"+id+"/comments");
+  if (reelSheetId !== id) return;
+  const cs = r.comments || [];
+  document.getElementById("reelSheetTitle").textContent = "💬 التعليقات (" + cs.length + ")";
+  list.innerHTML = cs.length ? cs.map(reelCommentRow).join("") : '<p class="muted" style="text-align:center;padding:18px 0">لا تعليقات بعد — كن أول من يعلّق 💬</p>';
+  list.scrollTop = list.scrollHeight;
+  setTimeout(() => document.getElementById("reelSheetInput")?.focus(), 60);
+}
+async function sendReelComment(){
+  const id = reelSheetId; if (!id) return;
+  const inp = document.getElementById("reelSheetInput");
+  const text = inp.value.trim(); if (!text) return;
+  const btn = document.getElementById("reelSheetSend"); btn.disabled = true;
+  const res = await api("/api/reels/"+id+"/comments",{method:"POST",body:JSON.stringify({text})});
+  btn.disabled = false;
+  if (!res.ok) { toast(res.note || "تعذّر التعليق"); return; }
+  inp.value = "";
+  const list = document.getElementById("reelSheetList");
+  if (list.querySelector("p.muted")) list.innerHTML = "";
+  list.insertAdjacentHTML("beforeend", res.comment ? reelCommentRow(res.comment) : "");
+  list.scrollTop = list.scrollHeight;
+  const n = typeof res.count === "number" ? res.count : list.children.length;
+  document.getElementById("reelSheetTitle").textContent = "💬 التعليقات (" + n + ")";
+  const badge = document.getElementById("rc-"+id); if (badge) badge.textContent = n;
+  toast("نُشر تعليقك ✅");
+}
+function closeReelSheet(){
+  const sh = document.getElementById("reelSheet"); if (sh) sh.style.display = "none";
+  const id = reelSheetId; reelSheetId = null;
+  if (id) { const v = document.querySelector('[data-reel="'+id+'"] .reelVid'); if (v) v.play().catch(()=>{}); }
+}
+async function reactReel(id, like){
+  const r = await api("/api/reels/"+id+"/react",{method:"POST",body:JSON.stringify({like})});
+  if (!r || typeof r.likes !== "number") return;
+  const lb = document.getElementById("rl-"+id), db = document.getElementById("rd-"+id);
+  if (lb) lb.textContent = r.likes; if (db) db.textContent = r.dislikes;
+  const lbtn = document.getElementById("rlb-"+id), dbtn = document.getElementById("rdb-"+id);
+  if (lbtn) lbtn.style.background = like ? "#7dd3fc" : "rgba(255,255,255,.92)";
+  if (dbtn) dbtn.style.background = like ? "rgba(255,255,255,.92)" : "#fca5a5";
+}
 // Short videos autoplay (muted) when scrolled into view; tap a video to toggle sound
 const reelObserver = new IntersectionObserver(es => es.forEach(e => { const v = e.target; if (e.intersectionRatio > 0.6) v.play().catch(()=>{}); else v.pause(); }), { threshold: [0.6] });
 function observeReels(){ document.querySelectorAll(".reelVid").forEach(v => reelObserver.observe(v)); }
