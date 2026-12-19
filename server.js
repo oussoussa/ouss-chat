@@ -1964,9 +1964,37 @@ app.post("/api/moments/:id/pin", auth, (req, res) => {
   m.pinned = true; save(); res.json({ ok: true });
 });
 
-// ---- Live rooms (text, realtime via polling) ----
+// ---- ICE servers for calls & audio rooms (STUN always; TURN when the owner configures env) ----
+app.get("/api/ice", auth, (req, res) => {
+  const iceServers = [{ urls: ["stun:stun.l.google.com:19302", "stun:stun1.l.google.com:19302", "stun:stun2.l.google.com:19302"] }];
+  const turnUrls = String(process.env.TURN_URLS || "").split(",").map(x => x.trim()).filter(Boolean);
+  const turn = turnUrls.length > 0 && !!process.env.TURN_USERNAME && !!process.env.TURN_CREDENTIAL;
+  if (turn) iceServers.push({ urls: turnUrls, username: process.env.TURN_USERNAME, credential: process.env.TURN_CREDENTIAL });
+  res.json({ iceServers, turn });
+});
+
+// ---- Live audio rooms (WebRTC mesh: speakers send, listeners receive; text chat alongside) ----
+const ROOM_MAX_SPEAKERS = 8;
+const ROOM_REACTIONS = ["❤️", "😂", "🔥", "👏", "😮", "😢", "👍"];
+function roomEnsure(r) {
+  r.speakers ||= [r.host]; r.hands ||= []; r.reactions ||= [];
+  if (!r.speakers.includes(r.host)) r.speakers.unshift(r.host);
+  return r;
+}
+function roomView(r, viewer) {
+  roomEnsure(r);
+  const pub = (id) => db.users[id] ? { ...publicUser(db.users[id], viewer), isHost: id === r.host } : { id, name: id, isHost: id === r.host };
+  const role = r.host === viewer.id ? "host" : r.speakers.includes(viewer.id) ? "speaker" : r.hands.includes(viewer.id) ? "hand" : "listener";
+  return { id: r.id, title: r.title, live: r.live, host: r.host, startedAt: r.startedAt,
+    listeners: r.listeners.length, role, myHand: r.hands.includes(viewer.id),
+    speakers: r.speakers.map(pub), hands: r.hands.map(pub),
+    audience: r.listeners.slice(0, 60).map(pub),
+    reactions: r.reactions.slice(-24).map(x => ({ ...x, user: pub(x.from) })),
+    messages: r.messages.slice(-60).map(m => ({ ...m, user: pub(m.from) })) };
+}
+function roomEmit(r, ev, payload) { try { io.to("room:" + r.id).emit(ev, payload); } catch {} }
 app.get("/api/rooms", auth, (req, res) => {
-  const list = (db.rooms || []).filter(r => r.live).map(r => ({ id: r.id, title: r.title, host: db.users[r.host] ? publicUser(db.users[r.host], req.user) : { name: r.host }, listeners: r.listeners.length, startedAt: r.startedAt }));
+  const list = (db.rooms || []).filter(r => r.live).map(r => { roomEnsure(r); return { id: r.id, title: r.title, host: db.users[r.host] ? publicUser(db.users[r.host], req.user) : { name: r.host }, listeners: r.listeners.length, speakers: r.speakers.length, startedAt: r.startedAt }; });
   res.json({ rooms: list });
 });
 app.post("/api/rooms", auth, (req, res) => {
@@ -1974,20 +2002,75 @@ app.post("/api/rooms", auth, (req, res) => {
   if (!title) return res.status(400).json({ error: "empty", note: "عنوان الغرفة مطلوب" });
   if (offenseCheck(req.user, title)) return res.status(400).json({ error: "offensive_language" });
   (db.rooms ||= []).forEach(r => { if (r.host === req.user.id) r.live = false; });
-  const room = { id: crypto.randomBytes(6).toString("hex"), host: req.user.id, title, live: true, listeners: [req.user.id], messages: [], startedAt: Date.now() };
+  const room = { id: crypto.randomBytes(6).toString("hex"), host: req.user.id, title, live: true, listeners: [req.user.id], speakers: [req.user.id], hands: [], reactions: [], messages: [], startedAt: Date.now() };
   db.rooms.push(room); save(); res.json({ ok: true, room: { id: room.id, title } });
 });
 app.post("/api/rooms/:id/end", auth, (req, res) => {
   const r = (db.rooms || []).find(x => x.id === req.params.id);
   if (!r || r.host !== req.user.id) return res.status(404).json({ error: "not_found" });
-  r.live = false; save(); res.json({ ok: true });
+  r.live = false; save(); roomEmit(r, "room:ended", { roomId: r.id }); res.json({ ok: true });
 });
 app.get("/api/rooms/:id", auth, (req, res) => {
   const r = (db.rooms || []).find(x => x.id === req.params.id);
   if (!r) return res.status(404).json({ error: "not_found" });
-  if (!r.listeners.includes(req.user.id)) { r.listeners.push(req.user.id); save(); }
-  res.json({ room: { id: r.id, title: r.title, live: r.live, host: r.host, listeners: r.listeners.length,
-    messages: r.messages.slice(-60).map(m => ({ ...m, user: db.users[m.from] ? publicUser(db.users[m.from], req.user) : { name: m.from } })) } });
+  roomEnsure(r);
+  if (r.live && !r.listeners.includes(req.user.id)) { r.listeners.push(req.user.id); save(); roomEmit(r, "room:state", { roomId: r.id }); }
+  res.json({ room: roomView(r, req.user) });
+});
+app.post("/api/rooms/:id/hand", auth, (req, res) => {
+  const r = (db.rooms || []).find(x => x.id === req.params.id && x.live);
+  if (!r) return res.status(404).json({ error: "not_live", note: "الغرفة انتهت" });
+  roomEnsure(r);
+  if (r.speakers.includes(req.user.id)) return res.json({ ok: true, role: r.host === req.user.id ? "host" : "speaker", myHand: false });
+  const raise = req.body?.raise !== false;
+  r.hands = r.hands.filter(id => id !== req.user.id);
+  if (raise) r.hands.push(req.user.id);
+  if (!r.listeners.includes(req.user.id)) r.listeners.push(req.user.id);
+  save(); roomEmit(r, "room:state", { roomId: r.id });
+  res.json({ ok: true, role: raise ? "hand" : "listener", myHand: raise });
+});
+app.post("/api/rooms/:id/speaker", auth, (req, res) => {
+  const r = (db.rooms || []).find(x => x.id === req.params.id && x.live);
+  if (!r) return res.status(404).json({ error: "not_live", note: "الغرفة انتهت" });
+  if (r.host !== req.user.id) return res.status(403).json({ error: "host_only", note: "صاحب الغرفة فقط يدير المتحدثين" });
+  roomEnsure(r);
+  const userId = String(req.body?.userId || "");
+  if (!db.users[userId] || !r.listeners.includes(userId)) return res.status(404).json({ error: "not_in_room", note: "هذا الشخص ليس في الغرفة" });
+  if (req.body?.allow === false) {
+    if (userId === r.host) return res.status(400).json({ error: "host_speaker", note: "صاحب الغرفة متحدث دائمًا" });
+    r.speakers = r.speakers.filter(id => id !== userId);
+  } else {
+    if (!r.speakers.includes(userId) && r.speakers.length >= ROOM_MAX_SPEAKERS) return res.status(400).json({ error: "speakers_full", note: "المنصة ممتلئة (8 متحدثين)" });
+    if (!r.speakers.includes(userId)) r.speakers.push(userId);
+    r.hands = r.hands.filter(id => id !== userId);
+    notify(userId, "room_speaker", "🎙️ دعاك صاحب الغرفة «" + r.title + "» للحديث — صرت متحدثًا", r.id);
+  }
+  save(); roomEmit(r, "room:state", { roomId: r.id });
+  res.json({ ok: true, speakers: r.speakers.length });
+});
+app.post("/api/rooms/:id/leave", auth, (req, res) => {
+  const r = (db.rooms || []).find(x => x.id === req.params.id);
+  if (!r) return res.status(404).json({ error: "not_found" });
+  roomEnsure(r);
+  if (r.host === req.user.id) { r.live = false; save(); roomEmit(r, "room:ended", { roomId: r.id }); return res.json({ ok: true, ended: true }); }
+  r.listeners = r.listeners.filter(id => id !== req.user.id);
+  r.speakers = r.speakers.filter(id => id !== req.user.id);
+  r.hands = r.hands.filter(id => id !== req.user.id);
+  save(); roomEmit(r, "room:state", { roomId: r.id }); roomEmit(r, "room:peer-left", { roomId: r.id, userId: req.user.id });
+  res.json({ ok: true, ended: false });
+});
+app.post("/api/rooms/:id/react", auth, (req, res) => {
+  const r = (db.rooms || []).find(x => x.id === req.params.id && x.live);
+  if (!r) return res.status(404).json({ error: "not_live", note: "الغرفة انتهت" });
+  const emoji = String(req.body?.emoji || "");
+  if (!ROOM_REACTIONS.includes(emoji)) return res.status(400).json({ error: "bad_reaction" });
+  roomEnsure(r);
+  const last = r.reactions.filter(x => x.from === req.user.id).pop();
+  if (last && Date.now() - last.at < 1200) return res.status(429).json({ error: "too_fast" });
+  r.reactions.push({ id: crypto.randomBytes(5).toString("hex"), from: req.user.id, emoji, at: Date.now() });
+  r.reactions = r.reactions.slice(-60);
+  save(); roomEmit(r, "room:state", { roomId: r.id });
+  res.json({ ok: true });
 });
 app.post("/api/rooms/:id/messages", auth, (req, res) => {
   const r = (db.rooms || []).find(x => x.id === req.params.id && x.live);
@@ -1996,7 +2079,7 @@ app.post("/api/rooms/:id/messages", auth, (req, res) => {
   if (!text) return res.status(400).json({ error: "empty" });
   if (offenseCheck(req.user, text)) return res.status(400).json({ error: "offensive_language", note: "الألفاظ المسيئة محظورة" });
   r.messages.push({ id: crypto.randomBytes(5).toString("hex"), from: req.user.id, text, at: Date.now() });
-  save(); res.json({ ok: true });
+  save(); roomEmit(r, "room:state", { roomId: r.id }); res.json({ ok: true });
 });
 
 // ---- Creator insights, memories, data export ----
@@ -2745,7 +2828,29 @@ io.on("connection", (socket) => {
     io.to("u:" + String(to)).emit("call:signal", { from: socket.user.id, data });
   });
   socket.on("call:end", ({ to }) => io.to("u:" + String(to || "")).emit("call:ended", { from: socket.user.id }));
-  socket.on("disconnect", () => { online.delete(socket.user.id); socket.user.lastSeenAt = Date.now(); save(); io.emit("presence", { user: socket.user.id, online: false }); });
+  // --- Audio rooms: WebRTC mesh signaling (speakers send audio, listeners receive) ---
+  socket.roomsJoined = new Set();
+  function liveRoom(roomId) { const r = (db.rooms || []).find(x => x.id === String(roomId || "") && x.live); if (r) roomEnsure(r); return r || null; }
+  socket.on("room:join", ({ roomId }) => {
+    const r = liveRoom(roomId); if (!r) return;
+    if (!r.listeners.includes(socket.user.id)) { r.listeners.push(socket.user.id); save(); }
+    socket.join("room:" + r.id); socket.roomsJoined.add(r.id);
+    socket.to("room:" + r.id).emit("room:peer-joined", { roomId: r.id, userId: socket.user.id, speaker: r.speakers.includes(socket.user.id) });
+    socket.emit("room:state", { roomId: r.id });
+  });
+  socket.on("room:signal", ({ roomId, to, data }) => {
+    const r = liveRoom(roomId); if (!r) return;
+    const targetId = String(to || "");
+    if (!r.listeners.includes(socket.user.id) || !r.listeners.includes(targetId)) return;
+    if (!r.speakers.includes(socket.user.id) && !r.speakers.includes(targetId)) return; // audio flows only to/from speakers
+    io.to("u:" + targetId).emit("room:signal", { roomId: r.id, from: socket.user.id, data });
+  });
+  socket.on("room:leave", ({ roomId }) => {
+    const r = liveRoom(roomId); if (!r) return;
+    socket.leave("room:" + r.id); socket.roomsJoined.delete(r.id);
+    socket.to("room:" + r.id).emit("room:peer-left", { roomId: r.id, userId: socket.user.id });
+  });
+  socket.on("disconnect", () => { online.delete(socket.user.id); socket.user.lastSeenAt = Date.now(); save(); io.emit("presence", { user: socket.user.id, online: false }); for (const rid of (socket.roomsJoined || [])) socket.to("room:" + rid).emit("room:peer-left", { roomId: rid, userId: socket.user.id }); });
   socket.on("send", ({ to, text, kind, media, mediaFile: preUploaded, mediaUrl, replyTo, viewOnce, clientId }, ack) => {
     const fail = (error, note) => { socket.emit("blocked", { error, note, clientId }); if (typeof ack === "function") ack({ ok: false, error, note }); };
     const now = Date.now();
