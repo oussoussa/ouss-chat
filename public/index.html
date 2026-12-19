@@ -138,6 +138,16 @@ html.dark .bubble.them{background:#164e5e!important;color:#e6f6fb!important}
 .storyItem{text-align:center;font-size:11px;flex:none;cursor:pointer;width:66px}
 .storyRing{width:62px;height:62px;border-radius:50%;padding:3px;margin:auto;background:conic-gradient(#0ea5e9,#2dd4bf,#f59e0b,#0ea5e9)}
 .storyRing.seen{background:#cbd5e1}
+.storyRing.close{background:conic-gradient(#22c55e,#16a34a,#4ade80,#22c55e)}
+#storyFoot{padding:10px 14px calc(14px + env(safe-area-inset-bottom));color:#fff}
+#storyFoot .reacts{display:flex;gap:6px;justify-content:center;margin-bottom:10px}
+#storyFoot .reacts span{font-size:26px;cursor:pointer;padding:4px 6px;border-radius:999px;transition:.15s}
+#storyFoot .reacts span:active{transform:scale(1.3)}
+#storyFoot .reacts span.on{background:rgba(255,255,255,.25)}
+#storyReplyRow{display:flex;gap:8px;align-items:center}
+#storyReplyRow input{flex:1;margin:0;background:rgba(255,255,255,.14)!important;color:#fff;border-radius:999px!important;padding:11px 16px}
+#storyReplyRow input::placeholder{color:rgba(255,255,255,.65)}
+#storyReplyRow button{width:auto;padding:10px 18px;border-radius:999px}
 .storyRing>div{width:100%;height:100%;border-radius:50%;background:var(--card,#fff);display:flex;align-items:center;justify-content:center;font-size:27px;overflow:hidden;border:2px solid var(--bg,#fff)}
 .storyRing img{width:100%;height:100%;object-fit:cover}
 .skel{border-radius:20px;height:170px;margin:12px 0;background:linear-gradient(100deg,var(--border) 40%,transparent 50%,var(--border) 60%);background-size:200% 100%;animation:shimmer 1.2s infinite}
@@ -546,6 +556,7 @@ body.future .tabIcon{filter:drop-shadow(0 0 8px rgba(45,212,191,.9))}
   <div style="display:flex;align-items:center;gap:10px;padding:2px 14px;color:#fff"><b id="storyWho"></b><span id="storyWhen" style="opacity:.75;font-size:12px"></span><span style="margin-inline-start:auto;font-size:24px;cursor:pointer" onclick="closeStory()">✕</span></div>
   <div id="storyBody" style="flex:1;display:flex;align-items:center;justify-content:center;color:#fff;font-size:26px;font-weight:800;text-align:center;padding:20px;background-size:cover;background-position:center" onclick="nextStory()"></div>
   <div id="storyViews" style="color:#fff;opacity:.85;font-size:13px;padding:12px 16px"></div>
+  <div id="storyFoot"></div>
 </div>
 <input id="storyImg" type="file" accept="image/*" style="display:none" onchange="publishStoryImg(this)">
 <nav id="mainNav" style="display:none">
@@ -949,6 +960,7 @@ function addBubble(m){
   const time = new Date(m.at).toLocaleTimeString("ar",{hour:"2-digit",minute:"2-digit"});
   let inner = "";
   if (m.replyTo) inner += `<div class="muted" style="font-size:12px">↩ رد على رسالة</div>`;
+  if (m.storyRef) inner += `<div style="font-size:12px;background:rgba(14,165,233,.12);border-radius:8px;padding:5px 8px;margin-bottom:5px">↩️ رد على قصة${m.storyRef.text ? ": «" + esc(m.storyRef.text) + "»" : ""}</div>`;
   if (m.kind==="image" && m.viewOnce && m.from!==me.id) inner += m.viewed ? `<span class="muted">👁️ صورة شوهدت واختفت</span>` : `<button onclick="viewOnceImg('${m.id}',this)">👁️ صورة لمرة واحدة — اضغط للعرض</button>`;
   else if (m.kind==="image" && m.mediaUrl) inner += `<img src="${esc(m.mediaUrl)}" style="max-width:100%;border-radius:8px">`;
   else if (m.kind==="image" && m.media) inner += `<img src="/api/media/${m.media}?t=${token}" style="max-width:100%;border-radius:8px;cursor:zoom-in" onclick="zoomImg(this.src)">`;
@@ -1253,24 +1265,74 @@ async function uniOpenChannel(id){
 
 // ===== Stories (24h) =====
 let storyGroups = [], storyGi = 0, storyIi = 0, storyTimer = null;
+let storyAudience = "all";
 async function loadStories(){
   const row = document.getElementById("storiesRow"); if (!row) return;
   try { const r = await api("/api/stories"); storyGroups = r.groups || []; } catch { storyGroups = []; }
   const mine = storyGroups.find(g => g.user.username === me?.username);
-  let html = `<div class="storyItem" onclick="document.getElementById('storyImg').click()"><div class="storyRing ${mine ? "" : "seen"}"><div>${me?.photo ? `<img src="/api/media/${me.photo}?t=${token}">` : (me?.avatar || "🙂")}</div></div><div>قصتك ➕</div></div>`;
+  let html = `<div class="storyItem" onclick="openStoryCreate()"><div class="storyRing ${mine ? "" : "seen"}"><div>${me?.photo ? `<img src="/api/media/${me.photo}?t=${token}">` : (me?.avatar || "🙂")}</div></div><div>قصتك ➕</div></div>`;
+  if (mine) html += `<div class="storyItem" onclick="openStory(${storyGroups.indexOf(mine)})"><div class="storyRing ${mine.items.some(x => x.audience === "close") ? "close" : ""}"><div>${me?.photo ? `<img src="/api/media/${me.photo}?t=${token}">` : (me?.avatar || "🙂")}</div></div><div>قصتي 👁️</div></div>`;
   html += storyGroups.filter(g => g.user.username !== me?.username).map((g, i) => {
     const seen = g.items.every(x => x.seen);
-    return `<div class="storyItem" onclick="openStory(${storyGroups.indexOf(g)})"><div class="storyRing ${seen ? "seen" : ""}"><div>${g.user.photo ? `<img src="/api/media/${g.user.photo}?t=${token}">` : g.user.avatar}</div></div><div style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(g.user.name.split(" ")[0])}</div></div>`;
+    const close = g.items.some(x => x.audience === "close");
+    return `<div class="storyItem" onclick="openStory(${storyGroups.indexOf(g)})"><div class="storyRing ${close ? "close" : seen ? "seen" : ""}"><div>${g.user.photo ? `<img src="/api/media/${g.user.photo}?t=${token}">` : g.user.avatar}</div></div><div style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${close ? "⭐ " : ""}${esc(g.user.name.split(" ")[0])}</div></div>`;
   }).join("");
   row.innerHTML = html;
 }
+function ensureStorySheet(){
+  let sh = document.getElementById("storySheet");
+  if (sh) return sh;
+  sh = document.createElement("div"); sh.id = "storySheet";
+  sh.style.cssText = "position:fixed;inset:0;background:rgba(0,0,0,.5);z-index:210;display:none";
+  sh.innerHTML = `<div style="position:absolute;left:0;right:0;bottom:0;max-height:78vh;display:flex;flex-direction:column;background:var(--card);color:var(--text);border-radius:22px 22px 0 0;padding:10px 16px calc(14px + env(safe-area-inset-bottom));box-shadow:0 -8px 30px rgba(0,0,0,.35)">
+    <div style="width:44px;height:5px;border-radius:99px;background:var(--border);margin:2px auto 10px"></div>
+    <div style="display:flex;align-items:center;gap:8px"><b style="flex:1" id="storySheetTitle"></b><button style="width:auto;min-height:40px;padding:6px 14px" class="ghost" onclick="closeStorySheet()">إغلاق ✕</button></div>
+    <div id="storySheetBody" style="overflow-y:auto;padding:6px 0"></div></div>`;
+  sh.addEventListener("click", e => { if (e.target === sh) closeStorySheet(); });
+  document.body.appendChild(sh);
+  return sh;
+}
+function closeStorySheet(){ const sh = document.getElementById("storySheet"); if (sh) sh.style.display = "none"; if (document.getElementById("storyViewer")?.style.display === "flex") { clearTimeout(storyTimer); storyTimer = setTimeout(nextStory, 5000); } }
+function setStoryAudience(a){ storyAudience = a; openStoryCreate(); }
+function openStoryCreate(){
+  const sh = ensureStorySheet(); sh.style.display = "block";
+  document.getElementById("storySheetTitle").textContent = "📸 قصة جديدة — تختفي بعد 24 ساعة";
+  document.getElementById("storySheetBody").innerHTML = `
+    <div style="display:flex;gap:8px;margin:8px 0">
+      <button style="flex:1;${storyAudience === "all" ? "" : "opacity:.55"}" onclick="setStoryAudience('all')">🌍 كل الناس</button>
+      <button style="flex:1;${storyAudience === "close" ? "" : "opacity:.55"}" onclick="setStoryAudience('close')">⭐ الأصدقاء المقربون</button>
+    </div>
+    <textarea id="storyText" maxlength="200" placeholder="اكتب نص قصتك… (أو اختر صورة)" style="width:100%;min-height:74px"></textarea>
+    <div style="display:flex;gap:8px;margin-top:10px">
+      <button style="flex:1" onclick="publishStoryText()">نشر النص ✍️</button>
+      <button style="flex:1" onclick="document.getElementById('storyImg').click()">اختيار صورة 🖼️</button>
+    </div>
+    <button class="ghost" style="width:100%;margin-top:10px" onclick="openCloseFriends()">⭐ إدارة الأصدقاء المقربين</button>`;
+}
+async function publishStoryText(){
+  const text = document.getElementById("storyText")?.value.trim(); if (!text) return toast("اكتب نصًا أو اختر صورة");
+  try { await api("/api/stories", { method: "POST", body: JSON.stringify({ text, audience: storyAudience }) }); closeStorySheet(); toast(storyAudience === "close" ? "نُشرت للمقربين ⭐" : "نُشرت قصتك ✅"); loadStories(); }
+  catch (e) { toast(e.note || "تعذّر نشر القصة"); }
+}
+async function openCloseFriends(){
+  const sh = ensureStorySheet(); sh.style.display = "block";
+  document.getElementById("storySheetTitle").textContent = "⭐ الأصدقاء المقربون";
+  const body = document.getElementById("storySheetBody"); body.innerHTML = '<p class="muted">جارٍ التحميل…</p>';
+  try {
+    const r = await api("/api/close-friends");
+    body.innerHTML = `<p class="muted" style="font-size:13px">من تختاره هنا فقط يرى قصصك ذات الحلقة الخضراء. القائمة سرية ولا يعرفها أحد.</p>` +
+      ((r.candidates || []).map(c => `<div style="display:flex;align-items:center;gap:10px;padding:9px 2px"><span style="font-size:24px">${c.user.avatar || "🙂"}</span><div style="flex:1"><b>${esc(c.user.name)}</b><div class="muted" style="font-size:12px">@${esc(c.user.username)}</div></div><button style="width:auto;padding:6px 14px;${c.close ? "" : "opacity:.6"}" onclick="toggleCloseFriend('${c.user.id}')">${c.close ? "⭐ مقرب" : "إضافة"}</button></div>`).join("") || '<p class="muted">أضف جهات اتصال أو تابع أشخاصًا أولًا، ثم اختر مقربيك منهم.</p>');
+  } catch { body.innerHTML = '<p class="muted">تعذّر التحميل</p>'; }
+}
+async function toggleCloseFriend(id){ try { await api("/api/close-friends/" + id, { method: "POST", body: "{}" }); openCloseFriends(); } catch { toast("تعذّر التحديث"); } }
 async function publishStoryImg(input){
   const f = input.files?.[0]; input.value = ""; if (!f) return;
   toast("جارٍ نشر قصتك… ⏳");
   try {
     const data = await readPostImage(f);
-    await api("/api/stories", { method: "POST", body: JSON.stringify({ image: data }) });
-    toast("نُشرت قصتك ✅ تختفي بعد 24 ساعة"); loadStories();
+    const text = document.getElementById("storyText")?.value.trim() || "";
+    await api("/api/stories", { method: "POST", body: JSON.stringify({ image: data, text, audience: storyAudience }) });
+    closeStorySheet(); toast(storyAudience === "close" ? "نُشرت للمقربين ⭐" : "نُشرت قصتك ✅ تختفي بعد 24 ساعة"); loadStories();
   } catch (e) { toast(e.note || "تعذّر نشر القصة"); }
 }
 function openStory(gi){ storyGi = gi; storyIi = 0; document.getElementById("storyViewer").style.display = "flex"; showStoryItem(); }
@@ -1287,12 +1349,60 @@ function showStoryItem(){
   if (it.image) body.style.backgroundImage = `url(/api/media/${it.image}?t=${token})`;
   body.textContent = it.text || "";
   document.getElementById("storyViews").textContent = it.views != null ? `👁️ شاهدها ${it.views}` : "";
+  renderStoryFoot(g, it);
   api("/api/stories/" + it.id + "/view", { method: "POST", body: "{}" }).catch(() => {});
   const bar = document.querySelectorAll("#storyBars .bar i")[storyIi];
   if (bar) { bar.style.transition = "width 5s linear"; requestAnimationFrame(() => bar.style.width = "100%"); }
   clearTimeout(storyTimer); storyTimer = setTimeout(nextStory, 5000);
 }
 function nextStory(){ storyIi++; showStoryItem(); }
+function pauseStory(){ clearTimeout(storyTimer); const bar = document.querySelectorAll("#storyBars .bar i")[storyIi]; if (bar) { const w = getComputedStyle(bar).width; bar.style.transition = "none"; bar.style.width = w; } }
+function renderStoryFoot(g, it){
+  const foot = document.getElementById("storyFoot"); if (!foot) return;
+  const mine = g.user.username === me?.username;
+  if (mine) {
+    foot.innerHTML = `<div style="display:flex;gap:8px;align-items:center">
+      <button style="flex:1" onclick="openStoryViewers('${it.id}')">👁️ المشاهدون (${it.views || 0}) · ❤️ ${it.likes || 0}</button>
+      <button style="width:auto;padding:10px 16px" onclick="deleteMyStory('${it.id}')">🗑️ حذف</button></div>
+      ${it.audience === "close" ? '<div style="text-align:center;font-size:12px;opacity:.8;margin-top:6px">⭐ للمقربين فقط</div>' : ""}`;
+    return;
+  }
+  foot.innerHTML = `<div class="reacts">${["❤️","😂","🔥","👏","😮","😢"].map(e => `<span class="${it.myReaction === e ? "on" : ""}" onclick="reactStory('${it.id}','${e}')">${e}</span>`).join("")}<span onclick="likeStory('${it.id}')">${it.liked ? "💖" : "🤍"}</span></div>
+    <div id="storyReplyRow"><input id="storyReplyInput" maxlength="1000" placeholder="رد على قصة ${esc(g.user.name.split(" ")[0])}…" onfocus="pauseStory()" onkeydown="if(event.key==='Enter')sendStoryReply('${it.id}')"><button onclick="sendStoryReply('${it.id}')">إرسال</button></div>`;
+}
+async function reactStory(id, emoji){
+  try { const r = await api("/api/stories/" + id + "/react", { method: "POST", body: JSON.stringify({ emoji }) }); const it = storyGroups[storyGi]?.items[storyIi]; if (it) { it.myReaction = r.myReaction; renderStoryFoot(storyGroups[storyGi], it); } if (r.myReaction) toast("أُرسل تفاعلك " + emoji); }
+  catch { toast("تعذّر التفاعل"); }
+}
+async function likeStory(id){
+  try { const r = await api("/api/stories/" + id + "/like", { method: "POST", body: "{}" }); const it = storyGroups[storyGi]?.items[storyIi]; if (it) { it.liked = r.liked; renderStoryFoot(storyGroups[storyGi], it); } }
+  catch { toast("تعذّر الإعجاب"); }
+}
+async function sendStoryReply(id){
+  const inp = document.getElementById("storyReplyInput"); const text = inp?.value.trim(); if (!text) return;
+  inp.disabled = true;
+  try { const r = await api("/api/stories/" + id + "/reply", { method: "POST", body: JSON.stringify({ text }) }); toast(r.request ? "أُرسل كطلب مراسلة — سيصل بعد قبول الطرف الآخر" : "وصل ردك إلى المحادثة ✅"); inp.value = ""; }
+  catch (e) { toast(e.note || "تعذّر إرسال الرد"); }
+  inp.disabled = false;
+}
+async function openStoryViewers(id){
+  pauseStory();
+  const sh = ensureStorySheet(); sh.style.display = "block";
+  document.getElementById("storySheetTitle").textContent = "👁️ من شاهد قصتك";
+  const body = document.getElementById("storySheetBody"); body.innerHTML = '<p class="muted">جارٍ التحميل…</p>';
+  try {
+    const r = await api("/api/stories/" + id + "/viewers");
+    const row = (u, extra) => `<div style="display:flex;align-items:center;gap:10px;padding:8px 2px"><span style="font-size:24px">${u.avatar || "🙂"}</span><div style="flex:1"><b>${esc(u.name)}</b><div class="muted" style="font-size:12px">@${esc(u.username || "")}</div></div><span>${extra || ""}</span></div>`;
+    const likers = new Set((r.likers || []).map(u => u.id));
+    const reacts = {}; (r.reactions || []).forEach(x => reacts[x.user.id] = x.emoji);
+    body.innerHTML = (r.viewers || []).map(u => row(u, (reacts[u.id] || "") + (likers.has(u.id) ? " ❤️" : ""))).join("") || '<p class="muted">لا مشاهدات بعد — شارك قصتك وسيظهر المشاهدون هنا.</p>';
+  } catch { body.innerHTML = '<p class="muted">تعذّر التحميل</p>'; }
+}
+async function deleteMyStory(id){
+  if (!confirm("حذف هذه القصة الآن؟")) return;
+  try { await api("/api/stories/" + id, { method: "DELETE" }); toast("حُذفت القصة"); closeStory(); }
+  catch { toast("تعذّر الحذف"); }
+}
 
 // Silent watch-time signals: how long each post stays on screen
 const dwellSeen = new Map(), dwellQueue = new Map();
